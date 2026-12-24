@@ -83,17 +83,21 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#070B14] text-slate-50 relative overflow-x-hidden">
-      <div className="midnight-amber-bg" />
+    <div className="min-h-screen flex flex-col bg-[#05080f] text-slate-50 relative overflow-x-hidden">
+      <div className="orb-orange" />
+      <div className="orb-yellow" />
+      <div className="orb-white" />
+      <div className="orb-darkblue" />
+      <div className="orb-black" />
 
       {/* Sticky Glass Header */}
       <header className="sticky top-0 z-40 lab-glass">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="max-w-7xl mx-auto px-6 py-3.5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
             <img
               src="/logo-19bench.png"
               alt="19Bench Emblem"
-              className="w-9 h-9 object-contain drop-shadow-[0_0_14px_rgba(245,158,11,0.45)]"
+              className="w-12 h-12 object-contain drop-shadow-[0_4px_18px_rgba(245,158,11,0.55)] hover:scale-105 transition-transform"
             />
             <div>
               <div className="text-base font-display font-extrabold tracking-tight text-white">19Bench</div>
@@ -226,7 +230,11 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
             <img
               src="/hero-preview.jpg"
               alt="19Bench 3D DOE Surface Optimization, ANOVA Diagnostics, and Live SVG Export Preview"
-              className="w-full h-auto mix-blend-lighten animate-float-slow select-none"
+              className="w-full h-auto mix-blend-screen brightness-110 contrast-115 select-none"
+              style={{
+                WebkitMaskImage: 'radial-gradient(ellipse 90% 88% at 50% 50%, black 65%, transparent 100%)',
+                maskImage: 'radial-gradient(ellipse 90% 88% at 50% 50%, black 65%, transparent 100%)',
+              }}
             />
           </div>
         </div>
