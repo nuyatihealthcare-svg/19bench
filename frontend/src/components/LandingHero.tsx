@@ -25,8 +25,8 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
       {/* Top Nav */}
       <header className="relative z-10 max-w-7xl w-full mx-auto px-6 py-5 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ea580c] to-[#f59e0b] text-white flex items-center justify-center font-extrabold text-base shadow-[0_0_24px_rgba(249,115,22,0.55)]">
-            19
+          <div className="w-10 h-10 rounded-xl bg-white/95 p-1 flex items-center justify-center shadow-[0_6px_24px_rgba(249,115,22,0.5),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-1 ring-[#f97316]/40">
+            <img src="/logo-19bench.png" alt="19Bench Logo" className="w-full h-full object-contain" />
           </div>
           <div>
             <div className="text-base font-bold tracking-tight text-[#e7d3b5]">19Bench</div>
@@ -129,10 +129,9 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
                 <ellipse cx="160" cy="160" rx="120" ry="46" fill="none" stroke="#38bdf8" strokeWidth="1.2" strokeOpacity="0.5" transform="rotate(32 160 160)" />
                 <circle cx="255" cy="98" r="4.5" fill="#e7d3b5" />
               </g>
-              {/* Inner core */}
-              <circle cx="160" cy="160" r="52" fill="#08111e" stroke="#f97316" strokeWidth="2" strokeOpacity="0.7" />
-              <text x="160" y="156" textAnchor="middle" fontSize="28" fontWeight="800" fill="#e7d3b5">19</text>
-              <text x="160" y="176" textAnchor="middle" fontSize="10" letterSpacing="2" fill="#38bdf8">BENCH</text>
+              {/* Inner ultra-3D logo medallion */}
+              <circle cx="160" cy="160" r="60" fill="#ffffff" fillOpacity="0.96" stroke="#f97316" strokeWidth="2.5" strokeOpacity="0.85" />
+              <image href="/logo-19bench.png" x="112" y="112" width="96" height="96" preserveAspectRatio="xMidYMid meet" />
             </svg>
           </div>
         </div>

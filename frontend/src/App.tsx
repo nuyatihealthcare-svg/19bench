@@ -158,8 +158,8 @@ export function App() {
             title="Back to 19Bench Intro"
             className="flex items-center gap-2.5 text-left hover:opacity-90 transition"
           >
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#ea580c] to-[#f59e0b] text-white flex items-center justify-center font-extrabold text-sm shadow-[0_0_18px_rgba(249,115,22,0.5)]">
-              19
+            <div className="w-9 h-9 rounded-xl bg-white/95 p-1 flex items-center justify-center shadow-[0_4px_18px_rgba(249,115,22,0.5),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-1 ring-[#f97316]/40">
+              <img src="/logo-19bench.png" alt="19Bench" className="w-full h-full object-contain" />
             </div>
             <div>
               <div className="text-sm font-bold leading-tight tracking-tight text-[#e7d3b5]">
