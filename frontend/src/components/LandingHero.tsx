@@ -204,31 +204,31 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
 
         {/* Right Column: 4 Criss-Crossed Overlapping Interactive Cards */}
         <div className="lg:col-span-7 flex items-center justify-center py-4">
-          <div className="relative w-full max-w-[680px] h-[460px] sm:h-[510px]">
+          <div className="relative w-full max-w-[720px] h-[480px] sm:h-[520px]">
             {[
               {
-                src: '/cards/card-1.png',
+                src: '/cards/card-1.png?v=2',
                 title: '3D DOE Surface Optimization',
                 step: 7,
-                pos: 'top-0 left-0 w-[47%] -rotate-3 z-10',
+                pos: 'top-0 left-0 w-[51%] -rotate-3 z-10',
               },
               {
-                src: '/cards/card-2.png',
+                src: '/cards/card-2.png?v=2',
                 title: 'ANOVA & R² Diagnostics',
                 step: 10,
-                pos: 'top-4 right-0 w-[47%] rotate-3 z-20',
+                pos: 'top-4 right-0 w-[51%] rotate-3 z-20',
               },
               {
-                src: '/cards/card-3.png',
+                src: '/cards/card-3.png?v=2',
                 title: 'Dissolution Kinetics & f₁/f₂',
                 step: 14,
-                pos: 'bottom-4 left-2 w-[47%] rotate-2 z-20',
+                pos: 'bottom-4 left-2 w-[51%] rotate-2 z-20',
               },
               {
-                src: '/cards/card-4.png',
+                src: '/cards/card-4.png?v=2',
                 title: 'FTIR & Publication Export',
                 step: 11,
-                pos: 'bottom-0 right-2 w-[47%] -rotate-3 z-30',
+                pos: 'bottom-0 right-2 w-[51%] -rotate-3 z-30',
               },
             ].map((card) => (
               <div
