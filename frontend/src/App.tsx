@@ -117,26 +117,32 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-[#101820] text-[#F0F5F7] relative">
+      {/* Slow animated high-blend color mesh + subtle grain */}
+      <div className="lab-mesh-bg" />
+      <div className="lab-grain-overlay" />
+
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 lab-glass px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="lg:hidden p-1.5 rounded-lg border border-slate-200 text-slate-700"
+            className="lg:hidden p-1.5 rounded-lg border border-[#7394AC]/30 text-[#B8D0DE]"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-extrabold text-sm">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#1951fc] to-[#3781fc] text-white flex items-center justify-center font-extrabold text-sm shadow-[0_0_18px_rgba(25,81,252,0.55)]">
               19
             </div>
             <div>
-              <div className="text-sm font-bold leading-tight">19 · Formulation Workbench</div>
-              <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                <Database className="w-3 h-3" />
-                <span className="font-mono">{ledger.experiment_id}</span>
-                <span className={`px-1.5 py-0.2 rounded text-[10px] ${syncStatus === 'synced' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+              <div className="text-sm font-bold leading-tight tracking-tight text-[#F0F5F7]">
+                19Bench <span className="text-[#7394AC] font-normal">· Formulation AI</span>
+              </div>
+              <div className="text-[11px] text-[#7394AC] flex items-center gap-1.5">
+                <Database className="w-3 h-3 text-[#3781fc]" />
+                <span className="font-mono text-[#B8D0DE]">{ledger.experiment_id}</span>
+                <span className={`px-1.5 py-0.2 rounded text-[10px] ${syncStatus === 'synced' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-[#354B60]/50 text-[#B8D0DE]'}`}>
                   {syncStatus === 'synced' ? 'SQLite Synced' : 'Local Ledger'}
                 </span>
               </div>
@@ -147,45 +153,45 @@ export function App() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setLedger(SAMPLE_CURCUMIN_LEDGER)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-xs font-semibold hover:bg-sky-100"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1951fc]/20 text-[#cbe9fd] border border-[#3781fc]/40 text-xs font-semibold hover:bg-[#1951fc]/35 transition"
           >
-            <FlaskConical className="w-3.5 h-3.5" /> Load Sample Data
+            <FlaskConical className="w-3.5 h-3.5 text-[#3781fc]" /> Load Sample Data
           </button>
           <button
             onClick={() => setLedger(createEmptyLedger(`EXP-2026-${Math.floor(100 + Math.random() * 900)}`))}
-            className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium hover:bg-slate-50"
+            className="px-3 py-1.5 rounded-lg border border-[#7394AC]/30 text-[#B8D0DE] text-xs font-medium hover:bg-[#354B60]/40 transition"
           >
             New Experiment
           </button>
           <button
             onClick={() => exportLedgerJSON(ledger)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium hover:bg-slate-50"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#7394AC]/30 text-[#B8D0DE] text-xs font-medium hover:bg-[#354B60]/40 transition"
           >
             <Download className="w-3.5 h-3.5" /> JSON
           </button>
           <button
             onClick={() => exportWordHtmlReport(ledger)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium hover:bg-slate-50"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#7394AC]/30 text-[#B8D0DE] text-xs font-medium hover:bg-[#354B60]/40 transition"
           >
             <FileText className="w-3.5 h-3.5" /> Report
           </button>
           <button
             onClick={() => setPricingOpen(true)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#0b2cb1] to-[#1951fc] text-white text-xs font-semibold hover:from-[#1951fc] hover:to-[#3781fc] shadow-[0_0_16px_rgba(25,81,252,0.4)] transition"
           >
-            <Sparkles className="w-3.5 h-3.5 text-sky-400" /> Passes
+            <Sparkles className="w-3.5 h-3.5 text-[#cbe9fd]" /> Passes
           </button>
         </div>
       </header>
 
-      <div className="flex flex-1 max-w-[1600px] w-full mx-auto">
+      <div className="flex flex-1 max-w-[1600px] w-full mx-auto relative z-10">
         {/* Left 19-Step Sidebar */}
         <aside
           className={`${
             mobileMenuOpen ? 'block' : 'hidden'
-          } lg:block w-72 shrink-0 bg-white border-r border-slate-200 p-3 overflow-y-auto max-h-[calc(100vh-57px)] sticky top-[57px]`}
+          } lg:block w-72 shrink-0 lab-glass border-r border-[#B8D0DE]/10 p-3 overflow-y-auto max-h-[calc(100vh-57px)] sticky top-[57px]`}
         >
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2 mb-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[#7394AC] px-2 mb-2">
             19-Step Ascending Workflow
           </div>
           <nav className="space-y-1">
@@ -200,13 +206,13 @@ export function App() {
                   }}
                   className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center gap-2.5 transition ${
                     active
-                      ? 'bg-sky-600 text-white font-semibold shadow-sm'
-                      : 'text-slate-700 hover:bg-slate-100'
+                      ? 'bg-gradient-to-r from-[#1951fc] to-[#3781fc] text-white font-semibold shadow-[0_4px_16px_rgba(25,81,252,0.4)]'
+                      : 'text-[#B8D0DE] hover:bg-[#354B60]/40 hover:text-[#F0F5F7]'
                   }`}
                 >
                   <span
                     className={`w-5 h-5 rounded-md flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                      active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                      active ? 'bg-white/20 text-white' : 'bg-[#354B60]/60 text-[#B8D0DE]'
                     }`}
                   >
                     {m.id}
@@ -222,29 +228,31 @@ export function App() {
         <main className="flex-1 p-4 sm:p-6 overflow-x-hidden">
           <div className="max-w-5xl mx-auto space-y-5">
             {/* Module Header */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="lab-glass-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
+                  <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#1951fc]/25 text-[#cbe9fd] border border-[#3781fc]/40">
                     {currentMeta.phase}
                   </span>
-                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#354B60]/50 text-[#B8D0DE] border border-[#7394AC]/25">
                     {currentMeta.computeBadge}
                   </span>
                 </div>
-                <h1 className="text-lg sm:text-xl font-bold text-slate-900 mt-1.5">{currentMeta.title}</h1>
+                <h1 className="text-lg sm:text-xl font-bold text-[#F0F5F7] mt-1.5 tracking-tight">
+                  {currentMeta.title}
+                </h1>
               </div>
 
               <button
                 onClick={() => setFormulaOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#7394AC]/35 bg-[#354B60]/40 hover:bg-[#354B60]/70 text-xs font-semibold text-[#F0F5F7] transition"
               >
-                <BookOpen className="w-4 h-4 text-sky-600" /> Show Formula &amp; Guideline
+                <BookOpen className="w-4 h-4 text-[#3781fc]" /> Show Formula &amp; Guideline
               </button>
             </div>
 
             {/* Active Module Content */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-xs">
+            <div className="lab-glass-card rounded-2xl p-4 sm:p-6">
               {renderModule()}
             </div>
 
@@ -253,17 +261,17 @@ export function App() {
               <button
                 disabled={activeStep === 1}
                 onClick={() => setActiveStep((s) => Math.max(1, s - 1))}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 disabled:opacity-40 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#7394AC]/30 bg-[#101820]/70 text-xs font-semibold text-[#B8D0DE] disabled:opacity-40 hover:bg-[#354B60]/50 transition"
               >
                 <ChevronLeft className="w-4 h-4" /> Previous Step
               </button>
-              <span className="text-xs text-slate-500 font-medium">
+              <span className="text-xs text-[#7394AC] font-medium">
                 Step {activeStep} of 19
               </span>
               <button
                 disabled={activeStep === 19}
                 onClick={() => setActiveStep((s) => Math.min(19, s + 1))}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold disabled:opacity-40 hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0b2cb1] to-[#1951fc] text-white text-xs font-semibold disabled:opacity-40 hover:from-[#1951fc] hover:to-[#3781fc] shadow-[0_0_16px_rgba(25,81,252,0.35)] transition"
               >
                 Next Step <ChevronRight className="w-4 h-4" />
               </button>
