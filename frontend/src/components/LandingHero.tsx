@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
   Cpu,
@@ -60,21 +60,6 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
   const [name, setName] = useState('Dr. Paras Chavan');
   const [email, setEmail] = useState('nuyatihealthcare@gmail.com');
   const [lab, setLab] = useState('Nuyati Formulation Lab');
-
-  const [tilt, setTilt] = useState({ rx: 2, ry: -6 });
-  const cardRef = useRef<HTMLDivElement | null>(null);
-
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!cardRef.current) return;
-    const rect = cardRef.current.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width - 0.5;
-    const y = (e.clientY - rect.top) / rect.height - 0.5;
-    setTilt({ rx: -y * 8, ry: x * 10 });
-  };
-
-  const handleMouseLeave = () => {
-    setTilt({ rx: 2, ry: -6 });
-  };
 
   const handleSignIn = (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,26 +202,53 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
           </div>
         </div>
 
-        {/* Right Column: Larger, Borderless, Interactive Floating 3D Cards */}
-        <div className="lg:col-span-7 flex items-center justify-center" style={{ perspective: '1400px' }}>
-          <div
-            ref={cardRef}
-            onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
-            className="w-full max-w-[700px] transition-transform duration-300 ease-out hover:scale-[1.02] cursor-pointer"
-            style={{
-              transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-            }}
-          >
-            <img
-              src="/hero-preview.jpg"
-              alt="19Bench 3D DOE Surface Optimization, ANOVA Diagnostics, and Live SVG Export Preview"
-              className="w-full h-auto mix-blend-screen brightness-110 contrast-115 select-none"
-              style={{
-                WebkitMaskImage: 'radial-gradient(ellipse 90% 88% at 50% 50%, black 65%, transparent 100%)',
-                maskImage: 'radial-gradient(ellipse 90% 88% at 50% 50%, black 65%, transparent 100%)',
-              }}
-            />
+        {/* Right Column: 4 Criss-Crossed Overlapping Interactive Cards */}
+        <div className="lg:col-span-7 flex items-center justify-center py-6">
+          <div className="relative w-full max-w-[640px] h-[430px] sm:h-[470px]">
+            {[
+              {
+                src: '/cards/card-1.png',
+                title: '3D DOE Surface Optimization',
+                step: 7,
+                pos: 'top-0 left-2 sm:left-4 w-[56%] -rotate-6 z-10',
+              },
+              {
+                src: '/cards/card-2.png',
+                title: 'ANOVA & R² Diagnostics',
+                step: 10,
+                pos: 'top-6 right-0 sm:right-2 w-[56%] rotate-4 z-20',
+              },
+              {
+                src: '/cards/card-3.png',
+                title: 'Dissolution Kinetics & f₁/f₂',
+                step: 14,
+                pos: 'bottom-6 left-4 sm:left-8 w-[56%] rotate-3 z-20',
+              },
+              {
+                src: '/cards/card-4.png',
+                title: 'FTIR & Publication Export',
+                step: 11,
+                pos: 'bottom-0 right-2 sm:right-6 w-[56%] -rotate-4 z-30',
+              },
+            ].map((card) => (
+              <div
+                key={card.src}
+                onClick={() => onEnterLab(true, undefined, card.step)}
+                className={`group absolute ${card.pos} cursor-pointer transition-all duration-300 ease-out hover:z-50 hover:scale-110 hover:rotate-0`}
+              >
+                <div className="rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.75)] group-hover:shadow-[0_28px_70px_rgba(245,158,11,0.4)] border border-white/15 group-hover:border-amber-400/60 transition-all">
+                  <img
+                    src={card.src}
+                    alt={card.title}
+                    className="w-full h-auto block select-none"
+                  />
+                </div>
+                <div className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500 text-slate-950 text-[11px] font-bold shadow-lg">
+                  <span>{card.title}</span>
+                  <ArrowRight className="w-3 h-3" />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </main>
