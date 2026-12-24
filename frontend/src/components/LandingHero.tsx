@@ -84,6 +84,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#05080f] text-slate-50 relative overflow-x-hidden">
+      <div className="template-bg-flow" />
       <div className="orb-orange" />
       <div className="orb-yellow" />
       <div className="orb-white" />

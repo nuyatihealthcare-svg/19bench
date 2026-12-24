@@ -140,9 +140,9 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#070B14] text-slate-50 relative">
-      {/* Slow-breathing atmospheric radial glows */}
-      <div className="midnight-amber-bg" />
+    <div className="min-h-screen flex flex-col bg-[#05080f] text-slate-50 relative">
+      {/* Animated color template background */}
+      <div className="template-bg-flow" />
 
       {/* Top Bar */}
       <header className="sticky top-0 z-30 lab-glass px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
