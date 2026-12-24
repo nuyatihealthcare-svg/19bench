@@ -129,9 +129,10 @@ export function App() {
   if (showLanding) {
     return (
       <LandingHero
-        onEnterLab={(withSample, name) => {
+        onEnterLab={(withSample, name, initialStep) => {
           if (withSample) setLedger(SAMPLE_CURCUMIN_LEDGER);
           if (name) setResearcherName(name);
+          if (initialStep) setActiveStep(initialStep);
           setShowLanding(false);
         }}
       />
@@ -139,17 +140,16 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#101820] text-[#F0F5F7] relative">
-      {/* Slow animated high-blend color mesh + subtle grain */}
-      <div className="lab-mesh-bg" />
-      <div className="lab-grain-overlay" />
+    <div className="min-h-screen flex flex-col bg-[#070B14] text-slate-50 relative">
+      {/* Slow-breathing atmospheric radial glows */}
+      <div className="midnight-amber-bg" />
 
       {/* Top Bar */}
       <header className="sticky top-0 z-30 lab-glass px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="lg:hidden p-1.5 rounded-lg border border-[#7394AC]/30 text-[#B8D0DE]"
+            className="lg:hidden p-1.5 rounded-lg border border-white/10 text-slate-300"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -158,9 +158,7 @@ export function App() {
             title="Back to 19Bench Intro"
             className="flex items-center gap-2.5 text-left hover:opacity-90 transition"
           >
-            <div className="w-9 h-9 rounded-xl bg-white/95 p-1 flex items-center justify-center shadow-[0_4px_18px_rgba(249,115,22,0.5),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-1 ring-[#f97316]/40">
-              <img src="/logo-19bench.png" alt="19Bench" className="w-full h-full object-contain" />
-            </div>
+            <img src="/logo-19bench.png" alt="19Bench" className="w-8 h-8 object-contain drop-shadow-[0_0_12px_rgba(245,158,11,0.45)]" />
             <div>
               <div className="text-sm font-bold leading-tight tracking-tight text-[#e7d3b5]">
                 19Bench <span className="text-[#8b9bb4] font-normal">· {researcherName || 'Formulation AI'}</span>
