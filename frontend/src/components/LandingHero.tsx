@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { ArrowRight, FlaskConical, ShieldCheck, Sparkles, UserCheck, Layers, Cpu } from 'lucide-react';
+import {
+  ArrowRight,
+  Download,
+  FileText,
+  FlaskConical,
+  Layers,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+  Cpu,
+} from 'lucide-react';
 
 interface LandingHeroProps {
   onEnterLab: (withSample: boolean, researcherName?: string) => void;
@@ -22,17 +32,24 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
       <div className="lab-mesh-bg" />
       <div className="lab-grain-overlay" />
 
-      {/* Top Nav */}
-      <header className="relative z-10 max-w-7xl w-full mx-auto px-6 py-5 flex items-center justify-between">
+      {/* Top Navigation */}
+      <header className="relative z-10 max-w-7xl w-full mx-auto px-6 py-5 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-white/95 p-1 flex items-center justify-center shadow-[0_6px_24px_rgba(249,115,22,0.5),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-1 ring-[#f97316]/40">
             <img src="/logo-19bench.png" alt="19Bench Logo" className="w-full h-full object-contain" />
           </div>
           <div>
-            <div className="text-base font-bold tracking-tight text-[#e7d3b5]">19Bench</div>
+            <div className="text-base font-bold tracking-tight text-[#f5f0e8]">19Bench</div>
             <div className="text-[11px] text-[#8b9bb4]">Formulation &amp; Analytical AI</div>
           </div>
         </div>
+
+        <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-[#cbd5e1]">
+          <button onClick={() => onEnterLab(true)} className="hover:text-[#f59e0b] transition">Workflow</button>
+          <button onClick={() => onEnterLab(true)} className="hover:text-[#f59e0b] transition">Modules</button>
+          <button onClick={() => onEnterLab(true)} className="hover:text-[#f59e0b] transition">Pricing</button>
+          <button onClick={() => onEnterLab(true)} className="hover:text-[#f59e0b] transition">Docs</button>
+        </nav>
 
         <div className="flex items-center gap-3">
           <button
@@ -51,29 +68,32 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
       </header>
 
       {/* Main Hero */}
-      <main className="relative z-10 max-w-7xl w-full mx-auto px-6 py-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-        <div className="lg:col-span-7 space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#f97316]/15 border border-[#f97316]/35 text-[#fed7aa] text-xs font-semibold">
+      <main className="relative z-10 max-w-7xl w-full mx-auto px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        {/* Left Column */}
+        <div className="lg:col-span-6 space-y-6">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#f97316]/15 border border-[#f97316]/35 text-[#fed7aa] text-xs font-semibold">
             <Sparkles className="w-3.5 h-3.5 text-[#fb923c]" />
             <span>19-Step Deterministic Pharmacy &amp; Formulation OS</span>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.08] text-[#f5f0e8]">
-            One Bench.{' '}
-            <span className="bg-gradient-to-r from-[#f97316] via-[#e7d3b5] to-[#38bdf8] bg-clip-text text-transparent">
-              19 Modules.
-            </span>
+          <h1
+            className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight leading-[1.06] text-[#f5f0e8]"
+            style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif' }}
+          >
+            One Bench.
+            <br />
+            <span className="text-[#f59e0b]">19 Modules.</span>
             <br />
             Zero Guesswork.
           </h1>
 
-          <p className="text-sm sm:text-base text-[#cbd5e1] max-w-xl leading-relaxed">
+          <p className="text-sm sm:text-base text-[#cbd5e1] max-w-lg leading-relaxed">
             From problem framing, SMILES, docking, and DOE to FTIR/DSC, particle sizing, dissolution
             kinetics, and publication-ready figures—all synced to a single{' '}
-            <code className="text-[#38bdf8] font-mono">Experiment_ID</code> ledger.
+            <code className="text-[#e7d3b5] font-mono">Experiment_ID</code> ledger.
           </p>
 
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
               onClick={() => onEnterLab(true)}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#ea580c] to-[#f59e0b] text-white text-sm font-bold shadow-[0_0_28px_rgba(249,115,22,0.5)] hover:from-[#f97316] hover:to-[#fbbf24] transition"
@@ -88,51 +108,127 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 pt-4 max-w-lg">
-            <div className="lab-glass-card rounded-xl p-3">
-              <Layers className="w-4 h-4 text-[#fb923c] mb-1" />
-              <div className="text-lg font-bold text-[#e7d3b5]">19</div>
+          <div className="grid grid-cols-3 gap-3.5 pt-3 max-w-lg">
+            <div className="lab-glass-card rounded-xl p-3.5">
+              <Layers className="w-4 h-4 text-[#fb923c] mb-1.5" />
+              <div className="text-lg font-bold text-[#f5f0e8]">19</div>
               <div className="text-[11px] text-[#8b9bb4]">Synced Modules</div>
             </div>
-            <div className="lab-glass-card rounded-xl p-3">
-              <Cpu className="w-4 h-4 text-[#38bdf8] mb-1" />
-              <div className="text-lg font-bold text-[#e7d3b5]">100%</div>
+            <div className="lab-glass-card rounded-xl p-3.5">
+              <Cpu className="w-4 h-4 text-[#38bdf8] mb-1.5" />
+              <div className="text-lg font-bold text-[#f5f0e8]">100%</div>
               <div className="text-[11px] text-[#8b9bb4]">Deterministic Math</div>
             </div>
-            <div className="lab-glass-card rounded-xl p-3">
-              <ShieldCheck className="w-4 h-4 text-emerald-400 mb-1" />
-              <div className="text-lg font-bold text-[#e7d3b5]">ICH/USP</div>
+            <div className="lab-glass-card rounded-xl p-3.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 mb-1.5" />
+              <div className="text-lg font-bold text-[#f5f0e8]">ICH/USP</div>
               <div className="text-[11px] text-[#8b9bb4]">Built-in Gates</div>
             </div>
           </div>
         </div>
 
-        {/* 3D Animated Orbital Lab Graphic */}
-        <div className="lg:col-span-5 flex items-center justify-center">
-          <div className="relative w-72 h-72 sm:w-88 sm:h-88 flex items-center justify-center">
-            <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-[#f97316]/25 via-transparent to-[#0ea5e9]/25 blur-2xl animate-pulse" />
-            <svg viewBox="0 0 320 320" className="w-full h-full drop-shadow-[0_0_30px_rgba(249,115,22,0.25)]">
-              <defs>
-                <linearGradient id="ringAmber" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#f97316" />
-                  <stop offset="100%" stopColor="#38bdf8" />
-                </linearGradient>
-              </defs>
-              {/* Outer orbital ring */}
-              <g className="origin-center animate-[spin_28s_linear_infinite]">
-                <ellipse cx="160" cy="160" rx="132" ry="52" fill="none" stroke="url(#ringAmber)" strokeWidth="1.5" strokeOpacity="0.65" transform="rotate(-24 160 160)" />
-                <circle cx="42" cy="112" r="5" fill="#fb923c" />
-                <circle cx="278" cy="208" r="5" fill="#38bdf8" />
-              </g>
-              {/* Second orbital ring */}
-              <g className="origin-center animate-[spin_20s_linear_infinite_reverse]">
-                <ellipse cx="160" cy="160" rx="120" ry="46" fill="none" stroke="#38bdf8" strokeWidth="1.2" strokeOpacity="0.5" transform="rotate(32 160 160)" />
-                <circle cx="255" cy="98" r="4.5" fill="#e7d3b5" />
-              </g>
-              {/* Inner ultra-3D logo medallion */}
-              <circle cx="160" cy="160" r="60" fill="#ffffff" fillOpacity="0.96" stroke="#f97316" strokeWidth="2.5" strokeOpacity="0.85" />
-              <image href="/logo-19bench.png" x="112" y="112" width="96" height="96" preserveAspectRatio="xMidYMid meet" />
-            </svg>
+        {/* Right Column: 3D Perspective Tilted Workbench Preview */}
+        <div className="lg:col-span-6 flex items-center justify-center" style={{ perspective: '1200px' }}>
+          <div
+            className="w-full max-w-[560px] lab-glass-card rounded-2xl overflow-hidden border border-[#e7d3b5]/20 shadow-[0_28px_70px_-15px_rgba(0,0,0,0.85),0_0_40px_rgba(249,115,22,0.12)] transition-transform duration-500 hover:rotate-y-0"
+            style={{ transform: 'rotateY(-7deg) rotateX(2deg)' }}
+          >
+            {/* Window Title Bar */}
+            <div className="px-4 py-2.5 bg-[#080d18]/90 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500/80" />
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/80" />
+                <span className="ml-2 text-[11px] font-semibold text-[#e7d3b5] bg-white/5 px-2.5 py-0.5 rounded-md border border-white/10">
+                  19Bench Workbench
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded border border-white/15 text-[#cbd5e1]">
+                  <Download className="w-2.5 h-2.5" /> Export SVG
+                </span>
+                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded border border-white/15 text-[#cbd5e1]">
+                  <FileText className="w-2.5 h-2.5" /> Download Report
+                </span>
+              </div>
+            </div>
+
+            <div className="p-4 space-y-3 bg-[#060a14]/90">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono text-emerald-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                EXP-2026-CUR-SLN-01
+              </div>
+
+              {/* Dissolution Kinetics Card */}
+              <div className="rounded-xl bg-[#0a1120]/90 border border-white/10 p-3">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[#e7d3b5] mb-1">
+                  <span>Dissolution Kinetics</span>
+                  <span className="text-[10px] font-mono text-[#38bdf8]">f₂ = 72.4</span>
+                </div>
+                <svg viewBox="0 0 420 110" className="w-full h-24">
+                  <line x1="28" y1="12" x2="28" y2="92" stroke="#334155" strokeWidth="1" />
+                  <line x1="28" y1="92" x2="390" y2="92" stroke="#334155" strokeWidth="1" />
+                  <path d="M 28 92 Q 110 38, 340 20" fill="none" stroke="#38bdf8" strokeWidth="2" />
+                  <path d="M 28 92 Q 130 48, 340 28" fill="none" stroke="#f97316" strokeWidth="2" />
+                  <path d="M 28 92 Q 150 62, 340 46" fill="none" stroke="#e7d3b5" strokeWidth="1.6" strokeOpacity="0.8" />
+                  <text x="346" y="22" fontSize="8" fill="#38bdf8">Higuchi</text>
+                  <text x="346" y="32" fontSize="8" fill="#f97316">Korsmeyer-Peppas</text>
+                  <text x="346" y="48" fontSize="8" fill="#e7d3b5">First-Order</text>
+                </svg>
+              </div>
+
+              {/* DOE ANOVA + 3D Surface */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl bg-[#0a1120]/90 border border-white/10 p-3">
+                  <div className="text-[11px] font-semibold text-[#e7d3b5] mb-2">DOE ANOVA Summary</div>
+                  <table className="w-full text-[10px] text-left text-[#cbd5e1]">
+                    <thead className="text-[#8b9bb4] border-b border-white/10">
+                      <tr>
+                        <th className="pb-1">Source</th>
+                        <th className="pb-1">F-val</th>
+                        <th className="pb-1">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="border-b border-white/5">
+                        <td className="py-1">Model</td>
+                        <td className="py-1 font-mono">23.86</td>
+                        <td className="py-1 text-emerald-400">Significant</td>
+                      </tr>
+                      <tr>
+                        <td className="py-1">Lack of Fit</td>
+                        <td className="py-1 font-mono">1.28</td>
+                        <td className="py-1 text-[#8b9bb4]">Not Sig.</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="rounded-xl bg-[#0a1120]/90 border border-white/10 p-3">
+                  <div className="text-[11px] font-semibold text-[#e7d3b5] mb-1">3D Surface Optimization</div>
+                  <svg viewBox="0 0 160 72" className="w-full h-16">
+                    <path d="M 20 55 Q 80 12, 140 50" fill="rgba(249,115,22,0.18)" stroke="#f97316" strokeWidth="1.2" />
+                    <path d="M 30 60 Q 80 22, 130 55" fill="rgba(56,189,248,0.15)" stroke="#38bdf8" strokeWidth="1.2" />
+                    <path d="M 45 64 Q 80 34, 115 60" fill="none" stroke="#e7d3b5" strokeWidth="1" strokeOpacity="0.6" />
+                  </svg>
+                </div>
+              </div>
+
+              {/* FTIR Peak Snippet */}
+              <div className="rounded-xl bg-[#0a1120]/90 border border-white/10 p-3">
+                <div className="text-[11px] font-semibold text-[#e7d3b5] mb-1">FTIR Peak Snippet</div>
+                <svg viewBox="0 0 420 64" className="w-full h-14">
+                  <path
+                    d="M 10 14 L 70 16 L 90 42 L 105 18 L 190 16 L 230 50 L 245 20 L 285 48 L 300 18 L 410 16"
+                    fill="none"
+                    stroke="#f59e0b"
+                    strokeWidth="1.8"
+                  />
+                  <text x="215" y="60" fontSize="8" fill="#cbd5e1">1685 cm⁻¹ (C=O)</text>
+                  <text x="295" y="60" fontSize="8" fill="#38bdf8">3420 cm⁻¹ (O-H)</text>
+                </svg>
+              </div>
+            </div>
           </div>
         </div>
       </main>
