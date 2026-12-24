@@ -236,12 +236,16 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
                 onClick={() => onEnterLab(true, undefined, card.step)}
                 className={`group absolute ${card.pos} cursor-pointer transition-all duration-300 ease-out hover:z-50 hover:scale-110 hover:rotate-0`}
               >
-                <div className="rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.75)] group-hover:shadow-[0_28px_70px_rgba(245,158,11,0.4)] border border-white/15 group-hover:border-amber-400/60 transition-all">
+                <div className="relative rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.75)] group-hover:shadow-[0_28px_70px_rgba(245,158,11,0.4)] border border-white/15 group-hover:border-amber-400/60 transition-all">
                   <img
                     src={card.src}
                     alt={card.title}
                     className="w-full h-auto block select-none"
                   />
+                  {/* 19Bench logo badge replacing bottom-right star */}
+                  <div className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-[#070B14]/90 border border-amber-400/40 p-1 flex items-center justify-center shadow-md">
+                    <img src="/logo-19bench.png" alt="19Bench" className="w-full h-full object-contain" />
+                  </div>
                 </div>
                 <div className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500 text-slate-950 text-[11px] font-bold shadow-lg">
                   <span>{card.title}</span>
