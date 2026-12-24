@@ -145,34 +145,34 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
         </div>
       </header>
 
-      {/* Split 2-Column Hero */}
-      <main className="relative z-10 max-w-7xl w-full mx-auto px-6 pt-10 pb-16 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+      {/* Split 2-Column Hero — fitted cleanly above the fold */}
+      <main className="relative z-10 max-w-7xl w-full mx-auto px-6 pt-4 pb-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         {/* Left Column */}
-        <div className="lg:col-span-6 space-y-6">
-          <div className="animate-fade-up inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-semibold">
+        <div className="lg:col-span-5 space-y-4">
+          <div className="animate-fade-up inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-200 text-xs font-semibold shadow-[0_0_20px_rgba(245,158,11,0.2)]">
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
             <span>19-Step Deterministic Pharmacy &amp; Formulation OS</span>
           </div>
 
-          <h1 className="font-display text-4xl sm:text-5xl lg:text-[56px] font-extrabold tracking-tight leading-[1.06]">
-            <span className="block text-white animate-fade-up" style={{ animationDelay: '80ms' }}>
+          <h1 className="font-display text-4xl sm:text-5xl lg:text-[52px] font-extrabold tracking-tight leading-[1.04]">
+            <span className="block text-white animate-fade-up drop-shadow-[0_2px_16px_rgba(255,255,255,0.18)]" style={{ animationDelay: '80ms' }}>
               One Bench.
             </span>
             <span
-              className="block bg-gradient-to-r from-[#F59E0B] to-[#FB923C] bg-clip-text text-transparent animate-fade-up"
+              className="block bg-gradient-to-r from-[#F59E0B] via-[#FDE68A] to-[#FB923C] bg-clip-text text-transparent animate-fade-up animate-shimmer-text drop-shadow-[0_0_28px_rgba(245,158,11,0.35)]"
               style={{ animationDelay: '160ms' }}
             >
               19 Modules.
             </span>
-            <span className="block text-white animate-fade-up" style={{ animationDelay: '240ms' }}>
+            <span className="block text-white animate-fade-up drop-shadow-[0_2px_16px_rgba(255,255,255,0.18)]" style={{ animationDelay: '240ms' }}>
               Zero Guesswork.
             </span>
           </h1>
 
-          <p className="text-sm sm:text-base text-slate-300 max-w-lg leading-relaxed animate-fade-up" style={{ animationDelay: '300ms' }}>
+          <p className="text-sm sm:text-[15px] text-slate-200/90 max-w-md leading-relaxed animate-fade-up" style={{ animationDelay: '300ms' }}>
             From problem framing, SMILES, docking, and DOE to FTIR/DSC, particle sizing, dissolution
             kinetics, and publication-ready figures—all synced to a single{' '}
-            <code className="px-1.5 py-0.5 rounded bg-white/10 border border-white/10 text-amber-300 font-mono text-xs">
+            <code className="px-1.5 py-0.5 rounded bg-white/10 border border-white/15 text-amber-300 font-mono text-xs">
               Experiment_ID
             </code>{' '}
             ledger.
@@ -181,53 +181,52 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
           <div className="flex flex-wrap items-center gap-3 pt-1 animate-fade-up" style={{ animationDelay: '360ms' }}>
             <button
               onClick={() => onEnterLab(true, undefined, 1)}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 text-sm font-bold shadow-[0_0_28px_rgba(245,158,11,0.45)] hover:shadow-[0_0_36px_rgba(245,158,11,0.65)] transition-all"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 text-sm font-bold shadow-[0_0_28px_rgba(245,158,11,0.45)] hover:shadow-[0_0_38px_rgba(245,158,11,0.7)] hover:scale-[1.02] transition-all"
             >
               <FlaskConical className="w-4 h-4" /> Enter Lab with Demo Data
             </button>
             <button
               onClick={() => setShowSignIn(true)}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-white/10 bg-[#0D1424]/85 text-slate-200 text-sm font-semibold hover:border-amber-500/40 transition"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-white/15 bg-[#0D1424]/70 text-slate-100 text-sm font-semibold hover:border-amber-400/50 transition"
             >
               <UserCheck className="w-4 h-4 text-blue-400" /> Researcher Sign In
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-3.5 pt-3 max-w-lg animate-fade-up" style={{ animationDelay: '420ms' }}>
-            <div className="lab-glass-card rounded-xl p-3.5">
-              <Layers className="w-4 h-4 text-amber-400 mb-1.5" />
-              <div className="text-lg font-display font-extrabold text-white">19</div>
+          <div className="grid grid-cols-3 gap-3 pt-2 max-w-md animate-fade-up" style={{ animationDelay: '420ms' }}>
+            <div className="lab-glass-card rounded-xl p-3">
+              <Layers className="w-4 h-4 text-amber-400 mb-1" />
+              <div className="text-base font-display font-extrabold text-white">19</div>
               <div className="text-[11px] text-slate-400">Synced Modules</div>
             </div>
-            <div className="lab-glass-card rounded-xl p-3.5">
-              <Cpu className="w-4 h-4 text-blue-400 mb-1.5" />
-              <div className="text-lg font-display font-extrabold text-white">100%</div>
+            <div className="lab-glass-card rounded-xl p-3">
+              <Cpu className="w-4 h-4 text-blue-400 mb-1" />
+              <div className="text-base font-display font-extrabold text-white">100%</div>
               <div className="text-[11px] text-slate-400">Deterministic Math</div>
             </div>
-            <div className="lab-glass-card rounded-xl p-3.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-400 mb-1.5" />
-              <div className="text-lg font-display font-extrabold text-white">ICH/USP</div>
+            <div className="lab-glass-card rounded-xl p-3">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 mb-1" />
+              <div className="text-base font-display font-extrabold text-white">ICH/USP</div>
               <div className="text-[11px] text-slate-400">Built-in Gates</div>
             </div>
           </div>
         </div>
 
-        {/* Right Column: Crisp 3D Hero Preview Image */}
-        <div className="lg:col-span-6 flex items-center justify-center" style={{ perspective: '1400px' }}>
+        {/* Right Column: Larger, Borderless, Interactive Floating 3D Cards */}
+        <div className="lg:col-span-7 flex items-center justify-center" style={{ perspective: '1400px' }}>
           <div
             ref={cardRef}
             onMouseMove={handleMouseMove}
             onMouseLeave={handleMouseLeave}
-            className="w-full max-w-[600px] transition-transform duration-500"
+            className="w-full max-w-[700px] transition-transform duration-300 ease-out hover:scale-[1.02] cursor-pointer"
             style={{
               transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-              transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           >
             <img
               src="/hero-preview.jpg"
               alt="19Bench 3D DOE Surface Optimization, ANOVA Diagnostics, and Live SVG Export Preview"
-              className="w-full h-auto rounded-2xl shadow-[0_30px_80px_-15px_rgba(0,0,0,0.9),0_0_50px_rgba(245,158,11,0.16)] border border-white/10"
+              className="w-full h-auto mix-blend-lighten animate-float-slow select-none"
             />
           </div>
         </div>
