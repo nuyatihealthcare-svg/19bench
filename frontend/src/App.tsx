@@ -16,6 +16,7 @@ import { createEmptyLedger, SAMPLE_CURCUMIN_LEDGER } from './data/sampleData';
 import type { ExperimentLedger } from './types/experiment';
 import { FormulaDrawer } from './components/FormulaDrawer';
 import { PricingModal } from './components/PricingModal';
+import { LandingHero } from './components/LandingHero';
 import { exportLedgerJSON, exportWordHtmlReport } from './utils/exporters';
 import {
   Module1ProblemScope,
@@ -55,6 +56,15 @@ export function App() {
       // ignore
     }
     return SAMPLE_CURCUMIN_LEDGER;
+  });
+  const [showLanding, setShowLanding] = useState(true);
+  const [researcherName, setResearcherName] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('19bench_researcher');
+      return saved ? JSON.parse(saved).name : '';
+    } catch {
+      return '';
+    }
   });
   const [formulaOpen, setFormulaOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
@@ -116,6 +126,18 @@ export function App() {
     }
   };
 
+  if (showLanding) {
+    return (
+      <LandingHero
+        onEnterLab={(withSample, name) => {
+          if (withSample) setLedger(SAMPLE_CURCUMIN_LEDGER);
+          if (name) setResearcherName(name);
+          setShowLanding(false);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#101820] text-[#F0F5F7] relative">
       {/* Slow animated high-blend color mesh + subtle grain */}
@@ -131,13 +153,17 @@ export function App() {
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
-          <div className="flex items-center gap-2.5">
+          <button
+            onClick={() => setShowLanding(true)}
+            title="Back to 19Bench Intro"
+            className="flex items-center gap-2.5 text-left hover:opacity-90 transition"
+          >
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#ea580c] to-[#f59e0b] text-white flex items-center justify-center font-extrabold text-sm shadow-[0_0_18px_rgba(249,115,22,0.5)]">
               19
             </div>
             <div>
               <div className="text-sm font-bold leading-tight tracking-tight text-[#e7d3b5]">
-                19Bench <span className="text-[#8b9bb4] font-normal">· Formulation AI</span>
+                19Bench <span className="text-[#8b9bb4] font-normal">· {researcherName || 'Formulation AI'}</span>
               </div>
               <div className="text-[11px] text-[#8b9bb4] flex items-center gap-1.5">
                 <Database className="w-3 h-3 text-[#38bdf8]" />
@@ -147,7 +173,7 @@ export function App() {
                 </span>
               </div>
             </div>
-          </div>
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

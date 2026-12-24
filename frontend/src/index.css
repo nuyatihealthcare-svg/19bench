@@ -110,6 +110,12 @@
   background-color: rgba(14, 165, 233, 0.08) !important;
 }
 
+.lab-glass-card .bg-amber-50 {
+  background-color: rgba(249, 115, 22, 0.12) !important;
+  border-color: rgba(249, 115, 22, 0.35) !important;
+  color: #fed7aa !important;
+}
+
 .lab-glass-card .text-slate-900,
 .lab-glass-card .text-slate-800 {
   color: #f5f0e8 !important;
