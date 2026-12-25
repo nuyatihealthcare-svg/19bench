@@ -214,3 +214,225 @@ def calc_linear_regression(points: List[Dict[str, float]]):
         "residuals": residuals,
         "predictions": preds,
     }
+
+
+# ---------------------------------------------------------------------------
+# Module 1: Problem Statement & Scope Validator API
+# ---------------------------------------------------------------------------
+from scope_validator import (
+    SEED_PRESETS,
+    build_evidence_web_map,
+    compute_scores_and_deltas,
+    init_scope_tables,
+    rank_candidates,
+    retrieve_literature,
+)
+
+
+class ScopeValidateRequest(BaseModel):
+    manual_id: Optional[str] = "MAN-2026-01"
+    experiment_id: str
+    ps_id: str = "PS-1"
+    fields: Dict[str, Any]
+    force_refresh: bool = False
+    prev_revision: Optional[Dict[str, Any]] = None
+
+
+class ScopeReviseRequest(BaseModel):
+    manual_id: Optional[str] = "MAN-2026-01"
+    experiment_id: str
+    fields: Dict[str, Any]
+    diff_summary: Optional[str] = "Revised statement & re-validated scope"
+    force_refresh: bool = False
+
+
+class ScopeLockPrimaryRequest(BaseModel):
+    manual_id: Optional[str] = "MAN-2026-01"
+    ps_id: str
+    version: int
+    summary_conclusion: Optional[str] = ""
+    fields: Dict[str, Any]
+    scores: Optional[Dict[str, Any]] = None
+    scholar_url: Optional[str] = ""
+
+
+@app.get("/api/scope/presets")
+def get_scope_presets():
+    return {"presets": list(SEED_PRESETS.values())}
+
+
+@app.post("/api/scope/validate")
+def scope_validate(req: ScopeValidateRequest):
+    conn = get_conn()
+    init_scope_tables(conn)
+    snapshot = retrieve_literature(conn, req.fields, force_refresh=req.force_refresh)
+    papers = snapshot.get("papers", [])
+    web_map = build_evidence_web_map(req.fields, papers)
+    scores, summary = compute_scores_and_deltas(
+        req.fields,
+        papers,
+        snapshot.get("source_health", []),
+        used_fallback=bool(snapshot.get("used_fallback")),
+        prev_revision=req.prev_revision,
+    )
+    conn.close()
+    return {
+        "manual_id": req.manual_id,
+        "experiment_id": req.experiment_id,
+        "ps_id": req.ps_id,
+        "retrieval_snapshot_id": snapshot["retrieval_snapshot_id"],
+        "cache_status": snapshot["cache_status"],
+        "source_health": snapshot["source_health"],
+        "papers": papers,
+        "scholar_query": snapshot["scholar_query"],
+        "scholar_url": snapshot["scholar_url"],
+        "pubmed_search_url": snapshot["pubmed_search_url"],
+        "scores": scores,
+        "web_map": web_map,
+        "summary_conclusion": summary,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.post("/api/scope/candidates/{ps_id}/revise")
+def scope_revise_candidate(ps_id: str, req: ScopeReviseRequest):
+    conn = get_conn()
+    init_scope_tables(conn)
+    existing_row = conn.execute(
+        "SELECT candidate_json FROM scope_candidates WHERE experiment_id = ? AND ps_id = ?",
+        (req.experiment_id, ps_id),
+    ).fetchone()
+    if existing_row:
+        candidate = json.loads(existing_row[0])
+    else:
+        candidate = {
+            "ps_id": ps_id,
+            "active_version": 0,
+            "status": "draft",
+            "fields": req.fields,
+            "revisions": [],
+        }
+
+    revs = candidate.get("revisions") or []
+    prev_rev = revs[-1] if revs else None
+    next_version = int(prev_rev.get("version", 0)) + 1 if prev_rev else 1
+
+    snapshot = retrieve_literature(conn, req.fields, force_refresh=req.force_refresh)
+    papers = snapshot.get("papers", [])
+    web_map = build_evidence_web_map(req.fields, papers)
+    scores, summary = compute_scores_and_deltas(
+        req.fields,
+        papers,
+        snapshot.get("source_health", []),
+        used_fallback=bool(snapshot.get("used_fallback")),
+        prev_revision=prev_rev,
+    )
+
+    now = datetime.now(timezone.utc).isoformat()
+    new_rev = {
+        "version": next_version,
+        "timestamp": now,
+        "diff_summary": req.diff_summary or f"v{next_version} validation snapshot",
+        "fields_snapshot": req.fields,
+        "retrieval_snapshot_id": snapshot["retrieval_snapshot_id"],
+        "paper_ids": [p["paper_id"] for p in papers],
+        "papers": papers,
+        "source_health": snapshot["source_health"],
+        "cache_status": snapshot["cache_status"],
+        "scholar_query": snapshot["scholar_query"],
+        "scholar_url": snapshot["scholar_url"],
+        "scores": scores,
+        "web_map": web_map,
+        "summary_conclusion": summary,
+        "confidence_score": scores["confidence_score"],
+    }
+    revs.append(new_rev)
+    candidate["active_version"] = next_version
+    candidate["status"] = "validated"
+    candidate["fields"] = req.fields
+    candidate["revisions"] = revs
+
+    conn.execute(
+        """
+        INSERT INTO scope_candidates (experiment_id, ps_id, status, active_version, updated_at, candidate_json)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(experiment_id, ps_id) DO UPDATE SET
+            status = excluded.status,
+            active_version = excluded.active_version,
+            updated_at = excluded.updated_at,
+            candidate_json = excluded.candidate_json
+        """,
+        (req.experiment_id, ps_id, candidate["status"], next_version, now, json.dumps(candidate)),
+    )
+    conn.commit()
+    conn.close()
+    return {"candidate": candidate, "revision": new_rev}
+
+
+@app.get("/api/scope/ledger/{experiment_id}/comparison")
+def scope_ledger_comparison(experiment_id: str):
+    conn = get_conn()
+    init_scope_tables(conn)
+    rows = conn.execute(
+        "SELECT candidate_json FROM scope_candidates WHERE experiment_id = ? ORDER BY ps_id ASC",
+        (experiment_id,),
+    ).fetchall()
+    primary_row = conn.execute(
+        "SELECT ps_id, version, locked_at, spine_json FROM scope_primary_spine WHERE experiment_id = ?",
+        (experiment_id,),
+    ).fetchone()
+    conn.close()
+    candidates = [json.loads(r[0]) for r in rows]
+    ranked = rank_candidates(candidates)
+    return {
+        "experiment_id": experiment_id,
+        "ranked_candidates": ranked,
+        "best_probable_ps_id": ranked[0]["ps_id"] if ranked else None,
+        "locked_primary": {
+            "ps_id": primary_row[0],
+            "version": primary_row[1],
+            "locked_at": primary_row[2],
+            "spine": json.loads(primary_row[3]),
+        }
+        if primary_row
+        else None,
+    }
+
+
+@app.post("/api/scope/ledger/{experiment_id}/lock-primary")
+def scope_lock_primary(experiment_id: str, req: ScopeLockPrimaryRequest):
+    conn = get_conn()
+    init_scope_tables(conn)
+    now = datetime.now(timezone.utc).isoformat()
+    spine = {
+        "experiment_id": experiment_id,
+        "manual_id": req.manual_id,
+        "ps_id": req.ps_id,
+        "version": req.version,
+        "locked_at": now,
+        "fields": req.fields,
+        "scores": req.scores or {},
+        "summary_conclusion": req.summary_conclusion or "",
+        "scholar_url": req.scholar_url or "",
+    }
+    conn.execute(
+        """
+        INSERT INTO scope_primary_spine (experiment_id, manual_id, ps_id, version, locked_at, spine_json)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(experiment_id) DO UPDATE SET
+            manual_id = excluded.manual_id,
+            ps_id = excluded.ps_id,
+            version = excluded.version,
+            locked_at = excluded.locked_at,
+            spine_json = excluded.spine_json
+        """,
+        (experiment_id, req.manual_id, req.ps_id, req.version, now, json.dumps(spine)),
+    )
+    conn.execute(
+        "UPDATE scope_candidates SET status = CASE WHEN ps_id = ? THEN 'locked_primary' ELSE status END WHERE experiment_id = ?",
+        (req.ps_id, experiment_id),
+    )
+    conn.commit()
+    conn.close()
+    return {"status": "locked_primary", "spine": spine}
+

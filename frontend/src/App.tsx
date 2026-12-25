@@ -29,8 +29,8 @@ import {
   exportLedgerJSON,
   exportWordHtmlReport,
 } from './utils/exporters';
+import { Module1ScopeValidator } from './modules/Module1ScopeValidator';
 import {
-  Module1ProblemScope,
   Module2SmilesViewer,
   Module3Docking,
   Module4Toxicity,
@@ -261,7 +261,15 @@ export function App() {
 
   const renderModule = () => {
     switch (activeStep) {
-      case 1: return <Module1ProblemScope ledger={ledger} updateLedger={updateLedger} />;
+      case 1:
+        return (
+          <Module1ScopeValidator
+            ledger={ledger}
+            manualId={activeManual?.id || 'MAN-2026-01'}
+            updateLedger={updateLedger}
+            onJumpToStep={(step) => setActiveStep(step)}
+          />
+        );
       case 2: return <Module2SmilesViewer ledger={ledger} updateLedger={updateLedger} />;
       case 3: return <Module3Docking ledger={ledger} updateLedger={updateLedger} />;
       case 4: return <Module4Toxicity ledger={ledger} updateLedger={updateLedger} />;

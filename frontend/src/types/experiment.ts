@@ -182,6 +182,139 @@ export interface ResearcherProfile {
   signedInAt?: string;
 }
 
+export interface ScopeCqaTargets {
+  particle_size_nm: string;
+  entrapment_efficiency_pct: string;
+  release_window: string;
+  assay_endpoint: string;
+}
+
+export interface ScopeAttachedRef {
+  name: string;
+  type: 'pdf' | 'txt' | 'doi' | 'guideline';
+  doi?: string;
+}
+
+export interface CandidateFields {
+  target_indication: string;
+  api_or_extract: string;
+  dosage_form_carrier: string;
+  problem_text: string;
+  novelty_claim: string;
+  cqa_targets: ScopeCqaTargets;
+  attached_refs: ScopeAttachedRef[];
+}
+
+export interface ScopeScoreDeltas {
+  novelty_delta: number;
+  feasibility_delta: number;
+  confidence_delta: number;
+  new_papers_count: number;
+  removed_papers_count: number;
+}
+
+export interface ScopeScores {
+  novelty_index: number;
+  novelty_breakdown: {
+    exact_cooccurrence_penalty: number;
+    carrier_api_saturation: number;
+    recency_factor: number;
+    claim_specificity_bonus: number;
+  };
+  feasibility_index: number;
+  feasibility_breakdown: {
+    assay_readiness: number;
+    excipient_precedent: number;
+    scale_risk_penalty: number;
+    regulatory_cqa_clarity: number;
+  };
+  confidence_score: number;
+  coverage_tier: 'High' | 'Moderate' | 'Sparse' | 'Fallback';
+  deltas_from_prev: ScopeScoreDeltas;
+}
+
+export interface RetrievedPaper {
+  paper_id: string;
+  title: string;
+  year: number;
+  venue: string;
+  pmid?: string;
+  doi?: string;
+  citation_count: number;
+  source: string;
+  concepts?: string[];
+  abstract_snippet?: string;
+  pubmed_url?: string;
+  scholar_url?: string;
+}
+
+export interface SourceHealth {
+  source: string;
+  status: 'live' | 'cache_hit' | 'fallback' | 'timeout';
+  count: number;
+  latency_ms?: number;
+  total_hits?: number;
+  error?: string;
+}
+
+export interface WebMapNode {
+  id: string;
+  label: string;
+  category: 'Indication' | 'API' | 'Carrier' | 'Mechanism' | 'CQA' | 'Assay';
+  status: 'present' | 'sparse' | 'absent';
+  paper_count: number;
+}
+
+export interface WebMapEdge {
+  id: string;
+  source: string;
+  target: string;
+  loop_state: 'present' | 'absent' | 'contested';
+  label: string;
+  evidence_pmids_dois: string[];
+  paper_count?: number;
+}
+
+export interface EvidenceWebMap {
+  nodes: WebMapNode[];
+  edges: WebMapEdge[];
+  absent_loops: string[];
+}
+
+export interface ScopeRevision {
+  version: number;
+  timestamp: string;
+  diff_summary: string;
+  fields_snapshot: CandidateFields;
+  retrieval_snapshot_id: string;
+  paper_ids: string[];
+  papers: RetrievedPaper[];
+  source_health: SourceHealth[];
+  cache_status: 'live' | 'cache_hit' | 'fallback';
+  scholar_query: string;
+  scholar_url: string;
+  pubmed_search_url?: string;
+  scores: ScopeScores;
+  web_map: EvidenceWebMap;
+  summary_conclusion: string;
+  confidence_score: number;
+}
+
+export interface CandidateProblemStatement {
+  ps_id: string;
+  active_version: number;
+  status: 'draft' | 'validated' | 'recommended' | 'locked_primary';
+  fields: CandidateFields;
+  revisions: ScopeRevision[];
+}
+
+export interface Module1ScopeLedger {
+  active_ps_id: string;
+  locked_primary_ps_id?: string;
+  locked_at?: string;
+  candidates: CandidateProblemStatement[];
+}
+
 export interface ExperimentLedger {
   experiment_id: string;
   manual_id?: string;
@@ -190,6 +323,7 @@ export interface ExperimentLedger {
   molecule_name: string;
   updated_at: string;
   m1: ProblemScopeData;
+  module_1_scope?: Module1ScopeLedger;
   m2: SmilesData;
   m3: DockingRun[];
   m4: ToxicityAlert[];
@@ -218,4 +352,5 @@ export interface LabManual {
   updated_at: string;
   experiments: ExperimentLedger[];
 }
+
 
