@@ -204,31 +204,31 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
 
         {/* Right Column: 4 Criss-Crossed Overlapping Interactive Cards */}
         <div className="lg:col-span-7 flex items-center justify-center py-4">
-          <div className="relative w-full max-w-[720px] h-[480px] sm:h-[520px]">
+          <div className="relative w-full max-w-[740px] h-[470px] sm:h-[510px]">
             {[
               {
-                src: '/cards/card-1.png?v=3',
-                title: '3D DOE Surface Optimization',
+                src: '/cards/card-4.png?v=4',
+                title: 'DOE Analyzer & Optimization',
                 step: 7,
-                pos: 'top-0 left-0 w-[51%] -rotate-3 z-10',
+                pos: 'top-0 left-0 w-[50%] -rotate-2 z-10',
               },
               {
-                src: '/cards/card-2.png?v=3',
-                title: 'ANOVA & R² Diagnostics',
-                step: 10,
-                pos: 'top-4 right-0 w-[51%] rotate-3 z-20',
-              },
-              {
-                src: '/cards/card-3.png?v=3',
-                title: 'Dissolution Kinetics & f₁/f₂',
+                src: '/cards/card-3.png?v=4',
+                title: 'Dissolution Kinetics & Similarity',
                 step: 14,
-                pos: 'bottom-4 left-2 w-[51%] rotate-2 z-20',
+                pos: 'top-2 right-0 w-[50%] rotate-2 z-20',
               },
               {
-                src: '/cards/card-4.png?v=3',
-                title: 'FTIR & Publication Export',
+                src: '/cards/card-2.png?v=4',
+                title: 'FTIR & DSC Graph Analysis',
                 step: 11,
-                pos: 'bottom-0 right-2 w-[51%] -rotate-3 z-30',
+                pos: 'bottom-2 left-2 w-[50%] rotate-2 z-20',
+              },
+              {
+                src: '/cards/card-1.png?v=4',
+                title: 'Molecular Docking & Screening',
+                step: 3,
+                pos: 'bottom-0 right-2 w-[50%] -rotate-2 z-30',
               },
             ].map((card) => (
               <div
@@ -236,16 +236,12 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
                 onClick={() => onEnterLab(true, undefined, card.step)}
                 className={`group absolute ${card.pos} cursor-pointer transition-all duration-300 ease-out hover:z-50 hover:scale-110 hover:rotate-0`}
               >
-                <div className="relative rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.75)] group-hover:shadow-[0_28px_70px_rgba(245,158,11,0.4)] border border-white/15 group-hover:border-amber-400/60 transition-all">
+                <div className="relative rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.75)] group-hover:shadow-[0_28px_70px_rgba(245,158,11,0.45)] transition-all">
                   <img
                     src={card.src}
                     alt={card.title}
                     className="w-full h-auto block select-none"
                   />
-                  {/* 19Bench logo badge replacing bottom-right star */}
-                  <div className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-[#070B14]/90 border border-amber-400/40 p-1 flex items-center justify-center shadow-md">
-                    <img src="/logo-19bench.png" alt="19Bench" className="w-full h-full object-contain" />
-                  </div>
                 </div>
                 <div className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500 text-slate-950 text-[11px] font-bold shadow-lg">
                   <span>{card.title}</span>
