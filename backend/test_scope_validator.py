@@ -112,6 +112,30 @@ class TestScopeValidator(unittest.TestCase):
         self.assertEqual(len(result["papers"]), len(self.sample_papers))
         self.assertTrue(result["retrieval_snapshot_id"].endswith("-C"))
 
+    def test_mesh_synonym_expansion(self):
+        from scope_validator import expand_synonyms
+
+        terms, syns = expand_synonyms("SLN for IBD")
+        self.assertIn("solid lipid nanoparticle", terms)
+        self.assertIn("ulcerative colitis", terms)
+        self.assertTrue(len(syns) >= 3)
+
+    def test_year_trend_classification(self):
+        from scope_validator import build_year_trend
+
+        emerging_papers = [
+            {"year": 2024},
+            {"year": 2025},
+            {"year": 2025},
+            {"year": 2026},
+            {"year": 2026},
+            {"year": 2019},
+        ]
+        trend = build_year_trend(emerging_papers)
+        self.assertEqual(trend["trend_label"], "Emerging")
+        self.assertEqual(len(trend["points"]), 10)
+        self.assertGreaterEqual(trend["growth_ratio"], 1.25)
+
 
 if __name__ == "__main__":
     unittest.main()

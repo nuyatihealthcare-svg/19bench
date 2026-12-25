@@ -5,9 +5,12 @@ import type {
   ExperimentLedger,
   Module1ScopeLedger,
   RetrievedPaper,
+  ScopeAttachedRef,
   ScopeRevision,
   ScopeScores,
   SourceHealth,
+  YearTrendPoint,
+  YearTrendSummary,
 } from '../types/experiment';
 
 export interface ScopePreset {
@@ -230,21 +233,254 @@ export function buildScholarQueryAndUrl(fields: CandidateFields, yearFrom = 2019
   };
 }
 
+const MESH_SYNONYMS: Record<string, string[]> = {
+  sln: ['solid lipid nanoparticle', 'solid lipid nanoparticles', 'lipid nanocarrier'],
+  nlc: ['nanostructured lipid carrier', 'nanostructured lipid carriers', 'lipid nanoparticle'],
+  ibd: ['inflammatory bowel disease', 'ulcerative colitis', 'crohn', 'colitis'],
+  inflammatory: ['ibd', 'ulcerative colitis', 'crohn', 'colitis'],
+  t2dm: ['type 2 diabetes', 'diabetes mellitus', 'glycemic', 'antidiabetic'],
+  diabetes: ['t2dm', 'glycemic', 'antidiabetic', 'hyperglycemia'],
+  niosome: ['niosomal', 'non-ionic surfactant vesicle', 'span-60', 'span 60'],
+  niosomal: ['niosome', 'non-ionic surfactant vesicle', 'span-60'],
+  liposome: ['liposomal', 'phospholipid vesicle', 'bilayer'],
+  sedds: ['self-emulsifying', 'smedds', 'snedds', 'nanoemulsion'],
+  curcumin: ['diferuloylmethane', 'curcuminoid', 'turmeric'],
+  berberine: ['isoquinoline alkaloid', 'berberis'],
+  polyherbal: ['herbal', 'botanical', 'phytochemical', 'phyto-active', 'extract'],
+  mucoadhesive: ['bioadhesive', 'mucosal retention', 'chitosan', 'alginate'],
+  dermal: ['topical', 'transdermal', 'stratum corneum', 'percutaneous', 'skin'],
+  topical: ['dermal', 'transdermal', 'stratum corneum', 'skin'],
+  ee: ['entrapment efficiency', 'encapsulation efficiency'],
+  pdi: ['polydispersity index', 'size distribution'],
+  bcs: ['solubility', 'dissolution', 'bioavailability', 'permeability'],
+  docking: ['in-silico', 'virtual screening', 'binding affinity', 'molecular dynamics'],
+};
+
+export function expandSynonyms(text: string): { matchTerms: string[]; expandedPhrases: string[] } {
+  const baseTokens = tokenize(text);
+  const lower = (text || '').toLowerCase();
+  const expandedPhrases: string[] = [];
+  const matchTerms: string[] = [...baseTokens];
+  const seen = new Set(matchTerms);
+  for (const [key, syns] of Object.entries(MESH_SYNONYMS)) {
+    const wordRe = new RegExp(`\\b${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    if (baseTokens.includes(key) || wordRe.test(lower)) {
+      for (const s of syns) {
+        if (!expandedPhrases.includes(s)) expandedPhrases.push(s);
+        if (!seen.has(s)) {
+          seen.add(s);
+          matchTerms.push(s);
+        }
+      }
+    }
+  }
+  return { matchTerms, expandedPhrases: expandedPhrases.slice(0, 12) };
+}
+
+export function computeYearTrendFromCounts(
+  countsByYear: Record<number, number>,
+  source: YearTrendSummary['source'],
+  yearFrom = 2017,
+  yearTo = 2026
+): YearTrendSummary {
+  const points: YearTrendPoint[] = [];
+  for (let y = yearFrom; y <= yearTo; y++) {
+    points.push({ year: y, count: countsByYear[y] || 0 });
+  }
+  let earlySum = 0;
+  for (let y = yearFrom; y < yearFrom + 7; y++) earlySum += countsByYear[y] || 0;
+  let recentSum = 0;
+  for (let y = yearTo - 2; y <= yearTo; y++) recentSum += countsByYear[y] || 0;
+  const early = earlySum / 7.0;
+  const recent = recentSum / 3.0;
+  const ratio = Number((early > 0 ? recent / early : recent > 0 ? 2.0 : 1.0).toFixed(2));
+  const total = points.reduce((acc, p) => acc + p.count, 0);
+  const peak = points.reduce((best, p) => (p.count > best.count ? p : best), points[0]);
+  let trend_label: YearTrendSummary['trend_label'] = 'Steady';
+  if (total >= 150 && ratio >= 1.15) trend_label = 'Peaking / Saturated';
+  else if (ratio >= 1.25) trend_label = 'Emerging';
+  else if (ratio < 0.75) trend_label = 'Declining / Niche';
+  return {
+    points,
+    trend_label,
+    peak_year: peak.year,
+    peak_count: peak.count,
+    total_10y: total,
+    growth_ratio: ratio,
+    source,
+  };
+}
+
+export function buildYearTrendFromPapers(papers: RetrievedPaper[], yearFrom = 2017, yearTo = 2026): YearTrendSummary {
+  const counts: Record<number, number> = {};
+  for (const p of papers) {
+    if (p.year >= yearFrom && p.year <= yearTo) {
+      counts[p.year] = (counts[p.year] || 0) + 1;
+    }
+  }
+  return computeYearTrendFromCounts(counts, 'Corpus Estimate', yearFrom, yearTo);
+}
+
+function extractTopKeywords(text: string, limit = 8): string[] {
+  const freq = new Map<string, number>();
+  for (const tok of tokenize(text)) {
+    freq.set(tok, (freq.get(tok) || 0) + 1);
+  }
+  return Array.from(freq.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([k]) => k);
+}
+
+function extractAsciiFromPdfBytes(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const cap = Math.min(bytes.length, 450_000);
+  let out = '';
+  let run = '';
+  for (let i = 0; i < cap; i++) {
+    const c = bytes[i];
+    if ((c >= 32 && c <= 126) || c === 10 || c === 13) {
+      run += String.fromCharCode(c);
+    } else {
+      if (run.length >= 6) out += ' ' + run;
+      run = '';
+    }
+  }
+  if (run.length >= 6) out += ' ' + run;
+  // Prefer parenthesized PDF text tokens when present, otherwise fall back to cleaned ASCII runs
+  const parenMatches = out.match(/\(([A-Za-z0-9][A-Za-z0-9 ,.;:/\-+%()]{3,80})\)/g) || [];
+  if (parenMatches.length >= 6) {
+    return parenMatches
+      .map((m) => m.slice(1, -1))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return out
+    .replace(/\b(obj|endobj|stream|endstream|xref|trailer|startxref|BT|ET|Tf|Td|Tj|TJ|FlateDecode|Font|Catalog|Pages)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export async function extractReferenceFromFile(file: File): Promise<ScopeAttachedRef> {
+  const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+  const isTxt = /\.(txt|csv|md)$/i.test(file.name) || file.type.startsWith('text/');
+  let rawText = '';
+  try {
+    if (isTxt) {
+      rawText = (await file.text()).slice(0, 60_000);
+    } else if (isPdf) {
+      const buf = await file.arrayBuffer();
+      rawText = extractAsciiFromPdfBytes(buf);
+    }
+  } catch {
+    rawText = '';
+  }
+
+  const doiMatch = rawText.match(/\b(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)\b/);
+  const yearMatch = rawText.match(/\b(19|20)\d{2}\b/);
+  const cleanSnippet = rawText.replace(/\s+/g, ' ').trim().slice(0, 320);
+  const extractedKeywords = extractTopKeywords(`${file.name.replace(/[_.-]+/g, ' ')} ${rawText}`, 8);
+
+  return {
+    name: file.name,
+    type: isPdf ? 'pdf' : 'txt',
+    doi: doiMatch ? doiMatch[1].replace(/[.,;)]+$/, '') : undefined,
+    year: yearMatch ? Number(yearMatch[0]) : undefined,
+    extracted_snippet: cleanSnippet || `Uploaded ${isPdf ? 'PDF' : 'text'} reference (${Math.round(file.size / 1024)} KB).`,
+    extracted_keywords: extractedKeywords,
+    verified: Boolean(doiMatch),
+  };
+}
+
+export async function lookupDoiMetadata(rawDoi: string): Promise<ScopeAttachedRef> {
+  const cleaned = rawDoi.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/[.,;)]+$/, '');
+  const baseRef: ScopeAttachedRef = {
+    name: `DOI:${cleaned}`,
+    type: 'doi',
+    doi: cleaned,
+    verified: false,
+  };
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(
+      `https://api.crossref.org/works/${encodeURIComponent(cleaned)}?mailto=research@19bench.com`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const msg = data?.message || {};
+    const title = String(((msg.title as string[]) || [])[0] || '').trim();
+    const venue = String(((msg['container-title'] as string[]) || [])[0] || 'Crossref').trim();
+    const issued = ((msg.issued as { 'date-parts'?: number[][] })?.['date-parts'] || []);
+    const year = issued[0]?.[0] ? Number(issued[0][0]) : undefined;
+    const citation_count = Number(msg['is-referenced-by-count'] || 0);
+    const abstractRaw = String(msg.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const snippet = abstractRaw.slice(0, 320) || title;
+    return {
+      name: title ? title.slice(0, 72) : `DOI:${cleaned}`,
+      type: 'doi',
+      doi: cleaned,
+      title: title || `DOI:${cleaned}`,
+      venue,
+      year,
+      citation_count,
+      extracted_snippet: snippet,
+      extracted_keywords: extractTopKeywords(`${title} ${abstractRaw}`, 8),
+      verified: true,
+    };
+  } catch {
+    return {
+      ...baseRef,
+      extracted_snippet: 'DOI added (offline/rate-limited; Crossref metadata lookup unavailable).',
+    };
+  }
+}
+
+function attachedRefsToPapers(refs: ScopeAttachedRef[]): RetrievedPaper[] {
+  const out: RetrievedPaper[] = [];
+  for (const r of refs || []) {
+    if (!r.extracted_snippet && !r.title && !(r.extracted_keywords && r.extracted_keywords.length)) continue;
+    const title = r.title || r.name;
+    out.push({
+      paper_id: r.doi ? `DOI:${r.doi}` : `REF:${r.name.replace(/\W+/g, '').slice(0, 20)}`,
+      title,
+      year: r.year || 2025,
+      venue: r.venue || (r.type === 'pdf' ? 'Uploaded PDF' : r.type === 'txt' ? 'Uploaded TXT' : 'Attached DOI'),
+      pmid: '',
+      doi: r.doi || '',
+      citation_count: r.citation_count || 0,
+      source: 'Attached Ref',
+      concepts: r.extracted_keywords || extractTopKeywords(`${title} ${r.extracted_snippet || ''}`, 6),
+      abstract_snippet: r.extracted_snippet || '',
+      pubmed_url: `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(title)}`,
+      scholar_url: `https://scholar.google.com/scholar?${new URLSearchParams({ q: title }).toString()}`,
+    });
+  }
+  return out;
+}
+
 export function buildEvidenceWebMap(fields: CandidateFields, papers: RetrievedPaper[]): EvidenceWebMap {
   const match = (kws: string[]) =>
     kws.length ? papers.filter((p) => kws.some((k) => paperText(p).includes(k))) : [];
 
-  const apiKw = tokenize(fields.api_or_extract);
-  const carrierKw = tokenize(fields.dosage_form_carrier);
-  const indKw = tokenize(fields.target_indication);
+  const apiExp = expandSynonyms(fields.api_or_extract);
+  const carrierExp = expandSynonyms(fields.dosage_form_carrier);
+  const indExp = expandSynonyms(fields.target_indication);
+  const expanded_synonyms = Array.from(
+    new Set([...apiExp.expandedPhrases, ...carrierExp.expandedPhrases, ...indExp.expandedPhrases])
+  ).slice(0, 14);
+
   const mechKw = ['bioavailability', 'release', 'dissolution', 'permeation', 'uptake', 'kinetic', 'pk', 'retention'];
   const cqaKw = ['size', 'pdi', 'entrapment', 'efficiency', 'zeta', 'loading', 'release', 'swelling'];
   const assayKw = ['hplc', 'uv', 'ftir', 'dsc', 'assay', 'f2', 'docking', 'validation', 'ich'];
 
   const nodeDefs: Array<[string, string, EvidenceWebMap['nodes'][number]['category'], string[]]> = [
-    ['indication', fields.target_indication || 'Target Indication', 'Indication', indKw],
-    ['api', fields.api_or_extract || 'Active API', 'API', apiKw],
-    ['carrier', fields.dosage_form_carrier || 'Carrier / Dosage Form', 'Carrier', carrierKw],
+    ['indication', fields.target_indication || 'Target Indication', 'Indication', indExp.matchTerms],
+    ['api', fields.api_or_extract || 'Active API', 'API', apiExp.matchTerms],
+    ['carrier', fields.dosage_form_carrier || 'Carrier / Dosage Form', 'Carrier', carrierExp.matchTerms],
     ['mechanism', 'Bioavailability / Release', 'Mechanism', mechKw],
     ['cqa', `CQAs: ${fields.cqa_targets.particle_size_nm || 'Size / EE%'}`, 'CQA', cqaKw],
     ['assay', fields.cqa_targets.assay_endpoint || 'HPLC / Dissolution', 'Assay', assayKw],
@@ -289,7 +525,7 @@ export function buildEvidenceWebMap(fields: CandidateFields, papers: RetrievedPa
     };
   });
 
-  return { nodes, edges, absent_loops };
+  return { nodes, edges, absent_loops, expanded_synonyms };
 }
 
 export function computeDeterministicScores(
@@ -427,12 +663,41 @@ function selectFallbackPapers(fields: CandidateFields): RetrievedPaper[] {
 const SCOPE_CACHE_KEY = '19bench_scope_cache_v1';
 const SCOPE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
+async function fetchOpenAlexYearTrend(
+  query: string,
+  fallbackPapers: RetrievedPaper[],
+  yearFrom = 2017,
+  yearTo = 2026
+): Promise<YearTrendSummary> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&filter=publication_year:${yearFrom}-${yearTo}&group_by=publication_year&mailto=research@19bench.com`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const groups = (data?.group_by || []) as Array<{ key?: string | number; count?: number }>;
+    const counts: Record<number, number> = {};
+    for (const g of groups) {
+      const y = Number(g.key);
+      if (y >= yearFrom && y <= yearTo) counts[y] = Number(g.count || 0);
+    }
+    const sum = Object.values(counts).reduce((a, b) => a + b, 0);
+    if (sum === 0) return buildYearTrendFromPapers(fallbackPapers, yearFrom, yearTo);
+    return computeYearTrendFromCounts(counts, 'OpenAlex', yearFrom, yearTo);
+  } catch {
+    return buildYearTrendFromPapers(fallbackPapers, yearFrom, yearTo);
+  }
+}
+
 interface CachedRetrieval {
   savedAt: number;
   retrieval_snapshot_id: string;
   papers: RetrievedPaper[];
   source_health: SourceHealth[];
   usedFallback: boolean;
+  year_trend?: YearTrendSummary;
 }
 
 function readLocalCache(queryKey: string): CachedRetrieval | null {
@@ -729,18 +994,24 @@ export async function runScopeValidation(
     clearTimeout(timer);
     if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
       const data = await res.json();
+      const refPapers = attachedRefsToPapers(fields.attached_refs);
+      const mergedPapers = dedupePapers([...(data.papers || []), ...refPapers]);
+      const web_map = data.web_map || buildEvidenceWebMap(fields, mergedPapers);
+      const expanded_synonyms = web_map.expanded_synonyms || [];
       return {
         timestamp: data.timestamp,
         retrieval_snapshot_id: data.retrieval_snapshot_id,
-        paper_ids: (data.papers || []).map((p: RetrievedPaper) => p.paper_id),
-        papers: data.papers || [],
+        paper_ids: mergedPapers.map((p: RetrievedPaper) => p.paper_id),
+        papers: mergedPapers,
         source_health: data.source_health || [],
         cache_status: data.cache_status || 'live',
         scholar_query: data.scholar_query,
         scholar_url: data.scholar_url,
         pubmed_search_url: data.pubmed_search_url,
         scores: data.scores,
-        web_map: data.web_map,
+        web_map,
+        expanded_synonyms,
+        year_trend: data.year_trend || buildYearTrendFromPapers(mergedPapers),
         summary_conclusion: data.summary_conclusion,
       };
     }
@@ -751,13 +1022,15 @@ export async function runScopeValidation(
   // 2. Check 6h localStorage TTL cache
   const normQuery = normalizeQuery(fields) || 'pharmaceutical formulation nanoparticle';
   const cacheKey = normQuery.toLowerCase();
+  const refPapers = attachedRefsToPapers(fields.attached_refs);
   if (!forceRefresh) {
     const cached = readLocalCache(cacheKey);
     if (cached) {
-      const web_map = buildEvidenceWebMap(fields, cached.papers);
+      const mergedPapers = dedupePapers([...cached.papers, ...refPapers]);
+      const web_map = buildEvidenceWebMap(fields, mergedPapers);
       const { scores, summary } = computeDeterministicScores(
         fields,
-        cached.papers,
+        mergedPapers,
         cached.source_health,
         cached.usedFallback,
         prevRevision
@@ -766,8 +1039,8 @@ export async function runScopeValidation(
       return {
         timestamp: new Date().toISOString(),
         retrieval_snapshot_id: `${cached.retrieval_snapshot_id}-C`,
-        paper_ids: cached.papers.map((p) => p.paper_id),
-        papers: cached.papers,
+        paper_ids: mergedPapers.map((p) => p.paper_id),
+        papers: mergedPapers,
         source_health: cached.source_health,
         cache_status: 'cache_hit',
         scholar_query: links.scholar_query,
@@ -775,16 +1048,19 @@ export async function runScopeValidation(
         pubmed_search_url: links.pubmed_search_url,
         scores,
         web_map,
+        expanded_synonyms: web_map.expanded_synonyms || [],
+        year_trend: cached.year_trend || buildYearTrendFromPapers(mergedPapers),
         summary_conclusion: summary,
       };
     }
   }
 
-  // 3. Concurrent live browser retrieval across ALL 3 CORS-enabled scientific APIs
-  const [pubmedRes, openAlexRes, crossrefRes] = await Promise.all([
+  // 3. Concurrent live browser retrieval across ALL 3 CORS-enabled scientific APIs + 10-year OpenAlex trend
+  const [pubmedRes, openAlexRes, crossrefRes, yearTrendRes] = await Promise.all([
     fetchPubMedBrowser(normQuery),
     fetchOpenAlexBrowser(normQuery),
     fetchCrossrefBrowser(normQuery),
+    fetchOpenAlexYearTrend(normQuery, refPapers),
   ]);
 
   const sourceHealth: SourceHealth[] = [
@@ -801,6 +1077,10 @@ export async function runScopeValidation(
     usedFallback = true;
   }
 
+  const finalPapers = dedupePapers([...papers, ...refPapers]);
+  const year_trend =
+    yearTrendRes.source === 'OpenAlex' ? yearTrendRes : buildYearTrendFromPapers(finalPapers);
+
   const snapshotId = `RET-${Date.now().toString(36).toUpperCase().slice(-6)}`;
   if (!usedFallback) {
     writeLocalCache(cacheKey, {
@@ -809,18 +1089,19 @@ export async function runScopeValidation(
       papers,
       source_health: sourceHealth,
       usedFallback,
+      year_trend,
     });
   }
 
-  const web_map = buildEvidenceWebMap(fields, papers);
-  const { scores, summary } = computeDeterministicScores(fields, papers, sourceHealth, usedFallback, prevRevision);
+  const web_map = buildEvidenceWebMap(fields, finalPapers);
+  const { scores, summary } = computeDeterministicScores(fields, finalPapers, sourceHealth, usedFallback, prevRevision);
   const links = buildScholarQueryAndUrl(fields);
 
   return {
     timestamp: new Date().toISOString(),
     retrieval_snapshot_id: snapshotId,
-    paper_ids: papers.map((p) => p.paper_id),
-    papers,
+    paper_ids: finalPapers.map((p) => p.paper_id),
+    papers: finalPapers,
     source_health: sourceHealth,
     cache_status: usedFallback && liveCount === 0 ? 'fallback' : 'live',
     scholar_query: links.scholar_query,
@@ -828,6 +1109,8 @@ export async function runScopeValidation(
     pubmed_search_url: links.pubmed_search_url,
     scores,
     web_map,
+    expanded_synonyms: web_map.expanded_synonyms || [],
+    year_trend,
     summary_conclusion: summary,
   };
 }
@@ -882,6 +1165,8 @@ export function createInitialScopeLedger(ledger: ExperimentLedger): Module1Scope
           pubmed_search_url: links.pubmed_search_url,
           scores,
           web_map,
+          expanded_synonyms: web_map.expanded_synonyms || [],
+          year_trend: buildYearTrendFromPapers(papers),
           summary_conclusion: summary,
           confidence_score: scores.confidence_score,
         },

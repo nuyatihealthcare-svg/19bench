@@ -575,6 +575,78 @@ STOP_WORDS = {
 }
 
 
+MESH_SYNONYMS: Dict[str, List[str]] = {
+    "sln": ["solid lipid nanoparticle", "solid lipid nanoparticles", "lipid nanocarrier"],
+    "nlc": ["nanostructured lipid carrier", "nanostructured lipid carriers", "lipid nanoparticle"],
+    "ibd": ["inflammatory bowel disease", "ulcerative colitis", "crohn", "colitis"],
+    "inflammatory": ["ibd", "ulcerative colitis", "crohn", "colitis"],
+    "t2dm": ["type 2 diabetes", "diabetes mellitus", "glycemic", "antidiabetic"],
+    "diabetes": ["t2dm", "glycemic", "antidiabetic", "hyperglycemia"],
+    "niosome": ["niosomal", "non-ionic surfactant vesicle", "span-60", "span 60"],
+    "niosomal": ["niosome", "non-ionic surfactant vesicle", "span-60"],
+    "liposome": ["liposomal", "phospholipid vesicle", "bilayer"],
+    "sedds": ["self-emulsifying", "smedds", "snedds", "nanoemulsion"],
+    "curcumin": ["diferuloylmethane", "curcuminoid", "turmeric"],
+    "berberine": ["isoquinoline alkaloid", "berberis"],
+    "polyherbal": ["herbal", "botanical", "phytochemical", "phyto-active", "extract"],
+    "mucoadhesive": ["bioadhesive", "mucosal retention", "chitosan", "alginate"],
+    "dermal": ["topical", "transdermal", "stratum corneum", "percutaneous", "skin"],
+    "topical": ["dermal", "transdermal", "stratum corneum", "skin"],
+    "ee": ["entrapment efficiency", "encapsulation efficiency"],
+    "pdi": ["polydispersity index", "size distribution"],
+    "bcs": ["solubility", "dissolution", "bioavailability", "permeability"],
+    "docking": ["in-silico", "virtual screening", "binding affinity", "molecular dynamics"],
+}
+
+
+def expand_synonyms(text: str) -> Tuple[List[str], List[str]]:
+    base_tokens = _tokenize(text)
+    lower = (text or "").lower()
+    expanded_phrases: List[str] = []
+    match_terms: List[str] = list(base_tokens)
+    seen = set(match_terms)
+    for key, syns in MESH_SYNONYMS.items():
+        if key in base_tokens or re.search(rf"\b{re.escape(key)}\b", lower):
+            for s in syns:
+                if s not in expanded_phrases:
+                    expanded_phrases.append(s)
+                if s not in seen:
+                    seen.add(s)
+                    match_terms.append(s)
+    return match_terms, expanded_phrases[:12]
+
+
+def build_year_trend(papers: List[Dict[str, Any]], year_from: int = 2017, year_to: int = 2026) -> Dict[str, Any]:
+    counts: Dict[int, int] = {y: 0 for y in range(year_from, year_to + 1)}
+    for p in papers:
+        y = int(p.get("year") or 0)
+        if year_from <= y <= year_to:
+            counts[y] += 1
+    points = [{"year": y, "count": counts[y]} for y in range(year_from, year_to + 1)]
+    early = sum(counts[y] for y in range(year_from, year_from + 7)) / 7.0
+    recent = sum(counts[y] for y in range(year_to - 2, year_to + 1)) / 3.0
+    ratio = round((recent / early) if early > 0 else (2.0 if recent > 0 else 1.0), 2)
+    total = sum(counts.values())
+    peak_pt = max(points, key=lambda x: x["count"])
+    if total >= 150 and ratio >= 1.15:
+        label = "Peaking / Saturated"
+    elif ratio >= 1.25:
+        label = "Emerging"
+    elif ratio < 0.75:
+        label = "Declining / Niche"
+    else:
+        label = "Steady"
+    return {
+        "points": points,
+        "trend_label": label,
+        "peak_year": peak_pt["year"],
+        "peak_count": peak_pt["count"],
+        "total_10y": total,
+        "growth_ratio": ratio,
+        "source": "Corpus Estimate",
+    }
+
+
 def _tokenize(text: str) -> List[str]:
     return [
         t
@@ -614,9 +686,10 @@ def build_evidence_web_map(fields: Dict[str, Any], papers: List[Dict[str, Any]])
                 hits.append(p)
         return hits
 
-    api_kw = _tokenize(api)
-    carrier_kw = _tokenize(carrier)
-    ind_kw = _tokenize(indication)
+    api_kw, api_syns = expand_synonyms(api)
+    carrier_kw, carrier_syns = expand_synonyms(carrier)
+    ind_kw, ind_syns = expand_synonyms(indication)
+    expanded_synonyms = list(dict.fromkeys(api_syns + carrier_syns + ind_syns))[:14]
     mech_kw = ["bioavailability", "release", "dissolution", "permeation", "uptake", "kinetic", "pk", "retention"]
     cqa_kw = ["size", "pdi", "entrapment", "efficiency", "zeta", "loading", "release", "swelling"]
     assay_kw = ["hplc", "uv", "ftir", "dsc", "assay", "f2", "docking", "validation", "ich"]
@@ -681,7 +754,12 @@ def build_evidence_web_map(fields: Dict[str, Any], papers: List[Dict[str, Any]])
             }
         )
 
-    return {"nodes": nodes, "edges": edges, "absent_loops": absent_loops}
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "absent_loops": absent_loops,
+        "expanded_synonyms": expanded_synonyms,
+    }
 
 
 def compute_scores_and_deltas(

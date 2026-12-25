@@ -193,6 +193,13 @@ export interface ScopeAttachedRef {
   name: string;
   type: 'pdf' | 'txt' | 'doi' | 'guideline';
   doi?: string;
+  title?: string;
+  year?: number;
+  venue?: string;
+  citation_count?: number;
+  extracted_snippet?: string;
+  extracted_keywords?: string[];
+  verified?: boolean;
 }
 
 export interface CandidateFields {
@@ -275,10 +282,26 @@ export interface WebMapEdge {
   paper_count?: number;
 }
 
+export interface YearTrendPoint {
+  year: number;
+  count: number;
+}
+
+export interface YearTrendSummary {
+  points: YearTrendPoint[];
+  trend_label: 'Emerging' | 'Peaking / Saturated' | 'Steady' | 'Declining / Niche';
+  peak_year: number;
+  peak_count: number;
+  total_10y: number;
+  growth_ratio: number;
+  source: 'OpenAlex' | 'Corpus Estimate';
+}
+
 export interface EvidenceWebMap {
   nodes: WebMapNode[];
   edges: WebMapEdge[];
   absent_loops: string[];
+  expanded_synonyms?: string[];
 }
 
 export interface ScopeRevision {
@@ -296,6 +319,8 @@ export interface ScopeRevision {
   pubmed_search_url?: string;
   scores: ScopeScores;
   web_map: EvidenceWebMap;
+  year_trend?: YearTrendSummary;
+  expanded_synonyms?: string[];
   summary_conclusion: string;
   confidence_score: number;
 }

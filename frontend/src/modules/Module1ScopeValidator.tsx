@@ -31,6 +31,8 @@ import {
   buildScholarQueryAndUrl,
   computeFieldDiffs,
   createInitialScopeLedger,
+  extractReferenceFromFile,
+  lookupDoiMetadata,
   rankLocalCandidates,
   runScopeValidation,
   SCOPE_SEED_PRESETS,
@@ -88,6 +90,7 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
 
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('summary');
   const [validating, setValidating] = useState(false);
+  const [parsingRef, setParsingRef] = useState(false);
   const [showFormula, setShowFormula] = useState(false);
   const [doiInput, setDoiInput] = useState('');
   const [selectedEdge, setSelectedEdge] = useState<WebMapEdge | null>(null);
@@ -581,26 +584,38 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
           </div>
 
           {/* Attach Reference PDF/TXT/DOI */}
-          <div className="rounded-xl bg-[#070B14]/70 border border-white/10 p-3 space-y-2">
+          <div className="rounded-xl bg-[#070B14]/70 border border-white/10 p-3 space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-200 hover:bg-white/5 cursor-pointer">
-                <Upload className="w-3.5 h-3.5 text-amber-400" />
-                Attach PDF/TXT
+                {parsingRef ? (
+                  <RefreshCw className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5 text-amber-400" />
+                )}
+                {parsingRef ? 'Extracting...' : 'Attach PDF/TXT'}
                 <input
                   type="file"
-                  accept=".pdf,.txt,.csv"
+                  accept=".pdf,.txt,.csv,.md"
                   className="hidden"
-                  onChange={(e) => {
+                  disabled={parsingRef}
+                  onChange={async (e) => {
                     const f = e.target.files?.[0];
-                    if (f) {
-                      updateActiveFields({
-                        attached_refs: [
-                          ...activeCandidate.fields.attached_refs,
-                          { name: f.name, type: f.name.endsWith('.pdf') ? 'pdf' : 'txt' },
-                        ],
-                      });
-                    }
                     e.target.value = '';
+                    if (!f) return;
+                    setParsingRef(true);
+                    try {
+                      const extracted = await extractReferenceFromFile(f);
+                      updateActiveFields({
+                        attached_refs: [...activeCandidate.fields.attached_refs, extracted],
+                      });
+                      setStatusBanner(
+                        `Extracted ${extracted.extracted_keywords?.length || 0} keywords from ${f.name}${
+                          extracted.doi ? ` (DOI detected: ${extracted.doi})` : ''
+                        }. Re-validate to inject into Loop Web Map.`
+                      );
+                    } finally {
+                      setParsingRef(false);
+                    }
                   }}
                 />
               </label>
@@ -609,48 +624,105 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                 placeholder="Add DOI (e.g. 10.1016/...)"
                 value={doiInput}
                 onChange={(e) => setDoiInput(e.target.value)}
+                onKeyDown={async (e) => {
+                  if (e.key === 'Enter' && doiInput.trim() && !parsingRef) {
+                    e.preventDefault();
+                    const raw = doiInput.trim();
+                    setDoiInput('');
+                    setParsingRef(true);
+                    try {
+                      const ref = await lookupDoiMetadata(raw);
+                      updateActiveFields({
+                        attached_refs: [...activeCandidate.fields.attached_refs, ref],
+                      });
+                      setStatusBanner(
+                        ref.verified
+                          ? `Verified DOI via Crossref: "${ref.title || ref.doi}" (${ref.year || 'n/a'}).`
+                          : `Added DOI ${ref.doi} (offline fallback).`
+                      );
+                    } finally {
+                      setParsingRef(false);
+                    }
+                  }
+                }}
               />
               <button
                 type="button"
-                onClick={() => {
-                  const cleaned = doiInput
-                    .trim()
-                    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
-                    .replace(/^doi:\s*/i, '');
-                  if (!cleaned) return;
-                  updateActiveFields({
-                    attached_refs: [
-                      ...activeCandidate.fields.attached_refs,
-                      { name: `DOI:${cleaned}`, type: 'doi', doi: cleaned },
-                    ],
-                  });
+                disabled={parsingRef || !doiInput.trim()}
+                onClick={async () => {
+                  const raw = doiInput.trim();
+                  if (!raw) return;
                   setDoiInput('');
+                  setParsingRef(true);
+                  try {
+                    const ref = await lookupDoiMetadata(raw);
+                    updateActiveFields({
+                      attached_refs: [...activeCandidate.fields.attached_refs, ref],
+                    });
+                    setStatusBanner(
+                      ref.verified
+                        ? `Verified DOI via Crossref: "${ref.title || ref.doi}" (${ref.year || 'n/a'}).`
+                        : `Added DOI ${ref.doi} (offline fallback).`
+                    );
+                  } finally {
+                    setParsingRef(false);
+                  }
                 }}
-                className="px-2.5 py-1.5 rounded-lg bg-white/10 text-xs text-white hover:bg-white/15"
+                className="px-2.5 py-1.5 rounded-lg bg-white/10 text-xs text-white hover:bg-white/15 disabled:opacity-50"
               >
-                Add DOI
+                {parsingRef ? 'Looking up...' : 'Lookup DOI'}
               </button>
             </div>
             {activeCandidate.fields.attached_refs.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="space-y-1.5">
                 {activeCandidate.fields.attached_refs.map((r, i) => (
-                  <span
+                  <div
                     key={`${r.name}-${i}`}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-slate-300"
+                    className="rounded-lg bg-white/[0.03] border border-white/10 px-2.5 py-1.5 text-[10px] text-slate-300 space-y-1"
                   >
-                    {r.name}
-                    <button
-                      type="button"
-                      className="text-slate-500 hover:text-rose-400 ml-0.5"
-                      onClick={() =>
-                        updateActiveFields({
-                          attached_refs: activeCandidate.fields.attached_refs.filter((_, idx) => idx !== i),
-                        })
-                      }
-                    >
-                      ×
-                    </button>
-                  </span>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span className="font-semibold text-slate-100 truncate max-w-[260px]">
+                          {r.title || r.name}
+                        </span>
+                        {r.verified && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-mono text-[9px]">
+                            VERIFIED
+                          </span>
+                        )}
+                        {r.year && (
+                          <span className="font-mono text-amber-300/90">{r.year}</span>
+                        )}
+                        {r.citation_count !== undefined && r.citation_count > 0 && (
+                          <span className="font-mono text-sky-300">{r.citation_count} cites</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="text-slate-500 hover:text-rose-400 shrink-0 px-1"
+                        onClick={() =>
+                          updateActiveFields({
+                            attached_refs: activeCandidate.fields.attached_refs.filter((_, idx) => idx !== i),
+                          })
+                        }
+                        title="Remove reference"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    {r.extracted_keywords && r.extracted_keywords.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {r.extracted_keywords.slice(0, 6).map((kw) => (
+                          <span
+                            key={kw}
+                            className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-400/20 text-amber-200/90 font-mono text-[9px]"
+                          >
+                            {kw}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 ))}
               </div>
             )}
@@ -758,13 +830,38 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                 </div>
               )}
 
-              <div className="rounded-xl bg-[#070B14]/80 border border-white/10 p-3 space-y-1.5">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-amber-400">
-                  Deterministic + Grounded Summary
-                </span>
+              <div className="rounded-xl bg-[#070B14]/80 border border-white/10 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-amber-400">
+                    Deterministic + Grounded Summary
+                  </span>
+                  {activeRevision.year_trend && (
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-mono border ${
+                      activeRevision.year_trend.trend_label === 'Emerging'
+                        ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                        : activeRevision.year_trend.trend_label === 'Peaking / Saturated'
+                        ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+                        : activeRevision.year_trend.trend_label === 'Declining / Niche'
+                        ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                        : 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                    }`}>
+                      10Y Trend: {activeRevision.year_trend.trend_label} ({activeRevision.year_trend.source})
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs text-slate-200 leading-relaxed">
                   {activeRevision.summary_conclusion}
                 </p>
+                {(activeRevision.expanded_synonyms || activeRevision.web_map.expanded_synonyms || []).length > 0 && (
+                  <div className="text-[10px] text-slate-400 font-mono">
+                    MeSH Expanded:{' '}
+                    <span className="text-sky-300">
+                      {(activeRevision.expanded_synonyms || activeRevision.web_map.expanded_synonyms || [])
+                        .slice(0, 6)
+                        .join(', ')}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {selectedEdge && (
@@ -940,6 +1037,23 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                   })}
                 </svg>
               </div>
+              {(activeRevision.expanded_synonyms || activeRevision.web_map.expanded_synonyms || []).length > 0 && (
+                <div className="rounded-xl bg-[#070B14]/75 border border-sky-400/20 p-2.5 space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300">
+                    Expanded MeSH / Synonym Terms Active in Loop Matching
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(activeRevision.expanded_synonyms || activeRevision.web_map.expanded_synonyms || []).map((term) => (
+                      <span
+                        key={term}
+                        className="px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-400/25 text-[10px] font-mono text-sky-200"
+                      >
+                        {term}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
               {activeRevision.web_map.absent_loops.length > 0 && (
                 <div className="space-y-1">
                   <div className="text-[11px] font-semibold text-rose-300">
@@ -1025,6 +1139,110 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                   </div>
                 </div>
               </div>
+
+              {activeRevision.year_trend && (() => {
+                const yt = activeRevision.year_trend;
+                const maxVal = Math.max(1, ...yt.points.map((p) => p.count));
+                const chartW = 460;
+                const chartH = 110;
+                const padL = 24;
+                const padR = 14;
+                const padT = 16;
+                const padB = 24;
+                const plotW = chartW - padL - padR;
+                const plotH = chartH - padT - padB;
+                const step = plotW / Math.max(1, yt.points.length);
+                const barW = Math.max(14, step * 0.56);
+                const linePoints = yt.points
+                  .map((p, idx) => {
+                    const cx = padL + idx * step + step / 2;
+                    const cy = padT + plotH - (p.count / maxVal) * plotH;
+                    return `${cx.toFixed(1)},${cy.toFixed(1)}`;
+                  })
+                  .join(' ');
+                const badgeCls =
+                  yt.trend_label === 'Emerging'
+                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                    : yt.trend_label === 'Peaking / Saturated'
+                    ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+                    : yt.trend_label === 'Declining / Niche'
+                    ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                    : 'bg-sky-500/15 border-sky-400/35 text-sky-300';
+                return (
+                  <div className="rounded-xl bg-[#070B14]/80 border border-white/10 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-white">
+                          10-Year Publication Velocity (2017–2026)
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-400">
+                          Peak {yt.peak_year} ({yt.peak_count}) · Total {yt.total_10y.toLocaleString()} · Growth {yt.growth_ratio}x · Source: {yt.source}
+                        </div>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono border ${badgeCls}`}>
+                        {yt.trend_label}
+                      </span>
+                    </div>
+                    <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-auto">
+                      <line
+                        x1={padL}
+                        y1={padT + plotH}
+                        x2={chartW - padR}
+                        y2={padT + plotH}
+                        stroke="rgba(255,255,255,0.12)"
+                        strokeWidth={1}
+                      />
+                      {yt.points.map((p, idx) => {
+                        const h = (p.count / maxVal) * plotH;
+                        const x = padL + idx * step + (step - barW) / 2;
+                        const y = padT + plotH - h;
+                        const isPeak = p.year === yt.peak_year && p.count > 0;
+                        return (
+                          <g key={p.year}>
+                            <rect
+                              x={x}
+                              y={y}
+                              width={barW}
+                              height={Math.max(2, h)}
+                              rx={3}
+                              fill={isPeak ? '#f59e0b' : 'rgba(245,158,11,0.38)'}
+                            />
+                            {p.count > 0 && (
+                              <text
+                                x={x + barW / 2}
+                                y={Math.max(9, y - 3)}
+                                textAnchor="middle"
+                                fontSize={7.5}
+                                fill={isPeak ? '#fde68a' : '#cbd5e1'}
+                                className="font-mono"
+                              >
+                                {p.count}
+                              </text>
+                            )}
+                            <text
+                              x={x + barW / 2}
+                              y={chartH - 7}
+                              textAnchor="middle"
+                              fontSize={8}
+                              fill="#94a3b8"
+                              className="font-mono"
+                            >
+                              {String(p.year).slice(-2)}
+                            </text>
+                          </g>
+                        );
+                      })}
+                      <polyline
+                        fill="none"
+                        stroke="#38bdf8"
+                        strokeWidth={1.6}
+                        points={linePoints}
+                        opacity={0.85}
+                      />
+                    </svg>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
