@@ -63,6 +63,24 @@ function deltaBadge(val: number) {
   return <span className="text-slate-500 font-mono text-[10px]">0.0</span>;
 }
 
+// Deterministic infinite high-contrast color scheme via golden-angle hue spacing
+function getPsColor(psId: string, fallbackIndex = 0) {
+  const numMatch = psId.match(/\d+/);
+  const idx = numMatch ? Math.max(0, Number(numMatch[0]) - 1) : fallbackIndex;
+  const hue = Math.round((38 + idx * 137.508) % 360);
+  return {
+    hue,
+    solid: `hsl(${hue} 86% 62%)`,
+    text: `hsl(${hue} 92% 76%)`,
+    bg: `hsla(${hue}, 85%, 56%, 0.14)`,
+    bgStrong: `hsla(${hue}, 85%, 56%, 0.26)`,
+    border: `hsla(${hue}, 86%, 62%, 0.55)`,
+    borderActive: `hsla(${hue}, 90%, 66%, 0.9)`,
+    fillBubble: `hsla(${hue}, 88%, 55%, 0.44)`,
+    glow: `0 0 16px hsla(${hue}, 90%, 58%, 0.35)`,
+  };
+}
+
 const RadialGauge: React.FC<{
   label: string;
   value: number;
@@ -489,9 +507,26 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                 Active Candidate
               </span>
               <div className="flex items-center gap-1.5">
-                <span className="px-2.5 py-1 rounded-lg bg-sky-500/12 border border-sky-400/35 font-mono text-[11px] font-semibold text-sky-300 leading-none">
-                  {activeCandidate.ps_id} · v{activeCandidate.active_version}
-                </span>
+                {(() => {
+                  const col = getPsColor(activeCandidate.ps_id);
+                  return (
+                    <span
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold leading-none border"
+                      style={{
+                        backgroundColor: col.bg,
+                        borderColor: col.border,
+                        color: col.text,
+                        boxShadow: col.glow,
+                      }}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: col.solid }}
+                      />
+                      {activeCandidate.ps_id} · v{activeCandidate.active_version}
+                    </span>
+                  );
+                })()}
                 {scope.locked_primary_ps_id === activeCandidate.ps_id && (
                   <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-semibold text-emerald-300 leading-none">
                     <Lock className="w-3 h-3" /> Locked
@@ -743,9 +778,10 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
       {/* 2. Candidate Switcher Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          {scope.candidates.map((c) => {
+          {scope.candidates.map((c, idx) => {
             const isAct = c.ps_id === activeCandidate.ps_id;
             const isBest = bestProbable?.ps_id === c.ps_id && bestProbable.composite_score > 0;
+            const col = getPsColor(c.ps_id, idx);
             return (
               <button
                 key={c.ps_id}
@@ -754,15 +790,23 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                   setSelectedEdge(null);
                   setDiffRevVersion(null);
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-mono border inline-flex items-center gap-1.5 transition ${
-                  isAct
-                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 font-bold'
-                    : 'bg-[#0D1424]/70 border-white/10 text-slate-300 hover:border-amber-400/30'
+                style={{
+                  backgroundColor: isAct ? col.bgStrong : col.bg,
+                  borderColor: isAct ? col.borderActive : col.border,
+                  color: col.text,
+                  boxShadow: isAct ? col.glow : undefined,
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-mono border inline-flex items-center gap-1.5 transition hover:brightness-110 ${
+                  isAct ? 'font-bold' : 'opacity-90 hover:opacity-100'
                 }`}
               >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: col.solid }}
+                />
                 <span>{c.ps_id}</span>
-                <span className="text-[10px] opacity-70">v{c.active_version}</span>
-                {isBest && <Sparkles className="w-3 h-3 text-amber-400" />}
+                <span className="text-[10px] opacity-75">v{c.active_version}</span>
+                {isBest && <Sparkles className="w-3 h-3 text-amber-300" />}
               </button>
             );
           })}
@@ -1753,7 +1797,23 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-white inline-flex items-center gap-2">
               <History className="w-4 h-4 text-amber-400" />
-              Revision &amp; Delta Ledger ({activeCandidate.ps_id})
+              Revision &amp; Delta Ledger
+              {(() => {
+                const col = getPsColor(activeCandidate.ps_id);
+                return (
+                  <span
+                    className="px-2 py-0.5 rounded-md font-mono text-[10px] border inline-flex items-center gap-1"
+                    style={{
+                      backgroundColor: col.bg,
+                      borderColor: col.border,
+                      color: col.text,
+                    }}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: col.solid }} />
+                    {activeCandidate.ps_id}
+                  </span>
+                );
+              })()}
             </h3>
             <span className="text-[10px] font-mono text-slate-400">
               {activeCandidate.revisions.length} immutable snapshot(s)
@@ -1986,8 +2046,9 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                     Validate a candidate to plot Novelty vs. Feasibility
                   </text>
                 ) : (
-                  positioned.map(({ r, cx, cy, rad }) => {
+                  positioned.map(({ r, cx, cy, rad }, idx) => {
                     const isAct = r.ps_id === activeCandidate.ps_id;
+                    const col = getPsColor(r.ps_id, idx);
                     return (
                       <g
                         key={r.ps_id}
@@ -1999,10 +2060,22 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                           cx={cx}
                           cy={cy}
                           r={rad}
-                          fill={r.is_best_probable ? 'rgba(245,158,11,0.52)' : 'rgba(56,189,248,0.40)'}
-                          stroke={r.is_best_probable ? '#fbbf24' : '#38bdf8'}
-                          strokeWidth={isAct ? 2.6 : 1.4}
+                          fill={col.fillBubble}
+                          stroke={isAct ? '#ffffff' : col.solid}
+                          strokeWidth={isAct ? 2.6 : 1.7}
                         />
+                        {r.is_best_probable && (
+                          <circle
+                            cx={cx}
+                            cy={cy}
+                            r={rad + 4}
+                            fill="none"
+                            stroke={col.solid}
+                            strokeWidth="1"
+                            strokeDasharray="3 2"
+                            opacity={0.85}
+                          />
+                        )}
                         <text
                           x={cx}
                           y={cy + 3}
@@ -2023,36 +2096,43 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
           })()}
 
           <div className="space-y-1.5">
-            {ranked.map((r) => (
-              <button
-                key={r.ps_id}
-                type="button"
-                onClick={() => commitScope({ ...scope, active_ps_id: r.ps_id })}
-                className={`w-full flex items-center gap-2 text-[11px] px-2 py-1.5 rounded-lg border transition ${
-                  r.ps_id === activeCandidate.ps_id
-                    ? 'bg-amber-500/12 border-amber-400/40'
-                    : 'bg-white/[0.02] border-transparent hover:border-white/15'
-                }`}
-              >
-                <span className="font-mono w-14 text-left text-amber-300 font-bold shrink-0">
-                  #{r.rank} {r.ps_id}
-                </span>
-                <span className="hidden sm:inline text-[10px] text-slate-400 truncate w-28 text-left shrink-0">
-                  {r.title}
-                </span>
-                <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      r.is_best_probable ? 'bg-gradient-to-r from-[#ea580c] to-[#f59e0b]' : 'bg-sky-500'
-                    }`}
-                    style={{ width: `${Math.min(100, r.composite_score)}%` }}
-                  />
-                </div>
-                <span className="font-mono text-slate-200 w-14 text-right shrink-0">
-                  {r.composite_score > 0 ? r.composite_score : 'Draft'}
-                </span>
-              </button>
-            ))}
+            {ranked.map((r, idx) => {
+              const col = getPsColor(r.ps_id, idx);
+              const isAct = r.ps_id === activeCandidate.ps_id;
+              return (
+                <button
+                  key={r.ps_id}
+                  type="button"
+                  onClick={() => commitScope({ ...scope, active_ps_id: r.ps_id })}
+                  style={{
+                    backgroundColor: isAct ? col.bg : 'rgba(255,255,255,0.02)',
+                    borderColor: isAct ? col.border : 'transparent',
+                  }}
+                  className="w-full flex items-center gap-2 text-[11px] px-2.5 py-1.5 rounded-lg border transition hover:brightness-110"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-mono w-16 text-left font-bold shrink-0" style={{ color: col.text }}>
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: col.solid }} />
+                    #{r.rank} {r.ps_id}
+                  </span>
+                  <span className="hidden sm:inline text-[10px] text-slate-400 truncate w-28 text-left shrink-0">
+                    {r.title}
+                  </span>
+                  <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.min(100, r.composite_score)}%`,
+                        backgroundColor: col.solid,
+                        boxShadow: `0 0 10px ${col.fillBubble}`,
+                      }}
+                    />
+                  </div>
+                  <span className="font-mono text-slate-200 w-14 text-right shrink-0">
+                    {r.composite_score > 0 ? r.composite_score : 'Draft'}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
