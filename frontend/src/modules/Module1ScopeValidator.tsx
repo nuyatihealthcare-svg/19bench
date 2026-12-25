@@ -1016,18 +1016,15 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
               className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-amber-300"
             >
               <span className="inline-flex items-center gap-1.5">
-                <BookOpen className="w-3.5 h-3.5" /> Show Formula &amp; Scoring Rules (ICH Q8/QbD)
+                <BookOpen className="w-3.5 h-3.5" /> Show Evaluation Guide (ICH Q8/QbD)
               </span>
               {showFormula ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </button>
             {showFormula && (
-              <div className="px-3 pb-3 text-[11px] font-mono text-slate-300 space-y-1.5 border-t border-white/10 pt-2">
-                <div>Novelty = clamp(12..98, 68 - 7·ExactCo - 3·Sat + Recency + Specificity)</div>
-                <div>Feasibility = clamp(15..97, 46 + Assay + Precedent - ScaleRisk + CQA_Clarity)</div>
-                <div>Composite = 0.45·Novelty + 0.40·Feasibility + 0.15·Confidence</div>
-                <div className="font-sans text-slate-400">
-                  All indices, loop states, and revision deltas are strictly deterministic in code. External retrieval uses PubMed E-utilities, OpenAlex, and Crossref with TTL caching.
-                </div>
+              <div className="px-3 pb-3 text-[11px] text-slate-300 space-y-1.5 border-t border-white/10 pt-2">
+                <div><strong className="text-amber-300">Novelty:</strong> Evaluates how differentiated your API–carrier–indication combination is against published literature and recent activity.</div>
+                <div><strong className="text-sky-300">Feasibility:</strong> Reflects assay readiness, excipient precedent, scale-up complexity, and clarity of your ICH Q8 CQA targets.</div>
+                <div><strong className="text-emerald-300">Evidence Confidence:</strong> Indicates how strongly the retrieved evidence covers your proposed scope.</div>
               </div>
             )}
           </div>

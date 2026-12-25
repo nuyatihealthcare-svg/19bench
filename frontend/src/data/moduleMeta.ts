@@ -6,12 +6,11 @@ export const MODULES_META: ModuleMeta[] = [
     shortTitle: 'Problem & Scope',
     title: '1. Problem Statement & Scope Validator',
     phase: 'Discovery',
-    formulaTitle: 'Deterministic Scope Composite & Sub-Indices',
-    formulaLatex:
-      'Composite = 0.45 × Novelty + 0.40 × Feasibility + 0.15 × Confidence\n\nNovelty (12–98)     = 68 − 7·ExactCo − 3·Sat + Recency + Specificity\nFeasibility (15–97) = 46 + Assay + Precedent − ScaleRisk + CQA_Clarity\nConfidence (30–96)  = Coverage Tier (Live APIs + Paper Count)',
+    formulaTitle: '19Bench Scope Evaluation',
+    formulaLatex: '',
     guideline:
-      'Frame your formulation problem (Disease, API, Carrier, Problem, Novelty & ICH Q8 CQAs), optionally attach PDF/TXT/DOI references, run live 3-API validation (PubMed + OpenAlex + Crossref), inspect the Loop Web Map & 10-year velocity, compare multiple PS candidates, and lock the best one as Primary for Modules 2–19.',
-    computeBadge: 'Live 3-API + Deterministic',
+      'Frame your formulation problem with clear Disease, API, Carrier, Problem Statement, and target CQAs. Attach optional reference files or DOIs, run the scope check to inspect evidence gaps and publication momentum, compare multiple candidates side-by-side, and lock your strongest option for Modules 2–19.',
+    computeBadge: 'Deterministic',
   },
   {
     id: 2,
