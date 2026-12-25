@@ -344,7 +344,7 @@ export function App() {
       <div className="template-bg-flow" />
 
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 lab-glass px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 bg-[#070B14]/92 backdrop-blur-xl border-b border-white/10 shadow-[0_8px_28px_rgba(0,0,0,0.45)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}

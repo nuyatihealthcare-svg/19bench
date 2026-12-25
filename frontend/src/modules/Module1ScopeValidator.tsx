@@ -62,6 +62,90 @@ function deltaBadge(val: number) {
   return <span className="text-slate-500 font-mono text-[10px]">0.0</span>;
 }
 
+const RadialGauge: React.FC<{
+  label: string;
+  value: number;
+  stroke: string;
+  verdict: string;
+  sub: React.ReactNode;
+}> = ({ label, value, stroke, verdict, sub }) => {
+  const r = 34;
+  const circ = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(100, value));
+  const offset = circ - (clamped / 100) * circ;
+  return (
+    <div className="rounded-xl bg-[#070B14]/85 border border-white/10 p-3 flex flex-col items-center text-center hover:border-amber-400/30 transition">
+      <div className="relative w-20 h-20">
+        <svg viewBox="0 0 88 88" className="w-full h-full -rotate-90">
+          <circle cx="44" cy="44" r={r} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="7" />
+          <circle
+            cx="44"
+            cy="44"
+            r={r}
+            fill="none"
+            stroke={stroke}
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeDasharray={circ}
+            strokeDashoffset={offset}
+            style={{ transition: 'stroke-dashoffset 0.6s ease' }}
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-xl font-display font-extrabold text-white leading-none">{clamped}</span>
+          <span className="text-[9px] font-mono text-slate-400">/100</span>
+        </div>
+      </div>
+      <div className="text-[10px] font-mono uppercase tracking-wider text-slate-300 mt-1.5">{label}</div>
+      <span
+        className="mt-1 px-2 py-0.5 rounded-full text-[9px] font-semibold border"
+        style={{
+          color: stroke,
+          borderColor: `${stroke}55`,
+          backgroundColor: `${stroke}18`,
+        }}
+      >
+        {verdict}
+      </span>
+      <div className="mt-1 text-[10px] text-slate-400">{sub}</div>
+    </div>
+  );
+};
+
+const ImpactBar: React.FC<{
+  label: string;
+  value: number;
+  maxAbs: number;
+  note: string;
+}> = ({ label, value, maxAbs, note }) => {
+  const pct = Math.min(100, (Math.abs(value) / Math.max(1, maxAbs)) * 100);
+  const isPos = value > 0;
+  const isNeg = value < 0;
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2 text-[11px]">
+        <span className="text-slate-200 font-medium">{label}</span>
+        <span
+          className={`font-mono font-bold ${
+            isPos ? 'text-emerald-300' : isNeg ? 'text-rose-300' : 'text-slate-400'
+          }`}
+        >
+          {isPos ? `+${value}` : value}
+        </span>
+      </div>
+      <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+        <div
+          className={`h-full rounded-full transition-all duration-500 ${
+            isPos ? 'bg-emerald-400' : isNeg ? 'bg-rose-400' : 'bg-slate-500'
+          }`}
+          style={{ width: `${Math.max(4, pct)}%` }}
+        />
+      </div>
+      <div className="text-[10px] text-slate-400 leading-snug">{note}</div>
+    </div>
+  );
+};
+
 export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
   ledger,
   manualId,
@@ -395,6 +479,175 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
         </div>
       </div>
 
+      {/* 1b. Guided 4-Step Module 1 Interactive Mini-Workflow */}
+      {(() => {
+        const hasFrame = Boolean(
+          activeCandidate.fields.target_indication.trim() &&
+            activeCandidate.fields.api_or_extract.trim() &&
+            activeCandidate.fields.dosage_form_carrier.trim()
+        );
+        const hasValidated = Boolean(activeRevision);
+        const validatedCount = scope.candidates.filter((c) => c.revisions.length > 0).length;
+        const hasCompared = validatedCount >= 2;
+        const hasLocked = Boolean(scope.locked_primary_ps_id);
+        const closedLoops = activeRevision
+          ? activeRevision.web_map.edges.filter((e) => e.loop_state === 'present').length
+          : 0;
+        const totalLoops = activeRevision ? activeRevision.web_map.edges.length : 6;
+        const activeComp = activeRevision
+          ? (
+              0.45 * activeRevision.scores.novelty_index +
+              0.4 * activeRevision.scores.feasibility_index +
+              0.15 * activeRevision.scores.confidence_score
+            ).toFixed(1)
+          : null;
+
+        const steps = [
+          {
+            num: 1,
+            title: 'Frame Scope',
+            desc: hasFrame ? 'Core inputs ready' : 'Enter API, carrier & disease',
+            done: hasFrame,
+            active: !hasFrame,
+            onClick: () => document.getElementById('m1-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+          },
+          {
+            num: 2,
+            title: 'Validate & Inspect',
+            desc: hasValidated ? `${activeRevision!.papers.length} papers scored` : 'Run 3-API check',
+            done: hasValidated,
+            active: hasFrame && !hasValidated,
+            onClick: () => document.getElementById('m1-inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+          },
+          {
+            num: 3,
+            title: 'Compare & Rank',
+            desc: `${validatedCount} validated candidate(s)`,
+            done: hasCompared,
+            active: hasValidated && !hasCompared,
+            onClick: () => document.getElementById('ps-comparison-stack')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+          },
+          {
+            num: 4,
+            title: 'Lock & Handoff',
+            desc: hasLocked ? `Locked: ${scope.locked_primary_ps_id}` : 'Push to Modules 2–19',
+            done: hasLocked,
+            active: hasValidated && !hasLocked,
+            onClick: () => document.getElementById('m1-decision-bar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+          },
+        ];
+
+        return (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+              {steps.map((st) => (
+                <button
+                  key={st.num}
+                  type="button"
+                  onClick={st.onClick}
+                  className={`text-left rounded-xl px-3 py-2 border transition flex items-center gap-2.5 ${
+                    st.done
+                      ? 'bg-emerald-500/10 border-emerald-400/35 hover:border-emerald-400/60'
+                      : st.active
+                      ? 'bg-amber-500/12 border-amber-400/45 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
+                      : 'bg-[#0D1424]/70 border-white/10 hover:border-white/25'
+                  }`}
+                >
+                  <span
+                    className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-mono font-bold ${
+                      st.done
+                        ? 'bg-emerald-500 text-slate-950'
+                        : st.active
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-white/10 text-slate-300'
+                    }`}
+                  >
+                    {st.done ? '✓' : st.num}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">{st.title}</div>
+                    <div className="text-[10px] text-slate-400 truncate">{st.desc}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            {activeRevision && (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectorTab('scores');
+                    document.getElementById('m1-inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="text-left rounded-xl bg-[#0D1424]/75 border border-white/10 hover:border-amber-400/40 px-3 py-2.5 transition"
+                >
+                  <div className="text-[10px] font-mono uppercase text-slate-400">Active Composite</div>
+                  <div className="text-lg font-display font-extrabold text-amber-400">
+                    {activeComp}
+                    <span className="text-[11px] font-mono text-slate-400 font-normal"> /100</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400">Click to inspect gauges</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    document.getElementById('ps-comparison-stack')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="text-left rounded-xl bg-[#0D1424]/75 border border-white/10 hover:border-emerald-400/40 px-3 py-2.5 transition"
+                >
+                  <div className="text-[10px] font-mono uppercase text-slate-400">Best Probable</div>
+                  <div className="text-lg font-display font-extrabold text-emerald-400 truncate">
+                    {bestProbable?.ps_id || activeCandidate.ps_id}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {bestProbable?.composite_score || activeComp}/100 · {scope.candidates.length} option(s)
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectorTab('webmap');
+                    document.getElementById('m1-inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="text-left rounded-xl bg-[#0D1424]/75 border border-white/10 hover:border-sky-400/40 px-3 py-2.5 transition"
+                >
+                  <div className="text-[10px] font-mono uppercase text-slate-400">Evidence Loops</div>
+                  <div className="text-lg font-display font-extrabold text-sky-400">
+                    {closedLoops}
+                    <span className="text-[11px] font-mono text-slate-400 font-normal"> / {totalLoops} strong</span>
+                  </div>
+                  <div className="text-[10px] text-rose-300">
+                    {activeRevision.web_map.absent_loops.length} absent gap(s)
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectorTab('scores');
+                    document.getElementById('m1-inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="text-left rounded-xl bg-[#0D1424]/75 border border-white/10 hover:border-amber-400/40 px-3 py-2.5 transition"
+                >
+                  <div className="text-[10px] font-mono uppercase text-slate-400">10Y Research Trend</div>
+                  <div className="text-sm font-display font-extrabold text-white leading-tight mt-0.5 truncate">
+                    {activeRevision.year_trend?.trend_label || 'Pending'}
+                  </div>
+                  <div className="text-[10px] text-slate-400 font-mono">
+                    {activeRevision.year_trend
+                      ? `${activeRevision.year_trend.growth_ratio}x · ${activeRevision.year_trend.source}`
+                      : 'Re-validate to fetch'}
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {statusBanner && (
         <div className="rounded-lg bg-emerald-500/15 border border-emerald-400/30 px-3 py-2 text-xs text-emerald-200 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -477,9 +730,9 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
       </div>
 
       {/* 3. Main 2-Column Workbench */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+      <div id="m1-editor" className="grid grid-cols-1 lg:grid-cols-12 gap-5 scroll-mt-20">
         {/* Left: Primary Structured Editor */}
-        <div className="xl:col-span-6 rounded-2xl bg-[#0D1424]/80 border border-white/10 p-4 space-y-3.5">
+        <div className="lg:col-span-6 rounded-2xl bg-[#0D1424]/85 border border-white/10 p-4 space-y-3.5">
           <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
             <h3 className="text-sm font-bold text-white">Structured Scope Editor</h3>
             <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-white/5 text-slate-400">
@@ -781,7 +1034,7 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
         </div>
 
         {/* Right: Live Intelligence Inspector (Tabbed) */}
-        <div className="xl:col-span-6 rounded-2xl bg-[#0D1424]/80 border border-white/10 p-4 flex flex-col gap-3.5">
+        <div id="m1-inspector" className="lg:col-span-6 rounded-2xl bg-[#0D1424]/85 border border-white/10 p-4 flex flex-col gap-3.5 scroll-mt-20">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
             <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#070B14]/80 border border-white/10">
               {[
@@ -1072,73 +1325,140 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-3">
-                <div className="rounded-xl bg-[#070B14]/80 border border-white/10 p-3">
-                  <div className="text-[10px] font-mono text-slate-400 uppercase">Novelty</div>
-                  <div className="text-2xl font-display font-extrabold text-amber-400">
-                    {activeRevision.scores.novelty_index}
-                  </div>
-                  <div className="mt-1">{deltaBadge(activeRevision.scores.deltas_from_prev.novelty_delta)} vs prev</div>
-                </div>
-                <div className="rounded-xl bg-[#070B14]/80 border border-white/10 p-3">
-                  <div className="text-[10px] font-mono text-slate-400 uppercase">Feasibility</div>
-                  <div className="text-2xl font-display font-extrabold text-sky-400">
-                    {activeRevision.scores.feasibility_index}
-                  </div>
-                  <div className="mt-1">{deltaBadge(activeRevision.scores.deltas_from_prev.feasibility_delta)} vs prev</div>
-                </div>
-                <div className="rounded-xl bg-[#070B14]/80 border border-white/10 p-3">
-                  <div className="text-[10px] font-mono text-slate-400 uppercase">Confidence</div>
-                  <div className="text-2xl font-display font-extrabold text-emerald-400">
-                    {activeRevision.scores.confidence_score}
-                  </div>
-                  <div className="text-[10px] text-slate-400 font-mono mt-1">
-                    {activeRevision.scores.coverage_tier}
-                  </div>
-                </div>
-              </div>
+              {(() => {
+                const sc = activeRevision.scores;
+                const nb = sc.novelty_breakdown;
+                const fb = sc.feasibility_breakdown;
+                const novelVerdict =
+                  sc.novelty_index >= 78
+                    ? 'High White Space'
+                    : sc.novelty_index >= 58
+                    ? 'Moderate Novelty'
+                    : 'Saturated Topic';
+                const feasVerdict =
+                  sc.feasibility_index >= 75
+                    ? 'Bench-Ready'
+                    : sc.feasibility_index >= 55
+                    ? 'Needs Tuning'
+                    : 'High Risk';
+                const confVerdict = `${sc.coverage_tier} Coverage`;
+                const showGuardrail =
+                  sc.novelty_index >= 80 &&
+                  (activeCandidate.fields.problem_text.trim().length < 60 ||
+                    activeRevision.web_map.absent_loops.length >= 3);
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="rounded-xl bg-[#070B14]/70 border border-white/10 p-3 space-y-1.5">
-                  <div className="font-semibold text-amber-300">Novelty Breakdown</div>
-                  <div className="flex justify-between font-mono text-[11px]">
-                    <span className="text-slate-400">Exact Co-occurrence</span>
-                    <span className="text-rose-300">{activeRevision.scores.novelty_breakdown.exact_cooccurrence_penalty}</span>
-                  </div>
-                  <div className="flex justify-between font-mono text-[11px]">
-                    <span className="text-slate-400">Carrier-API Saturation</span>
-                    <span className="text-rose-300">{activeRevision.scores.novelty_breakdown.carrier_api_saturation}</span>
-                  </div>
-                  <div className="flex justify-between font-mono text-[11px]">
-                    <span className="text-slate-400">Recency Factor</span>
-                    <span className="text-emerald-300">+{activeRevision.scores.novelty_breakdown.recency_factor}</span>
-                  </div>
-                  <div className="flex justify-between font-mono text-[11px]">
-                    <span className="text-slate-400">Claim Specificity</span>
-                    <span className="text-emerald-300">+{activeRevision.scores.novelty_breakdown.claim_specificity_bonus}</span>
-                  </div>
-                </div>
+                return (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <RadialGauge
+                        label="Novelty Index"
+                        value={sc.novelty_index}
+                        stroke="#f59e0b"
+                        verdict={novelVerdict}
+                        sub={<>{deltaBadge(sc.deltas_from_prev.novelty_delta)} vs prev</>}
+                      />
+                      <RadialGauge
+                        label="Feasibility Index"
+                        value={sc.feasibility_index}
+                        stroke="#38bdf8"
+                        verdict={feasVerdict}
+                        sub={<>{deltaBadge(sc.deltas_from_prev.feasibility_delta)} vs prev</>}
+                      />
+                      <RadialGauge
+                        label="Confidence"
+                        value={sc.confidence_score}
+                        stroke="#10b981"
+                        verdict={confVerdict}
+                        sub={<span>{activeRevision.papers.length} papers indexed</span>}
+                      />
+                    </div>
 
-                <div className="rounded-xl bg-[#070B14]/70 border border-white/10 p-3 space-y-1.5">
-                  <div className="font-semibold text-sky-300">Feasibility Breakdown</div>
-                  <div className="flex justify-between font-mono text-[11px]">
-                    <span className="text-slate-400">Assay Readiness</span>
-                    <span className="text-emerald-300">+{activeRevision.scores.feasibility_breakdown.assay_readiness}</span>
-                  </div>
-                  <div className="flex justify-between font-mono text-[11px]">
-                    <span className="text-slate-400">Excipient Precedent</span>
-                    <span className="text-emerald-300">+{activeRevision.scores.feasibility_breakdown.excipient_precedent}</span>
-                  </div>
-                  <div className="flex justify-between font-mono text-[11px]">
-                    <span className="text-slate-400">Scale Risk Penalty</span>
-                    <span className="text-rose-300">{activeRevision.scores.feasibility_breakdown.scale_risk_penalty}</span>
-                  </div>
-                  <div className="flex justify-between font-mono text-[11px]">
-                    <span className="text-slate-400">CQA Clarity</span>
-                    <span className="text-emerald-300">+{activeRevision.scores.feasibility_breakdown.regulatory_cqa_clarity}</span>
-                  </div>
-                </div>
-              </div>
+                    {showGuardrail && (
+                      <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-3 py-2 text-[11px] text-amber-200 flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                        <span>
+                          <strong>Interpretation Guardrail:</strong> High novelty ({sc.novelty_index}/100) reflects low exact co-occurrence in the retrieved corpus — tighten your problem statement (&gt;60 chars) and close{' '}
+                          <strong>{activeRevision.web_map.absent_loops.length} absent loop(s)</strong> before defending this in a viva or synopsis.
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="rounded-xl bg-[#070B14]/75 border border-white/10 p-3 space-y-3">
+                        <div className="text-xs font-semibold text-amber-300">Novelty Drivers</div>
+                        <ImpactBar
+                          label="Exact Co-occurrence Penalty"
+                          value={nb.exact_cooccurrence_penalty}
+                          maxAbs={28}
+                          note={
+                            nb.exact_cooccurrence_penalty === 0
+                              ? 'No retrieved paper matches all 3 terms together — strong white space.'
+                              : 'Direct overlap found with existing literature; differentiate via CQA targets.'
+                          }
+                        />
+                        <ImpactBar
+                          label="Carrier–API Saturation"
+                          value={nb.carrier_api_saturation}
+                          maxAbs={20}
+                          note={
+                            nb.carrier_api_saturation <= -12
+                              ? 'Carrier + API pair is heavily published; narrow indication or release kinetics.'
+                              : 'Moderate/low carrier-API crowding in current corpus.'
+                          }
+                        />
+                        <ImpactBar
+                          label="Recency Factor (2023+)"
+                          value={nb.recency_factor}
+                          maxAbs={14}
+                          note="Higher when active research was published recently (signals live interest)."
+                        />
+                        <ImpactBar
+                          label="Claim Specificity Bonus"
+                          value={nb.claim_specificity_bonus}
+                          maxAbs={24}
+                          note="Boosted by quantitative numbers (nm, %, h) and attached references."
+                        />
+                      </div>
+
+                      <div className="rounded-xl bg-[#070B14]/75 border border-white/10 p-3 space-y-3">
+                        <div className="text-xs font-semibold text-sky-300">Feasibility Drivers</div>
+                        <ImpactBar
+                          label="Assay Readiness"
+                          value={fb.assay_readiness}
+                          maxAbs={18}
+                          note={
+                            fb.assay_readiness >= 18
+                              ? 'Validated analytical endpoint specified (HPLC, UV, dissolution, or docking).'
+                              : 'Add an analytical assay endpoint (e.g., HPLC + f2) to raise readiness.'
+                          }
+                        />
+                        <ImpactBar
+                          label="Excipient Precedent"
+                          value={fb.excipient_precedent}
+                          maxAbs={20}
+                          note="Scales with retrieved formulation literature supporting your carrier."
+                        />
+                        <ImpactBar
+                          label="Scale-Up Risk Penalty"
+                          value={fb.scale_risk_penalty}
+                          maxAbs={10}
+                          note={
+                            fb.scale_risk_penalty <= -10
+                              ? 'Complex nanocarrier detected (higher scale-up / sterility burden).'
+                              : 'Standard bench-to-pilot manufacturing complexity.'
+                          }
+                        />
+                        <ImpactBar
+                          label="Regulatory CQA Clarity"
+                          value={fb.regulatory_cqa_clarity}
+                          maxAbs={18}
+                          note="Reflects populated ICH Q8 CQAs (size, EE%, release window, assay)."
+                        />
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
 
               {activeRevision.year_trend && (() => {
                 const yt = activeRevision.year_trend;
@@ -1249,9 +1569,9 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
       </div>
 
       {/* 4. Below-the-Fold Revision & Comparison Stack */}
-      <div id="ps-comparison-stack" className="grid grid-cols-1 xl:grid-cols-12 gap-5 pt-2">
+      <div id="ps-comparison-stack" className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2 scroll-mt-20">
         {/* Revision & Delta Ledger */}
-        <div className="xl:col-span-6 rounded-2xl bg-[#0D1424]/80 border border-white/10 p-4 space-y-3">
+        <div className="lg:col-span-6 rounded-2xl bg-[#0D1424]/85 border border-white/10 p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-white inline-flex items-center gap-2">
               <History className="w-4 h-4 text-amber-400" />
@@ -1347,83 +1667,220 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
         </div>
 
         {/* Probabilistic Ranking Graph */}
-        <div className="xl:col-span-6 rounded-2xl bg-[#0D1424]/80 border border-white/10 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white">Probabilistic Ranking Graph</h3>
+        <div className="lg:col-span-6 rounded-2xl bg-[#0D1424]/85 border border-white/10 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-white">Probabilistic Ranking Map</h3>
+              <p className="text-[10px] text-slate-400">
+                Top-right quadrant (<span className="text-emerald-300">Prime Zone</span>) balances high novelty &amp; feasibility. Click any bubble to inspect.
+              </p>
+            </div>
             {bestProbable && bestProbable.composite_score > 0 && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300">
                 <Sparkles className="w-3 h-3" /> Best Probable: {bestProbable.ps_id}
               </span>
             )}
           </div>
 
-          <svg viewBox="0 0 420 200" className="w-full h-44 rounded-xl bg-[#070B14]/90 border border-white/10">
-            <line x1="42" y1="16" x2="42" y2="168" stroke="#334155" strokeWidth="1" />
-            <line x1="42" y1="168" x2="395" y2="168" stroke="#334155" strokeWidth="1" />
-            <text x="218" y="190" textAnchor="middle" fontSize="9" fill="#94a3b8">
-              Feasibility Index (0–100)
-            </text>
-            <text
-              x="14"
-              y="92"
-              textAnchor="middle"
-              fontSize="9"
-              fill="#94a3b8"
-              transform="rotate(-90 14 92)"
-            >
-              Novelty Index
-            </text>
-            {ranked.filter((r) => r.composite_score > 0).length === 0 ? (
-              <text x="218" y="96" textAnchor="middle" fontSize="10" fill="#64748b">
-                Validate a candidate to plot Novelty vs. Feasibility
-              </text>
-            ) : (
-              ranked
-                .filter((r) => r.composite_score > 0)
-                .map((r) => {
-                  const cx = 42 + (r.feasibility_index / 100) * 340;
-                  const cy = 168 - (r.novelty_index / 100) * 144;
-                  const rad = Math.max(9, Math.min(20, (r.confidence_score / 100) * 19));
+          {(() => {
+            const plotted = ranked.filter((r) => r.composite_score > 0);
+            const plotLeft = 46;
+            const plotRight = 408;
+            const plotTop = 18;
+            const plotBottom = 186;
+            const plotW = plotRight - plotLeft;
+            const plotH = plotBottom - plotTop;
+            const midX = plotLeft + plotW * 0.5;
+            const midY = plotTop + plotH * 0.5;
+
+            // Deterministic collision-avoidance offsets so overlapping scores stay readable
+            const positioned = plotted.map((r) => ({
+              r,
+              cx: plotLeft + (r.feasibility_index / 100) * plotW,
+              cy: plotBottom - (r.novelty_index / 100) * plotH,
+              rad: Math.max(9, Math.min(18, (r.confidence_score / 100) * 17)),
+            }));
+            for (let i = 0; i < positioned.length; i++) {
+              for (let j = 0; j < i; j++) {
+                const dx = positioned[i].cx - positioned[j].cx;
+                const dy = positioned[i].cy - positioned[j].cy;
+                const dist = Math.hypot(dx, dy);
+                if (dist < 28) {
+                  const angle = ((i - j) * Math.PI) / 2.2;
+                  positioned[i].cx = Math.max(plotLeft + 18, Math.min(plotRight - 18, positioned[i].cx + Math.cos(angle) * 20));
+                  positioned[i].cy = Math.max(plotTop + 18, Math.min(plotBottom - 18, positioned[i].cy + Math.sin(angle) * 16));
+                }
+              }
+            }
+
+            return (
+              <svg viewBox="0 0 430 220" className="w-full h-auto rounded-xl bg-[#070B14]/90 border border-white/10">
+                {/* 4-Quadrant Shading */}
+                <rect x={midX} y={plotTop} width={plotRight - midX} height={midY - plotTop} fill="rgba(16,185,129,0.08)" />
+                <rect x={plotLeft} y={plotTop} width={midX - plotLeft} height={midY - plotTop} fill="rgba(245,158,11,0.05)" />
+                <rect x={midX} y={midY} width={plotRight - midX} height={plotBottom - midY} fill="rgba(56,189,248,0.04)" />
+                <rect x={plotLeft} y={midY} width={midX - plotLeft} height={plotBottom - midY} fill="rgba(244,63,94,0.04)" />
+
+                {/* Subtle Grid + Midlines */}
+                {[25, 50, 75].map((t) => {
+                  const gx = plotLeft + (t / 100) * plotW;
+                  const gy = plotBottom - (t / 100) * plotH;
                   return (
-                    <g key={r.ps_id} className="cursor-pointer" onClick={() => commitScope({ ...scope, active_ps_id: r.ps_id })}>
-                      <circle
-                        cx={cx}
-                        cy={cy}
-                        r={rad}
-                        fill={r.is_best_probable ? 'rgba(245,158,11,0.45)' : 'rgba(56,189,248,0.35)'}
-                        stroke={r.is_best_probable ? '#f59e0b' : '#38bdf8'}
-                        strokeWidth={r.ps_id === activeCandidate.ps_id ? 2.5 : 1.5}
+                    <g key={t}>
+                      <line
+                        x1={gx}
+                        y1={plotTop}
+                        x2={gx}
+                        y2={plotBottom}
+                        stroke={t === 50 ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.06)'}
+                        strokeDasharray={t === 50 ? '4 4' : undefined}
                       />
-                      <text x={cx} y={cy + 3} textAnchor="middle" fontSize="8" fontWeight="bold" fill="#fff" className="font-mono">
-                        {r.ps_id}
-                      </text>
+                      <line
+                        x1={plotLeft}
+                        y1={gy}
+                        x2={plotRight}
+                        y2={gy}
+                        stroke={t === 50 ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.06)'}
+                        strokeDasharray={t === 50 ? '4 4' : undefined}
+                      />
                     </g>
                   );
-                })
-            )}
-          </svg>
+                })}
+
+                {/* Quadrant Labels */}
+                <text x={plotRight - 6} y={plotTop + 12} textAnchor="end" fontSize="7" fill="rgba(52,211,153,0.75)" className="font-mono">
+                  PRIME TARGET
+                </text>
+                <text x={plotLeft + 6} y={plotTop + 12} textAnchor="start" fontSize="7" fill="rgba(251,191,36,0.65)" className="font-mono">
+                  EXPLORATORY
+                </text>
+                <text x={plotRight - 6} y={plotBottom - 6} textAnchor="end" fontSize="7" fill="rgba(56,189,248,0.6)" className="font-mono">
+                  SAFE / SATURATED
+                </text>
+                <text x={plotLeft + 6} y={plotBottom - 6} textAnchor="start" fontSize="7" fill="rgba(251,113,133,0.6)" className="font-mono">
+                  REWORK
+                </text>
+
+                {/* Axes + Ticks */}
+                <line x1={plotLeft} y1={plotTop} x2={plotLeft} y2={plotBottom} stroke="#475569" strokeWidth="1" />
+                <line x1={plotLeft} y1={plotBottom} x2={plotRight} y2={plotBottom} stroke="#475569" strokeWidth="1" />
+                {[0, 25, 50, 75, 100].map((t) => (
+                  <g key={`tk-${t}`}>
+                    <text
+                      x={plotLeft + (t / 100) * plotW}
+                      y={plotBottom + 11}
+                      textAnchor="middle"
+                      fontSize="7.5"
+                      fill="#64748b"
+                      className="font-mono"
+                    >
+                      {t}
+                    </text>
+                    <text
+                      x={plotLeft - 6}
+                      y={plotBottom - (t / 100) * plotH + 2.5}
+                      textAnchor="end"
+                      fontSize="7.5"
+                      fill="#64748b"
+                      className="font-mono"
+                    >
+                      {t}
+                    </text>
+                  </g>
+                ))}
+
+                <text x={(plotLeft + plotRight) / 2} y="212" textAnchor="middle" fontSize="8.5" fill="#cbd5e1">
+                  Feasibility Index (0–100)
+                </text>
+                <text
+                  x="13"
+                  y={(plotTop + plotBottom) / 2}
+                  textAnchor="middle"
+                  fontSize="8.5"
+                  fill="#cbd5e1"
+                  transform={`rotate(-90 13 ${(plotTop + plotBottom) / 2})`}
+                >
+                  Novelty Index (0–100)
+                </text>
+
+                {positioned.length === 0 ? (
+                  <text x={(plotLeft + plotRight) / 2} y={(plotTop + plotBottom) / 2} textAnchor="middle" fontSize="10" fill="#64748b">
+                    Validate a candidate to plot Novelty vs. Feasibility
+                  </text>
+                ) : (
+                  positioned.map(({ r, cx, cy, rad }) => {
+                    const isAct = r.ps_id === activeCandidate.ps_id;
+                    return (
+                      <g
+                        key={r.ps_id}
+                        className="cursor-pointer"
+                        onClick={() => commitScope({ ...scope, active_ps_id: r.ps_id })}
+                      >
+                        <title>{`${r.ps_id}: Novelty ${r.novelty_index}, Feasibility ${r.feasibility_index}, Confidence ${r.confidence_score}`}</title>
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={rad}
+                          fill={r.is_best_probable ? 'rgba(245,158,11,0.52)' : 'rgba(56,189,248,0.40)'}
+                          stroke={r.is_best_probable ? '#fbbf24' : '#38bdf8'}
+                          strokeWidth={isAct ? 2.6 : 1.4}
+                        />
+                        <text
+                          x={cx}
+                          y={cy + 3}
+                          textAnchor="middle"
+                          fontSize="7.5"
+                          fontWeight="bold"
+                          fill="#ffffff"
+                          className="font-mono"
+                        >
+                          {r.ps_id}
+                        </text>
+                      </g>
+                    );
+                  })
+                )}
+              </svg>
+            );
+          })()}
 
           <div className="space-y-1.5">
             {ranked.map((r) => (
-              <div key={r.ps_id} className="flex items-center gap-2 text-[11px]">
-                <span className="font-mono w-12 text-amber-300 font-bold">#{r.rank} {r.ps_id}</span>
+              <button
+                key={r.ps_id}
+                type="button"
+                onClick={() => commitScope({ ...scope, active_ps_id: r.ps_id })}
+                className={`w-full flex items-center gap-2 text-[11px] px-2 py-1.5 rounded-lg border transition ${
+                  r.ps_id === activeCandidate.ps_id
+                    ? 'bg-amber-500/12 border-amber-400/40'
+                    : 'bg-white/[0.02] border-transparent hover:border-white/15'
+                }`}
+              >
+                <span className="font-mono w-14 text-left text-amber-300 font-bold shrink-0">
+                  #{r.rank} {r.ps_id}
+                </span>
+                <span className="hidden sm:inline text-[10px] text-slate-400 truncate w-28 text-left shrink-0">
+                  {r.title}
+                </span>
                 <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden">
                   <div
-                    className={`h-full rounded-full ${r.is_best_probable ? 'bg-gradient-to-r from-[#ea580c] to-[#f59e0b]' : 'bg-sky-500'}`}
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      r.is_best_probable ? 'bg-gradient-to-r from-[#ea580c] to-[#f59e0b]' : 'bg-sky-500'
+                    }`}
                     style={{ width: `${Math.min(100, r.composite_score)}%` }}
                   />
                 </div>
-                <span className="font-mono text-slate-300 w-16 text-right">
+                <span className="font-mono text-slate-200 w-14 text-right shrink-0">
                   {r.composite_score > 0 ? r.composite_score : 'Draft'}
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         </div>
       </div>
 
       {/* 5. Conclusive Decision & Scholar Handoff Bar */}
-      <div className="rounded-2xl bg-[#070B14]/90 border border-amber-400/25 p-4 flex flex-wrap items-center justify-between gap-3">
+      <div id="m1-decision-bar" className="rounded-2xl bg-[#070B14]/92 border border-amber-400/25 p-4 flex flex-wrap items-center justify-between gap-3 scroll-mt-20">
         <div className="space-y-1 max-w-xl">
           <div className="text-[10px] font-mono uppercase tracking-wider text-amber-400">
             Conclusive Decision &amp; Scholar Verification Handoff
