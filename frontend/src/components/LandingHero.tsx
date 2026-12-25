@@ -2,11 +2,15 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   Cpu,
+  Eye,
+  EyeOff,
   FlaskConical,
   Layers,
+  Lock,
   ShieldCheck,
   Sparkles,
   UserCheck,
+  X,
 } from 'lucide-react';
 
 interface LandingHeroProps {
@@ -57,14 +61,50 @@ const PHASES = [
 
 export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
   const [showSignIn, setShowSignIn] = useState(false);
-  const [name, setName] = useState('Dr. Paras Chavan');
-  const [email, setEmail] = useState('nuyatihealthcare@gmail.com');
-  const [lab, setLab] = useState('Nuyati Formulation Lab');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [institute, setInstitute] = useState('');
+  const [designation, setDesignation] = useState('');
+  const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [authError, setAuthError] = useState('');
 
-  const handleSignIn = (e: React.FormEvent) => {
+  const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    localStorage.setItem('19bench_researcher', JSON.stringify({ name, email, lab }));
-    onEnterLab(true, name);
+    if (!name.trim() || !email.trim() || !phone.trim() || !institute.trim() || !designation.trim()) {
+      setAuthError('Please fill in all required researcher details.');
+      return;
+    }
+    if (pin.length < 8) {
+      setAuthError('Password / PIN must be at least 8 characters.');
+      return;
+    }
+    setAuthError('');
+    let pinDigest = '';
+    try {
+      const data = new TextEncoder().encode(pin);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+      pinDigest = Array.from(new Uint8Array(hashBuffer))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    } catch {
+      pinDigest = `len:${pin.length}`;
+    }
+    localStorage.setItem(
+      '19bench_researcher',
+      JSON.stringify({
+        name: name.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        institute: institute.trim(),
+        designation: designation.trim(),
+        pinHash: pinDigest,
+        signedInAt: new Date().toISOString(),
+      })
+    );
+    setShowSignIn(false);
+    onEnterLab(true, name.trim());
   };
 
   return (
@@ -301,29 +341,122 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
 
       {/* Researcher Sign-In Modal */}
       {showSignIn && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <form onSubmit={handleSignIn} className="lab-glass-card rounded-2xl p-6 max-w-md w-full space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-display font-bold text-white">Researcher Sign In</h2>
-              <button type="button" onClick={() => setShowSignIn(false)} className="text-xs text-slate-400 hover:text-white">
-                Close
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto">
+          <form onSubmit={handleSignIn} className="lab-glass-card rounded-2xl p-6 max-w-lg w-full space-y-4 my-auto">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <h2 className="text-lg font-display font-bold text-white">Researcher Sign In</h2>
+                <p className="text-[11px] text-slate-400">Create or access your 19Bench researcher profile</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSignIn(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Researcher Name</label>
-              <input className="w-full px-3 py-2 rounded-lg text-sm border" value={name} onChange={(e) => setName(e.target.value)} required />
+
+            {authError && (
+              <div className="px-3 py-2 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200">
+                {authError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Full Name *</label>
+                <input
+                  className="w-full px-3 py-2 rounded-lg text-sm border"
+                  placeholder="Dr. Paras Chavan"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Email-ID *</label>
+                <input
+                  type="email"
+                  className="w-full px-3 py-2 rounded-lg text-sm border"
+                  placeholder="researcher@institute.edu"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Phone Number *</label>
+                <input
+                  type="tel"
+                  className="w-full px-3 py-2 rounded-lg text-sm border"
+                  placeholder="+91 98765 43210"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Designation *</label>
+                <input
+                  className="w-full px-3 py-2 rounded-lg text-sm border"
+                  placeholder="PhD Scholar / Formulation Scientist"
+                  value={designation}
+                  onChange={(e) => setDesignation(e.target.value)}
+                  required
+                />
+              </div>
             </div>
+
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Email</label>
-              <input type="email" className="w-full px-3 py-2 rounded-lg text-sm border" value={email} onChange={(e) => setEmail(e.target.value)} required />
+              <label className="block text-xs font-semibold text-slate-300 mb-1">Name of Institute *</label>
+              <input
+                className="w-full px-3 py-2 rounded-lg text-sm border"
+                placeholder="National Institute of Pharmaceutical Education & Research"
+                value={institute}
+                onChange={(e) => setInstitute(e.target.value)}
+                required
+              />
             </div>
+
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Lab / Institution</label>
-              <input className="w-full px-3 py-2 rounded-lg text-sm border" value={lab} onChange={(e) => setLab(e.target.value)} />
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-slate-300">
+                  Set Password / PIN * <span className="text-slate-400 font-normal">(min 8 characters)</span>
+                </label>
+                <span className={`text-[11px] font-mono ${pin.length >= 8 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                  {pin.length}/8+
+                </span>
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type={showPin ? 'text' : 'password'}
+                  minLength={8}
+                  className="w-full pl-9 pr-10 py-2 rounded-lg text-sm border"
+                  placeholder="Enter at least 8 characters"
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPin((s) => !s)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1"
+                  aria-label={showPin ? 'Hide password' : 'Show password'}
+                >
+                  {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
+
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 text-sm font-bold shadow-[0_0_20px_rgba(245,158,11,0.4)]"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 text-sm font-bold shadow-[0_0_20px_rgba(245,158,11,0.4)] hover:shadow-[0_0_28px_rgba(245,158,11,0.6)] transition"
             >
               Sign In &amp; Enter 19Bench
             </button>
