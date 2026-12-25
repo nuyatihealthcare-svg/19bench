@@ -247,6 +247,47 @@ function buildAcademicExperimentHTML(
       }
       Heuristic scope assessment recorded a novelty index of <strong>${ledger.m1.noveltyScore}/100</strong> and a feasibility index of <strong>${ledger.m1.feasibilityScore}/100</strong>.
     </p>
+    ${(() => {
+      const m1Scope = ledger.module_1_scope;
+      const cand =
+        m1Scope?.candidates.find((c) => c.ps_id === (m1Scope.locked_primary_ps_id || m1Scope.active_ps_id)) ||
+        m1Scope?.candidates[0];
+      const rev =
+        cand?.revisions.find((r) => r.version === cand.active_version) ||
+        cand?.revisions[cand.revisions.length - 1];
+      if (!rev || !rev.papers.length) return '';
+      const reviews = rev.paper_reviews || {};
+      const inc = rev.papers.filter((p) => reviews[p.paper_id]?.decision === 'include').length;
+      const exc = rev.papers.filter((p) => reviews[p.paper_id]?.decision === 'exclude').length;
+      const unscr = rev.papers.length - inc - exc;
+      const sup = rev.papers.filter((p) => reviews[p.paper_id]?.stance === 'supports').length;
+      const gap = rev.papers.filter((p) => reviews[p.paper_id]?.stance === 'gap').length;
+      const con = rev.papers.filter((p) => reviews[p.paper_id]?.stance === 'contradicts').length;
+      const tagged = rev.papers.filter((p) => reviews[p.paper_id]?.decision || reviews[p.paper_id]?.stance);
+      const rows = tagged
+        .map((p) => {
+          const r = reviews[p.paper_id] || {};
+          return `<tr>
+            <td>${esc(p.title.slice(0, 90))}</td>
+            <td>${p.year || 'n/a'}</td>
+            <td>${esc(p.doi || p.pmid || p.source)}</td>
+            <td>${esc(r.decision ? r.decision.toUpperCase() : '—')}</td>
+            <td>${esc(r.stance ? r.stance.toUpperCase() : '—')}</td>
+          </tr>`;
+        })
+        .join('');
+      return `
+        <p><strong>PRISMA-Style Literature Screening (${esc(cand?.ps_id || 'PS-1')} v${rev.version}):</strong> Identified <strong>${rev.papers.length}</strong> deduplicated records; Included <strong>${inc}</strong>, Excluded <strong>${exc}</strong>, Unscreened <strong>${unscr}</strong>. Researcher stance tags: <strong>${sup}</strong> Supporting, <strong>${gap}</strong> Gap, <strong>${con}</strong> Contradicting.${rev.year_trend ? ` Ten-year publication trend classified as <strong>${esc(rev.year_trend.trend_label)}</strong> (${esc(rev.year_trend.source)}).` : ''}</p>
+        ${
+          tagged.length
+            ? `<table>
+                <thead><tr><th>Reference Title</th><th>Year</th><th>Identifier / Source</th><th>Screening</th><th>Stance</th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>`
+            : ''
+        }
+      `;
+    })()}
 
     <h3>2. In-Silico &amp; Preformulation Profile</h3>
     ${

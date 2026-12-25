@@ -24,6 +24,7 @@ import type {
   CandidateProblemStatement,
   ExperimentLedger,
   Module1ScopeLedger,
+  PaperReviewEntry,
   ScopeRevision,
   WebMapEdge,
 } from '../types/experiment';
@@ -421,6 +422,31 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
     navigator.clipboard?.writeText(q).catch(() => {});
     setCopiedQuery(true);
     setTimeout(() => setCopiedQuery(false), 1800);
+  };
+
+  const handleUpdatePaperReview = (paperId: string, patch: PaperReviewEntry) => {
+    if (!activeRevision) return;
+    const prevReviews = activeRevision.paper_reviews || {};
+    const curr = prevReviews[paperId] || {};
+    const nextEntry: PaperReviewEntry = {
+      ...curr,
+      ...patch,
+      decision:
+        patch.decision !== undefined && patch.decision === curr.decision ? undefined : (patch.decision ?? curr.decision),
+      stance:
+        patch.stance !== undefined && patch.stance === curr.stance ? undefined : (patch.stance ?? curr.stance),
+    };
+    const nextReviews = { ...prevReviews, [paperId]: nextEntry };
+    const nextCandidates = scope.candidates.map((c) => {
+      if (c.ps_id !== activeCandidate.ps_id) return c;
+      return {
+        ...c,
+        revisions: c.revisions.map((r) =>
+          r.version === activeRevision.version ? { ...r, paper_reviews: nextReviews } : r
+        ),
+      };
+    });
+    commitScope({ ...scope, candidates: nextCandidates }, scope.locked_primary_ps_id === activeCandidate.ps_id);
   };
 
   const healthPills = activeRevision?.source_health || [
@@ -1185,6 +1211,43 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                 </div>
               )}
 
+              {(() => {
+                const pubHealth = (activeRevision.source_health || []).find((h) => h.source === 'PubMed');
+                if (!pubHealth?.relaxed_query) return null;
+                return (
+                  <div className="rounded-lg bg-sky-500/10 border border-sky-400/25 px-2.5 py-1.5 text-[10px] text-sky-200 font-mono">
+                    Smart PubMed Relaxation: exact 3-term query returned 0; auto-broadened to &ldquo;{pubHealth.relaxed_query}&rdquo; ({pubHealth.count} shown).
+                  </div>
+                );
+              })()}
+
+              {(() => {
+                const reviews = activeRevision.paper_reviews || {};
+                const allPapers = activeRevision.papers || [];
+                const incCount = allPapers.filter((p) => reviews[p.paper_id]?.decision === 'include').length;
+                const excCount = allPapers.filter((p) => reviews[p.paper_id]?.decision === 'exclude').length;
+                const unscreened = allPapers.length - incCount - excCount;
+                const supCount = allPapers.filter((p) => reviews[p.paper_id]?.stance === 'supports').length;
+                const gapCount = allPapers.filter((p) => reviews[p.paper_id]?.stance === 'gap').length;
+                const conCount = allPapers.filter((p) => reviews[p.paper_id]?.stance === 'contradicts').length;
+                return (
+                  <div className="rounded-xl bg-[#070B14]/80 border border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-slate-400 uppercase tracking-wider">PRISMA</span>
+                      <span className="text-slate-200">ID: <strong>{allPapers.length}</strong></span>
+                      <span className="text-emerald-300">Inc: <strong>{incCount}</strong></span>
+                      <span className="text-rose-300">Exc: <strong>{excCount}</strong></span>
+                      <span className="text-slate-400">Left: <strong>{unscreened}</strong></span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-emerald-300/90">Sup {supCount}</span>
+                      <span className="text-amber-300/90">Gap {gapCount}</span>
+                      <span className="text-rose-300/90">Con {conCount}</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="space-y-2">
                 <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                   Retrieved Papers ({filteredPapers.length})
@@ -1192,48 +1255,107 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                 {filteredPapers.length === 0 ? (
                   <p className="text-xs text-slate-400 italic">No supporting papers matched this specific loop edge.</p>
                 ) : (
-                  filteredPapers.map((p) => (
-                    <div
-                      key={p.paper_id}
-                      className="rounded-xl bg-[#070B14]/70 border border-white/10 p-3 space-y-1"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="text-xs font-semibold text-white leading-snug">
-                          {p.title}
+                  filteredPapers.map((p) => {
+                    const rev = (activeRevision.paper_reviews || {})[p.paper_id] || {};
+                    return (
+                      <div
+                        key={p.paper_id}
+                        className={`rounded-xl bg-[#070B14]/70 border p-3 space-y-1.5 transition ${
+                          rev.decision === 'include'
+                            ? 'border-emerald-400/40'
+                            : rev.decision === 'exclude'
+                            ? 'border-rose-500/30 opacity-65'
+                            : 'border-white/10'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className={`text-xs font-semibold leading-snug ${rev.decision === 'exclude' ? 'line-through text-slate-400' : 'text-white'}`}>
+                            {p.title}
+                          </div>
+                          <span className="px-1.5 py-0.5 rounded bg-white/5 font-mono text-[10px] text-amber-300 shrink-0">
+                            {p.year || 'n/a'}
+                          </span>
                         </div>
-                        <span className="px-1.5 py-0.5 rounded bg-white/5 font-mono text-[10px] text-amber-300 shrink-0">
-                          {p.year || 'n/a'}
-                        </span>
+                        <div className="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5">
+                          <span>{p.venue}</span>
+                          <span className="font-mono">{p.source}</span>
+                          {p.citation_count > 0 && (
+                            <span className="font-mono text-sky-300">{p.citation_count} cites</span>
+                          )}
+                          {p.pmid && <span className="font-mono">PMID:{p.pmid}</span>}
+                          {p.doi && <span className="font-mono truncate max-w-[180px]">DOI:{p.doi}</span>}
+                        </div>
+
+                        {/* PRISMA Screening & Stance Tags */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdatePaperReview(p.paper_id, { decision: 'include' })}
+                              className={`px-2 py-0.5 rounded text-[10px] font-mono border transition ${
+                                rev.decision === 'include'
+                                  ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200 font-bold'
+                                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-emerald-300'
+                              }`}
+                            >
+                              Include
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdatePaperReview(p.paper_id, { decision: 'exclude' })}
+                              className={`px-2 py-0.5 rounded text-[10px] font-mono border transition ${
+                                rev.decision === 'exclude'
+                                  ? 'bg-rose-500/25 border-rose-400/60 text-rose-200 font-bold'
+                                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-rose-300'
+                              }`}
+                            >
+                              Exclude
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            {([
+                              { id: 'supports' as const, label: 'Supports', active: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' },
+                              { id: 'gap' as const, label: 'Gap', active: 'bg-amber-500/20 border-amber-400/50 text-amber-200' },
+                              { id: 'contradicts' as const, label: 'Contradicts', active: 'bg-rose-500/20 border-rose-400/50 text-rose-200' },
+                            ]).map((st) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() => handleUpdatePaperReview(p.paper_id, { stance: st.id })}
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-mono border transition ${
+                                  rev.stance === st.id
+                                    ? `${st.active} font-bold`
+                                    : 'bg-white/[0.02] border-white/10 text-slate-500 hover:text-slate-200'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3 pt-0.5">
+                          <a
+                            href={p.pubmed_url || `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(p.title)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:underline"
+                          >
+                            Verify on PubMed <ArrowUpRight className="w-3 h-3" />
+                          </a>
+                          <a
+                            href={p.scholar_url || `https://scholar.google.com/scholar?q=${encodeURIComponent(p.title)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-amber-300 hover:underline"
+                          >
+                            Verify on Google Scholar <ArrowUpRight className="w-3 h-3" />
+                          </a>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5">
-                        <span>{p.venue}</span>
-                        <span className="font-mono">{p.source}</span>
-                        {p.citation_count > 0 && (
-                          <span className="font-mono text-sky-300">{p.citation_count} cites</span>
-                        )}
-                        {p.pmid && <span className="font-mono">PMID:{p.pmid}</span>}
-                        {p.doi && <span className="font-mono truncate max-w-[180px]">DOI:{p.doi}</span>}
-                      </div>
-                      <div className="flex items-center gap-3 pt-1">
-                        <a
-                          href={p.pubmed_url || `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(p.title)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:underline"
-                        >
-                          Verify on PubMed <ArrowUpRight className="w-3 h-3" />
-                        </a>
-                        <a
-                          href={p.scholar_url || `https://scholar.google.com/scholar?q=${encodeURIComponent(p.title)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-amber-300 hover:underline"
-                        >
-                          Verify on Google Scholar <ArrowUpRight className="w-3 h-3" />
-                        </a>
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -1962,6 +2084,22 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-400/40 bg-amber-500/15 text-amber-200 text-xs font-semibold hover:bg-amber-500/25"
           >
             Open Google Scholar <ArrowUpRight className="w-3.5 h-3.5" />
+          </a>
+          <a
+            href={activeRevision?.patents_url || fallbackLinks.patents_url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-sky-400/35 bg-sky-500/12 text-sky-200 text-xs font-semibold hover:bg-sky-500/20"
+          >
+            Google Patents <ArrowUpRight className="w-3.5 h-3.5" />
+          </a>
+          <a
+            href={activeRevision?.clinical_trials_url || fallbackLinks.clinical_trials_url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-400/35 bg-emerald-500/12 text-emerald-200 text-xs font-semibold hover:bg-emerald-500/20"
+          >
+            ClinicalTrials.gov <ArrowUpRight className="w-3.5 h-3.5" />
           </a>
           <button
             onClick={() => {

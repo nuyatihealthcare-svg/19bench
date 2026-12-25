@@ -224,12 +224,20 @@ export function buildScholarQueryAndUrl(fields: CandidateFields, yearFrom = 2019
   if (fields.target_indication.trim()) terms.push(`"${fields.target_indication.trim()}"`);
   const query = terms.length ? terms.join(' AND ') : fields.problem_text.slice(0, 80).trim();
   const params = new URLSearchParams({ q: query, hl: 'en', as_ylo: String(yearFrom) });
+  const plainQuery = `${fields.api_or_extract} ${fields.dosage_form_carrier} ${fields.target_indication}`
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const trialQuery = `${fields.api_or_extract} ${fields.target_indication}`
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   return {
     scholar_query: query,
     scholar_url: `https://scholar.google.com/scholar?${params.toString()}`,
-    pubmed_search_url: `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(
-      `${fields.api_or_extract} ${fields.dosage_form_carrier} ${fields.target_indication}`.trim()
-    )}`,
+    pubmed_search_url: `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(plainQuery || query)}`,
+    patents_url: `https://patents.google.com/?q=${encodeURIComponent(plainQuery || query)}`,
+    clinical_trials_url: `https://clinicaltrials.gov/search?term=${encodeURIComponent(trialQuery || plainQuery || query)}`,
   };
 }
 
@@ -742,19 +750,53 @@ function dedupePapers(papers: RetrievedPaper[]): RetrievedPaper[] {
   return out.slice(0, 14);
 }
 
-async function fetchPubMedBrowser(query: string): Promise<{ papers: RetrievedPaper[]; health: SourceHealth }> {
+function buildPubMedRelaxedQueries(fields: CandidateFields): string[] {
+  const clean = (s: string) =>
+    s
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\b(base|based|oral|tablet|tablets|gel|cream|delivery|system|extract|adjunctive|care)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const api = clean(fields.api_or_extract);
+  const ind = clean(fields.target_indication);
+  const carrier = clean(fields.dosage_form_carrier);
+  const out: string[] = [];
+  if (api && ind) out.push(`${api} ${ind}`);
+  if (api && carrier) out.push(`${api} ${carrier}`);
+  if (api) out.push(api);
+  return Array.from(new Set(out.filter((q) => q.length >= 3)));
+}
+
+async function fetchPubMedBrowser(
+  query: string,
+  fallbackQueries: string[] = []
+): Promise<{ papers: RetrievedPaper[]; health: SourceHealth }> {
   const t0 = performance.now();
   try {
-    const c1 = new AbortController();
-    const timer1 = setTimeout(() => c1.abort(), 4500);
-    const searchRes = await fetch(
-      `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=6&term=${encodeURIComponent(query)}`,
-      { signal: c1.signal }
-    );
-    clearTimeout(timer1);
-    if (!searchRes.ok) throw new Error(`HTTP ${searchRes.status}`);
-    const searchData = await searchRes.json();
-    const ids: string[] = searchData?.esearchresult?.idlist || [];
+    const candidates = [query, ...fallbackQueries.filter((q) => q.toLowerCase() !== query.toLowerCase())];
+    let ids: string[] = [];
+    let totalHits = 0;
+    let usedQuery = query;
+
+    for (const q of candidates) {
+      const c1 = new AbortController();
+      const timer1 = setTimeout(() => c1.abort(), 4500);
+      const searchRes = await fetch(
+        `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=6&term=${encodeURIComponent(q)}`,
+        { signal: c1.signal }
+      );
+      clearTimeout(timer1);
+      if (!searchRes.ok) throw new Error(`HTTP ${searchRes.status}`);
+      const searchData = await searchRes.json();
+      const found: string[] = searchData?.esearchresult?.idlist || [];
+      if (found.length > 0) {
+        ids = found;
+        totalHits = Number(searchData?.esearchresult?.count || found.length);
+        usedQuery = q;
+        break;
+      }
+    }
+
     const papers: RetrievedPaper[] = [];
     if (ids.length > 0) {
       const c2 = new AbortController();
@@ -797,7 +839,8 @@ async function fetchPubMedBrowser(query: string): Promise<{ papers: RetrievedPap
         status: 'live',
         count: papers.length,
         latency_ms: Math.round(performance.now() - t0),
-        total_hits: Number(searchData?.esearchresult?.count || papers.length),
+        total_hits: totalHits,
+        relaxed_query: usedQuery !== query ? usedQuery : undefined,
       },
     };
   } catch (err) {
@@ -998,6 +1041,7 @@ export async function runScopeValidation(
       const mergedPapers = dedupePapers([...(data.papers || []), ...refPapers]);
       const web_map = data.web_map || buildEvidenceWebMap(fields, mergedPapers);
       const expanded_synonyms = web_map.expanded_synonyms || [];
+      const links = buildScholarQueryAndUrl(fields);
       return {
         timestamp: data.timestamp,
         retrieval_snapshot_id: data.retrieval_snapshot_id,
@@ -1005,9 +1049,12 @@ export async function runScopeValidation(
         papers: mergedPapers,
         source_health: data.source_health || [],
         cache_status: data.cache_status || 'live',
-        scholar_query: data.scholar_query,
-        scholar_url: data.scholar_url,
-        pubmed_search_url: data.pubmed_search_url,
+        scholar_query: data.scholar_query || links.scholar_query,
+        scholar_url: data.scholar_url || links.scholar_url,
+        pubmed_search_url: data.pubmed_search_url || links.pubmed_search_url,
+        patents_url: data.patents_url || links.patents_url,
+        clinical_trials_url: data.clinical_trials_url || links.clinical_trials_url,
+        paper_reviews: prevRevision?.paper_reviews || {},
         scores: data.scores,
         web_map,
         expanded_synonyms,
@@ -1046,6 +1093,9 @@ export async function runScopeValidation(
         scholar_query: links.scholar_query,
         scholar_url: links.scholar_url,
         pubmed_search_url: links.pubmed_search_url,
+        patents_url: links.patents_url,
+        clinical_trials_url: links.clinical_trials_url,
+        paper_reviews: prevRevision?.paper_reviews || {},
         scores,
         web_map,
         expanded_synonyms: web_map.expanded_synonyms || [],
@@ -1056,8 +1106,9 @@ export async function runScopeValidation(
   }
 
   // 3. Concurrent live browser retrieval across ALL 3 CORS-enabled scientific APIs + 10-year OpenAlex trend
+  const relaxedQueries = buildPubMedRelaxedQueries(fields);
   const [pubmedRes, openAlexRes, crossrefRes, yearTrendRes] = await Promise.all([
-    fetchPubMedBrowser(normQuery),
+    fetchPubMedBrowser(normQuery, relaxedQueries),
     fetchOpenAlexBrowser(normQuery),
     fetchCrossrefBrowser(normQuery),
     fetchOpenAlexYearTrend(normQuery, refPapers),
@@ -1107,6 +1158,9 @@ export async function runScopeValidation(
     scholar_query: links.scholar_query,
     scholar_url: links.scholar_url,
     pubmed_search_url: links.pubmed_search_url,
+    patents_url: links.patents_url,
+    clinical_trials_url: links.clinical_trials_url,
+    paper_reviews: prevRevision?.paper_reviews || {},
     scores,
     web_map,
     expanded_synonyms: web_map.expanded_synonyms || [],

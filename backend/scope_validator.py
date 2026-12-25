@@ -294,13 +294,47 @@ def _http_get_json(url: str, timeout: float = SOURCE_TIMEOUT_SECONDS) -> Dict[st
         return json.loads(raw)
 
 
-def _fetch_pubmed(query: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+def _build_pubmed_relaxed_queries(fields: Dict[str, Any]) -> List[str]:
+    def clean(val: Any) -> str:
+        s = re.sub(r"\([^)]*\)", " ", str(val or ""))
+        s = re.sub(r"\b(base|based|oral|tablet|tablets|gel|cream|delivery|system|extract|adjunctive|care)\b", " ", s, flags=re.I)
+        return re.sub(r"\s+", " ", s).strip()
+
+    api = clean(fields.get("api_or_extract"))
+    ind = clean(fields.get("target_indication"))
+    carrier = clean(fields.get("dosage_form_carrier"))
+    out: List[str] = []
+    if api and ind:
+        out.append(f"{api} {ind}")
+    if api and carrier:
+        out.append(f"{api} {carrier}")
+    if api:
+        out.append(api)
+    deduped: List[str] = []
+    for q in out:
+        if len(q) >= 3 and q.lower() not in {d.lower() for d in deduped}:
+            deduped.append(q)
+    return deduped
+
+
+def _fetch_pubmed(query: str, fallback_queries: Optional[List[str]] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     t0 = time.time()
     try:
-        term = urllib.parse.quote(query)
-        search_url = f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=6&term={term}"
-        search_data = _http_get_json(search_url)
-        ids = search_data.get("esearchresult", {}).get("idlist", [])
+        candidates = [query] + [q for q in (fallback_queries or []) if q.lower() != query.lower()]
+        ids: List[str] = []
+        total_hits = 0
+        used_query = query
+        for q in candidates:
+            term = urllib.parse.quote(q)
+            search_url = f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=6&term={term}"
+            search_data = _http_get_json(search_url)
+            found = search_data.get("esearchresult", {}).get("idlist", [])
+            if found:
+                ids = found
+                total_hits = int(search_data.get("esearchresult", {}).get("count", len(found)) or 0)
+                used_query = q
+                break
+
         papers: List[Dict[str, Any]] = []
         if ids:
             id_csv = ",".join(ids[:6])
@@ -334,13 +368,16 @@ def _fetch_pubmed(query: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
                         "scholar_url": f"https://scholar.google.com/scholar?{urllib.parse.urlencode({'q': title})}",
                     }
                 )
-        return papers, {
+        health: Dict[str, Any] = {
             "source": "PubMed",
             "status": "live",
             "count": len(papers),
             "latency_ms": int((time.time() - t0) * 1000),
-            "total_hits": int(search_data.get("esearchresult", {}).get("count", len(papers)) or 0),
+            "total_hits": total_hits,
         }
+        if used_query != query:
+            health["relaxed_query"] = used_query
+        return papers, health
     except Exception as exc:
         return [], {
             "source": "PubMed",
@@ -520,9 +557,10 @@ def retrieve_literature(
 
     all_papers: List[Dict[str, Any]] = []
     source_health: List[Dict[str, Any]] = []
+    relaxed_queries = _build_pubmed_relaxed_queries(fields)
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures = {
-            pool.submit(_fetch_pubmed, norm_query): "PubMed",
+            pool.submit(_fetch_pubmed, norm_query, relaxed_queries): "PubMed",
             pool.submit(_fetch_openalex, norm_query): "OpenAlex",
             pool.submit(_fetch_crossref, norm_query): "Crossref",
         }

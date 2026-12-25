@@ -261,6 +261,7 @@ export interface SourceHealth {
   count: number;
   latency_ms?: number;
   total_hits?: number;
+  relaxed_query?: string;
   error?: string;
 }
 
@@ -304,6 +305,15 @@ export interface EvidenceWebMap {
   expanded_synonyms?: string[];
 }
 
+export type PaperScreeningDecision = 'include' | 'exclude';
+export type PaperStance = 'supports' | 'gap' | 'contradicts';
+
+export interface PaperReviewEntry {
+  decision?: PaperScreeningDecision;
+  stance?: PaperStance;
+  reason?: string;
+}
+
 export interface ScopeRevision {
   version: number;
   timestamp: string;
@@ -317,6 +327,9 @@ export interface ScopeRevision {
   scholar_query: string;
   scholar_url: string;
   pubmed_search_url?: string;
+  patents_url?: string;
+  clinical_trials_url?: string;
+  paper_reviews?: Record<string, PaperReviewEntry>;
   scores: ScopeScores;
   web_map: EvidenceWebMap;
   year_trend?: YearTrendSummary;
