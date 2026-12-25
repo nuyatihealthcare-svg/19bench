@@ -7,17 +7,28 @@ import {
   Download,
   FileText,
   FlaskConical,
-  Sparkles,
+  FolderKanban,
   Menu,
+  Printer,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { MODULES_META } from './data/moduleMeta';
-import { createEmptyLedger, SAMPLE_CURCUMIN_LEDGER } from './data/sampleData';
-import type { ExperimentLedger } from './types/experiment';
+import {
+  createDefaultManuals,
+  createEmptyLedger,
+  SAMPLE_CURCUMIN_LEDGER,
+} from './data/sampleData';
+import type { ExperimentLedger, LabManual, ResearcherProfile } from './types/experiment';
 import { FormulaDrawer } from './components/FormulaDrawer';
 import { PricingModal } from './components/PricingModal';
 import { LandingHero } from './components/LandingHero';
-import { exportLedgerJSON, exportWordHtmlReport } from './utils/exporters';
+import { ManualsHub } from './components/ManualsHub';
+import {
+  exportAcademicResultPDF,
+  exportLedgerJSON,
+  exportWordHtmlReport,
+} from './utils/exporters';
 import {
   Module1ProblemScope,
   Module2SmilesViewer,
@@ -44,35 +55,85 @@ import {
   Module19QuotesNotes,
 } from './modules/Modules15to19';
 
-const STORAGE_KEY = 'app19_ledger_v1';
+const MANUALS_STORAGE_KEY = '19bench_manuals_v1';
+const RESEARCHER_STORAGE_KEY = '19bench_researcher';
+
+function isModulePopulated(exp: ExperimentLedger, stepId: number): boolean {
+  switch (stepId) {
+    case 1: return Boolean(exp.m1.problemStatement.trim());
+    case 2: return Boolean(exp.m2.smiles.trim());
+    case 3: return exp.m3.length > 0;
+    case 4: return exp.m4.length > 0;
+    case 5: return exp.m5.entries.length > 0;
+    case 6: return exp.m6.length > 0;
+    case 7: return exp.m7.runs.length > 0;
+    case 8: return exp.m8.drugMassMg > 0;
+    case 9: return exp.m9.length > 0;
+    case 10: return Boolean(exp.m10.notes.trim()) || exp.m9.length >= 2;
+    case 11: return exp.m11.points.length > 0;
+    case 12: return exp.m12.points.length > 0;
+    case 13: return exp.m13.diametersNm.length > 0;
+    case 14: return exp.m14.timepoints.length > 0;
+    case 15: return exp.m15.tabletHardnessN > 0;
+    case 16: return exp.m16.doseMg > 0;
+    case 17: return Boolean(exp.m17.title.trim());
+    case 18: return Boolean(exp.m18.caption.trim());
+    case 19: return exp.m19.length > 0;
+    default: return false;
+  }
+}
 
 export function App() {
+  const [view, setView] = useState<'landing' | 'manuals' | 'workbench'>('landing');
   const [activeStep, setActiveStep] = useState<number>(1);
-  const [ledger, setLedger] = useState<ExperimentLedger>(() => {
+  const [manuals, setManuals] = useState<LabManual[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
+      const saved = localStorage.getItem(MANUALS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
     } catch {
       // ignore
     }
-    return SAMPLE_CURCUMIN_LEDGER;
+    return createDefaultManuals();
   });
-  const [showLanding, setShowLanding] = useState(true);
-  const [researcherName, setResearcherName] = useState<string>(() => {
+
+  const [activeManualId, setActiveManualId] = useState<string>(
+    () => manuals[0]?.id || 'MAN-2026-01'
+  );
+  const [activeExpId, setActiveExpId] = useState<string>(
+    () => manuals[0]?.experiments[0]?.experiment_id || SAMPLE_CURCUMIN_LEDGER.experiment_id
+  );
+
+  const [researcher, setResearcher] = useState<ResearcherProfile | null>(() => {
     try {
-      const saved = localStorage.getItem('19bench_researcher');
-      return saved ? JSON.parse(saved).name : '';
+      const saved = localStorage.getItem(RESEARCHER_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : null;
     } catch {
-      return '';
+      return null;
     }
   });
+
   const [formulaOpen, setFormulaOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'local' | 'synced'>('local');
 
+  const activeManual = manuals.find((m) => m.id === activeManualId) || manuals[0];
+  const ledger =
+    activeManual?.experiments.find((e) => e.experiment_id === activeExpId) ||
+    activeManual?.experiments[0] ||
+    SAMPLE_CURCUMIN_LEDGER;
+
+  // Persist manuals ledger locally
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(ledger));
+    localStorage.setItem(MANUALS_STORAGE_KEY, JSON.stringify(manuals));
+  }, [manuals]);
+
+  // Sync active experiment to optional FastAPI backend
+  useEffect(() => {
+    if (!ledger) return;
     const controller = new AbortController();
     fetch(`/api/experiments/${encodeURIComponent(ledger.experiment_id)}`, {
       method: 'PUT',
@@ -93,10 +154,107 @@ export function App() {
   }, [ledger]);
 
   const updateLedger = (updater: (prev: ExperimentLedger) => ExperimentLedger) => {
-    setLedger((prev) => ({
-      ...updater(prev),
+    const now = new Date().toISOString();
+    setManuals((prevManuals) =>
+      prevManuals.map((m) => {
+        if (m.id !== activeManual.id) return m;
+        return {
+          ...m,
+          updated_at: now,
+          experiments: m.experiments.map((e) => {
+            if (e.experiment_id !== ledger.experiment_id) return e;
+            return { ...updater(e), updated_at: now };
+          }),
+        };
+      })
+    );
+  };
+
+  const handleCreateManual = (title: string, description: string) => {
+    const now = new Date().toISOString();
+    const id = `MAN-2026-${String(manuals.length + 1).padStart(2, '0')}`;
+    const newManual: LabManual = {
+      id,
+      title,
+      description,
+      created_at: now,
+      updated_at: now,
+      experiments: [],
+    };
+    setManuals((prev) => [newManual, ...prev]);
+    setActiveManualId(id);
+  };
+
+  const handleDeleteManual = (manualId: string) => {
+    setManuals((prev) => {
+      const next = prev.filter((m) => m.id !== manualId);
+      if (next.length === 0) return createDefaultManuals();
+      if (activeManualId === manualId) {
+        setActiveManualId(next[0].id);
+        setActiveExpId(next[0].experiments[0]?.experiment_id || '');
+      }
+      return next;
+    });
+  };
+
+  const handleCreateExperiment = (
+    manualId: string,
+    expId: string,
+    title: string,
+    description: string,
+    moleculeName: string
+  ) => {
+    const newExp = createEmptyLedger(expId, title, description, moleculeName, manualId);
+    const now = new Date().toISOString();
+    setManuals((prev) =>
+      prev.map((m) =>
+        m.id === manualId
+          ? { ...m, updated_at: now, experiments: [newExp, ...m.experiments] }
+          : m
+      )
+    );
+    setActiveManualId(manualId);
+    setActiveExpId(newExp.experiment_id);
+    setActiveStep(1);
+    setView('workbench');
+  };
+
+  const handleDeleteExperiment = (manualId: string, expId: string) => {
+    setManuals((prev) =>
+      prev.map((m) => {
+        if (m.id !== manualId) return m;
+        const remaining = m.experiments.filter((e) => e.experiment_id !== expId);
+        return { ...m, updated_at: new Date().toISOString(), experiments: remaining };
+      })
+    );
+  };
+
+  const handleLoadSampleIntoManual = (manualId: string) => {
+    const sampleId = `EXP-2026-CUR-${Math.floor(10 + Math.random() * 89)}`;
+    const sampleCopy: ExperimentLedger = {
+      ...SAMPLE_CURCUMIN_LEDGER,
+      experiment_id: sampleId,
+      manual_id: manualId,
+      description:
+        'Demo Curcumin-loaded Solid Lipid Nanoparticle dataset pre-populated across all 19 formulation & analytical modules.',
       updated_at: new Date().toISOString(),
-    }));
+    };
+    setManuals((prev) =>
+      prev.map((m) =>
+        m.id === manualId
+          ? { ...m, updated_at: sampleCopy.updated_at, experiments: [sampleCopy, ...m.experiments] }
+          : m
+      )
+    );
+    setActiveManualId(manualId);
+    setActiveExpId(sampleId);
+  };
+
+  const handleOpenExperiment = (manualId: string, expId: string, step = 1) => {
+    setActiveManualId(manualId);
+    setActiveExpId(expId);
+    setActiveStep(step);
+    setView('workbench');
   };
 
   const currentMeta = MODULES_META[activeStep - 1];
@@ -126,15 +284,48 @@ export function App() {
     }
   };
 
-  if (showLanding) {
+  if (view === 'landing') {
     return (
       <LandingHero
-        onEnterLab={(withSample, name, initialStep) => {
-          if (withSample) setLedger(SAMPLE_CURCUMIN_LEDGER);
-          if (name) setResearcherName(name);
-          if (initialStep) setActiveStep(initialStep);
-          setShowLanding(false);
+        onEnterLab={(_withSample, name, initialStep) => {
+          if (name) {
+            try {
+              const saved = localStorage.getItem(RESEARCHER_STORAGE_KEY);
+              if (saved) setResearcher(JSON.parse(saved));
+            } catch {
+              // ignore
+            }
+          }
+          // After Researcher Sign In (no specific step clicked), land on Lab Manuals Hub
+          if (name && !initialStep) {
+            setView('manuals');
+            return;
+          }
+          if (initialStep) {
+            setActiveStep(initialStep);
+            setView('workbench');
+          } else {
+            setView('manuals');
+          }
         }}
+      />
+    );
+  }
+
+  if (view === 'manuals') {
+    return (
+      <ManualsHub
+        manuals={manuals}
+        activeManualId={activeManualId}
+        researcher={researcher}
+        onSelectManual={setActiveManualId}
+        onCreateManual={handleCreateManual}
+        onDeleteManual={handleDeleteManual}
+        onCreateExperiment={handleCreateExperiment}
+        onOpenExperiment={handleOpenExperiment}
+        onDeleteExperiment={handleDeleteExperiment}
+        onLoadSampleExperiment={handleLoadSampleIntoManual}
+        onBackToLanding={() => setView('landing')}
       />
     );
   }
@@ -154,19 +345,29 @@ export function App() {
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
           <button
-            onClick={() => setShowLanding(true)}
+            onClick={() => setView('landing')}
             title="Back to 19Bench Intro"
             className="flex items-center gap-2.5 text-left hover:opacity-90 transition"
           >
-            <img src="/logo-19bench.png" alt="19Bench" className="w-8 h-8 object-contain drop-shadow-[0_0_12px_rgba(245,158,11,0.45)]" />
+            <img
+              src="/logo-19bench.png"
+              alt="19Bench"
+              className="w-8 h-8 object-contain drop-shadow-[0_0_12px_rgba(245,158,11,0.45)]"
+            />
             <div>
               <div className="text-sm font-bold leading-tight tracking-tight text-[#e7d3b5]">
-                19Bench <span className="text-[#8b9bb4] font-normal">· {researcherName || 'Formulation AI'}</span>
+                19Bench <span className="text-[#8b9bb4] font-normal">· {researcher?.name || 'Formulation AI'}</span>
               </div>
               <div className="text-[11px] text-[#8b9bb4] flex items-center gap-1.5">
                 <Database className="w-3 h-3 text-[#38bdf8]" />
                 <span className="font-mono text-[#cbd5e1]">{ledger.experiment_id}</span>
-                <span className={`px-1.5 py-0.2 rounded text-[10px] ${syncStatus === 'synced' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-[#0ea5e9]/15 text-[#bae6fd]'}`}>
+                <span
+                  className={`px-1.5 py-0.2 rounded text-[10px] ${
+                    syncStatus === 'synced'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                      : 'bg-[#0ea5e9]/15 text-[#bae6fd]'
+                  }`}
+                >
                   {syncStatus === 'synced' ? 'SQLite Synced' : 'Local Ledger'}
                 </span>
               </div>
@@ -176,29 +377,63 @@ export function App() {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => setLedger(SAMPLE_CURCUMIN_LEDGER)}
+            onClick={() => setView('manuals')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 border border-white/15 text-xs font-semibold text-[#e7d3b5] hover:bg-white/10 transition"
+          >
+            <FolderKanban className="w-3.5 h-3.5 text-amber-400" /> Manuals Hub
+          </button>
+
+          {activeManual && activeManual.experiments.length > 0 && (
+            <select
+              value={ledger.experiment_id}
+              onChange={(e) => setActiveExpId(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-mono border max-w-[180px]"
+              title="Switch Active Experiment"
+            >
+              {activeManual.experiments.map((exp) => (
+                <option key={exp.experiment_id} value={exp.experiment_id}>
+                  {exp.experiment_id}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            onClick={() =>
+              updateLedger(() => ({
+                ...SAMPLE_CURCUMIN_LEDGER,
+                experiment_id: ledger.experiment_id,
+                manual_id: activeManual?.id,
+                title: ledger.title,
+                description: ledger.description,
+              }))
+            }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f97316]/20 text-[#fed7aa] border border-[#f97316]/40 text-xs font-semibold hover:bg-[#f97316]/35 transition"
           >
-            <FlaskConical className="w-3.5 h-3.5 text-[#fb923c]" /> Load Sample Data
+            <FlaskConical className="w-3.5 h-3.5 text-[#fb923c]" /> Load Sample
           </button>
+
           <button
-            onClick={() => setLedger(createEmptyLedger(`EXP-2026-${Math.floor(100 + Math.random() * 900)}`))}
-            className="px-3 py-1.5 rounded-lg border border-[#e7d3b5]/20 text-[#cbd5e1] text-xs font-medium hover:bg-white/5 transition"
+            onClick={() => exportAcademicResultPDF(ledger, activeManual, researcher)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-semibold hover:bg-sky-500/30 transition"
           >
-            New Experiment
+            <Printer className="w-3.5 h-3.5" /> Result PDF
           </button>
+
           <button
             onClick={() => exportLedgerJSON(ledger)}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e7d3b5]/20 text-[#cbd5e1] text-xs font-medium hover:bg-white/5 transition"
           >
             <Download className="w-3.5 h-3.5" /> JSON
           </button>
+
           <button
             onClick={() => exportWordHtmlReport(ledger)}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e7d3b5]/20 text-[#cbd5e1] text-xs font-medium hover:bg-white/5 transition"
           >
-            <FileText className="w-3.5 h-3.5" /> Report
+            <FileText className="w-3.5 h-3.5" /> Word
           </button>
+
           <button
             onClick={() => setPricingOpen(true)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#ea580c] to-[#f59e0b] text-white text-xs font-semibold hover:from-[#f97316] hover:to-[#fbbf24] shadow-[0_0_16px_rgba(249,115,22,0.4)] transition"
@@ -215,12 +450,18 @@ export function App() {
             mobileMenuOpen ? 'block' : 'hidden'
           } lg:block w-72 shrink-0 lab-glass border-r border-[#B8D0DE]/10 p-3 overflow-y-auto max-h-[calc(100vh-57px)] sticky top-[57px]`}
         >
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#7394AC] px-2 mb-2">
-            19-Step Ascending Workflow
+          <div className="px-2 mb-2">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-amber-400 truncate">
+              {activeManual?.title || 'Lab Manual'}
+            </div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#7394AC] mt-0.5">
+              19-Step Ascending Workflow
+            </div>
           </div>
           <nav className="space-y-1">
             {MODULES_META.map((m) => {
               const active = m.id === activeStep;
+              const populated = isModulePopulated(ledger, m.id);
               return (
                 <button
                   key={m.id}
@@ -228,20 +469,30 @@ export function App() {
                     setActiveStep(m.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center gap-2.5 transition ${
+                  className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
                     active
                       ? 'bg-gradient-to-r from-[#ea580c] to-[#f59e0b] text-white font-semibold shadow-[0_4px_16px_rgba(249,115,22,0.4)]'
                       : 'text-[#cbd5e1] hover:bg-white/5 hover:text-[#e7d3b5]'
                   }`}
                 >
-                  <span
-                    className={`w-5 h-5 rounded-md flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                      active ? 'bg-white/20 text-white' : 'bg-[#354B60]/60 text-[#B8D0DE]'
-                    }`}
-                  >
-                    {m.id}
-                  </span>
-                  <span className="truncate">{m.shortTitle}</span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-5 h-5 rounded-md flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                        active ? 'bg-white/20 text-white' : 'bg-[#354B60]/60 text-[#B8D0DE]'
+                      }`}
+                    >
+                      {m.id}
+                    </span>
+                    <span className="truncate">{m.shortTitle}</span>
+                  </div>
+                  {populated && (
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        active ? 'bg-white' : 'bg-emerald-400'
+                      }`}
+                      title="Data recorded in active Experiment_ID"
+                    />
+                  )}
                 </button>
               );
             })}
@@ -276,9 +527,7 @@ export function App() {
             </div>
 
             {/* Active Module Content */}
-            <div className="lab-glass-card rounded-2xl p-4 sm:p-6">
-              {renderModule()}
-            </div>
+            <div className="lab-glass-card rounded-2xl p-4 sm:p-6">{renderModule()}</div>
 
             {/* Stepper Footer */}
             <div className="flex items-center justify-between pt-2">
@@ -290,7 +539,7 @@ export function App() {
                 <ChevronLeft className="w-4 h-4" /> Previous Step
               </button>
               <span className="text-xs text-[#7394AC] font-medium">
-                Step {activeStep} of 19
+                Step {activeStep} of 19 · {ledger.experiment_id}
               </span>
               <button
                 disabled={activeStep === 19}

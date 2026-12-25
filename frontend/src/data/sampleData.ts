@@ -1,9 +1,17 @@
-import type { ExperimentLedger } from '../types/experiment';
+import type { ExperimentLedger, LabManual } from '../types/experiment';
 
-export const createEmptyLedger = (id = 'EXP-2026-NEW-01'): ExperimentLedger => ({
+export const createEmptyLedger = (
+  id = 'EXP-2026-NEW-01',
+  title = 'Untitled Formulation Experiment',
+  description = '',
+  moleculeName = '',
+  manualId?: string
+): ExperimentLedger => ({
   experiment_id: id,
-  title: 'Untitled Formulation Experiment',
-  molecule_name: '',
+  manual_id: manualId,
+  title,
+  description,
+  molecule_name: moleculeName,
   updated_at: new Date().toISOString(),
   m1: {
     problemStatement: '',
@@ -333,3 +341,26 @@ export const SAMPLE_CURCUMIN_LEDGER: ExperimentLedger = {
     },
   ],
 };
+
+export const createDefaultManuals = (): LabManual[] => {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'MAN-2026-01',
+      title: 'Solid Lipid Nanoparticles & Bioavailability Enhancement',
+      description:
+        'Master formulation manual documenting preformulation screening, Box-Behnken DOE optimization, solid-state characterization, and in-vitro dissolution kinetics for poorly water-soluble BCS Class II/IV actives.',
+      created_at: now,
+      updated_at: now,
+      experiments: [
+        {
+          ...SAMPLE_CURCUMIN_LEDGER,
+          manual_id: 'MAN-2026-01',
+          description:
+            'Preparation and characterization of Compritol 888 ATO-based Curcumin SLNs stabilized by Tween-80/Poloxamer-188 binary surfactant system.',
+        },
+      ],
+    },
+  ];
+};
+

@@ -172,9 +172,21 @@ export interface QuoteNote {
   timestamp: string;
 }
 
+export interface ResearcherProfile {
+  name: string;
+  email: string;
+  phone?: string;
+  institute?: string;
+  designation?: string;
+  pinHash?: string;
+  signedInAt?: string;
+}
+
 export interface ExperimentLedger {
   experiment_id: string;
+  manual_id?: string;
   title: string;
+  description?: string;
   molecule_name: string;
   updated_at: string;
   m1: ProblemScopeData;
@@ -197,3 +209,13 @@ export interface ExperimentLedger {
   m18: { selectedTable: 'solubility' | 'compatibility' | 'dissolution' | 'kinetics'; caption: string };
   m19: QuoteNote[];
 }
+
+export interface LabManual {
+  id: string;
+  title: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+  experiments: ExperimentLedger[];
+}
+
