@@ -131,6 +131,16 @@ export function App() {
     localStorage.setItem(MANUALS_STORAGE_KEY, JSON.stringify(manuals));
   }, [manuals]);
 
+  // Close Focus Mode 19-step overlay on Escape
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
+
   // Sync active experiment to optional FastAPI backend
   useEffect(() => {
     if (!ledger) return;
@@ -348,7 +358,8 @@ export function App() {
         <div className="flex items-center gap-3">
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="lg:hidden p-1.5 rounded-lg border border-white/10 text-slate-300"
+            className="p-1.5 rounded-lg border border-white/10 text-slate-300 hover:border-amber-400/40 hover:text-amber-200 transition"
+            title="Toggle 19-Step Workflow Drawer"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -451,65 +462,117 @@ export function App() {
         </div>
       </header>
 
-      <div className="flex flex-1 max-w-[1600px] w-full mx-auto relative z-10">
-        {/* Left 19-Step Sidebar */}
-        <aside
-          className={`${
-            mobileMenuOpen ? 'block' : 'hidden'
-          } lg:block w-72 shrink-0 lab-glass border-r border-[#B8D0DE]/10 p-3 overflow-y-auto max-h-[calc(100vh-57px)] sticky top-[57px]`}
-        >
-          <div className="px-2 mb-2">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-amber-400 truncate">
-              {activeManual?.title || 'Lab Manual'}
-            </div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#7394AC] mt-0.5">
-              19-Step Ascending Workflow
+      {/* Glowing Dynamic Transparent 19Bench Floating Overlay Trigger (Left Edge) */}
+      <button
+        type="button"
+        onClick={() => setMobileMenuOpen(true)}
+        aria-label="Open 19-Step Workflow Overlay"
+        title="Open 19-Step Workflow Overlay"
+        className={`hidden md:flex fixed left-3 top-1/2 -translate-y-1/2 z-40 flex-col items-center gap-1.5 px-2 py-3 rounded-2xl bg-[#070B14]/55 backdrop-blur-xl border border-amber-400/35 text-amber-200 shadow-[0_0_26px_rgba(245,158,11,0.28)] hover:border-amber-300/75 hover:bg-[#0D1424]/80 hover:shadow-[0_0_36px_rgba(245,158,11,0.5)] hover:translate-x-0.5 transition-all duration-300 group focus-orb-pulse ${
+          mobileMenuOpen ? 'opacity-0 pointer-events-none -translate-x-4' : 'opacity-100'
+        }`}
+      >
+        <img
+          src="/logo-19bench.png"
+          alt="19Bench"
+          className="w-8 h-8 object-contain drop-shadow-[0_0_14px_rgba(245,158,11,0.65)] group-hover:scale-110 transition-transform duration-300"
+        />
+        <span className="text-[9px] font-mono font-bold tracking-wider text-amber-300/95">
+          {String(activeStep).padStart(2, '0')}/19
+        </span>
+        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] animate-pulse" />
+      </button>
+
+      {/* Focus Mode Slide-In 19-Step Overlay Backdrop */}
+      <div
+        onClick={() => setMobileMenuOpen(false)}
+        className={`fixed inset-0 z-40 bg-black/55 backdrop-blur-[3px] transition-opacity duration-300 ${
+          mobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+      />
+
+      {/* Focus Mode Slide-In 19-Step Translucent Glass Overlay Drawer */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-[#070B14]/90 backdrop-blur-2xl border-r border-white/15 shadow-[12px_0_48px_rgba(0,0,0,0.65)] flex flex-col transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="px-4 py-3.5 border-b border-white/10 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/logo-19bench.png"
+              alt="19Bench"
+              className="w-7 h-7 object-contain drop-shadow-[0_0_12px_rgba(245,158,11,0.55)] shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-amber-400 truncate">
+                {activeManual?.title || 'Lab Manual'}
+              </div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300 mt-0.5">
+                19-Step Workflow
+              </div>
             </div>
           </div>
-          <nav className="space-y-1">
-            {MODULES_META.map((m) => {
-              const active = m.id === activeStep;
-              const populated = isModulePopulated(ledger, m.id);
-              return (
-                <button
-                  key={m.id}
-                  onClick={() => {
-                    setActiveStep(m.id);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
-                    active
-                      ? 'bg-gradient-to-r from-[#ea580c] to-[#f59e0b] text-white font-semibold shadow-[0_4px_16px_rgba(249,115,22,0.4)]'
-                      : 'text-[#cbd5e1] hover:bg-white/5 hover:text-[#e7d3b5]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className={`w-5 h-5 rounded-md flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                        active ? 'bg-white/20 text-white' : 'bg-[#354B60]/60 text-[#B8D0DE]'
-                      }`}
-                    >
-                      {m.id}
-                    </span>
-                    <span className="truncate">{m.shortTitle}</span>
-                  </div>
-                  {populated && (
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
-                        active ? 'bg-white' : 'bg-emerald-400'
-                      }`}
-                      title="Data recorded in active Experiment_ID"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-white/10 hover:text-white transition"
+            title="Close (Esc)"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
-        {/* Main Workspace */}
-        <main className="flex-1 p-4 sm:p-6 overflow-x-hidden">
-          <div className="max-w-5xl mx-auto space-y-5">
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto glass-scroll">
+          {MODULES_META.map((m) => {
+            const active = m.id === activeStep;
+            const populated = isModulePopulated(ledger, m.id);
+            return (
+              <button
+                key={m.id}
+                onClick={() => {
+                  setActiveStep(m.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
+                  active
+                    ? 'bg-gradient-to-r from-[#ea580c] to-[#f59e0b] text-white font-semibold shadow-[0_4px_16px_rgba(249,115,22,0.4)]'
+                    : 'text-[#cbd5e1] hover:bg-white/5 hover:text-[#e7d3b5]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-5 h-5 rounded-md flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                      active ? 'bg-white/20 text-white' : 'bg-[#354B60]/60 text-[#B8D0DE]'
+                    }`}
+                  >
+                    {m.id}
+                  </span>
+                  <span className="truncate">{m.shortTitle}</span>
+                </div>
+                {populated && (
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      active ? 'bg-white' : 'bg-emerald-400'
+                    }`}
+                    title="Data recorded in active Experiment_ID"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="px-4 py-2.5 border-t border-white/10 text-[10px] font-mono text-slate-500 flex items-center justify-between">
+          <span>Focus Mode Active</span>
+          <span>ESC to close</span>
+        </div>
+      </aside>
+
+      <div className="flex flex-1 w-full mx-auto relative z-10">
+        {/* Main Full-Width Focus Workspace */}
+        <main className="flex-1 p-4 sm:p-6 md:pl-20 overflow-x-hidden">
+          <div className="max-w-7xl mx-auto space-y-5">
             {/* Module Header */}
             <div className="lab-glass-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -530,7 +593,8 @@ export function App() {
                 onClick={() => setFormulaOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#7394AC]/35 bg-[#354B60]/40 hover:bg-[#354B60]/70 text-xs font-semibold text-[#F0F5F7] transition"
               >
-                <BookOpen className="w-4 h-4 text-[#3781fc]" /> Show Formula &amp; Guideline
+                <BookOpen className="w-4 h-4 text-amber-400" />
+                {activeStep === 1 ? 'Module 1 Guidebook' : 'Show Formula & Guideline'}
               </button>
             </div>
 

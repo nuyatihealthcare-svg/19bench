@@ -229,10 +229,43 @@
   border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
+/* Sleek dark translucent scrollbar for Focus Mode overlay */
+.glass-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(245, 158, 11, 0.32) transparent;
+}
+.glass-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.glass-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.glass-scroll::-webkit-scrollbar-thumb {
+  background: rgba(245, 158, 11, 0.28);
+  border-radius: 9999px;
+}
+.glass-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 158, 11, 0.5);
+}
+
+@keyframes focusOrbPulse {
+  0%, 100% {
+    box-shadow: 0 0 22px rgba(245, 158, 11, 0.24), 0 0 4px rgba(56, 189, 248, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 36px rgba(245, 158, 11, 0.48), 0 0 12px rgba(56, 189, 248, 0.24);
+  }
+}
+
+.focus-orb-pulse {
+  animation: focusOrbPulse 3.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .midnight-amber-bg,
   .animate-draw-stroke,
-  .animate-fade-up {
+  .animate-fade-up,
+  .focus-orb-pulse {
     animation: none !important;
     stroke-dashoffset: 0 !important;
     opacity: 1 !important;
