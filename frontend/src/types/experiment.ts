@@ -6,7 +6,7 @@ export interface ModuleMeta {
   formulaTitle: string;
   formulaLatex: string;
   guideline: string;
-  computeBadge?: 'Deterministic' | 'Queue Stub / Heuristic' | 'Interactive Simulator';
+  computeBadge?: 'Deterministic' | 'Live 3-API + Deterministic' | 'Queue Stub / Heuristic' | 'Interactive Simulator';
 }
 
 export interface ProblemScopeData {

@@ -6,10 +6,12 @@ export const MODULES_META: ModuleMeta[] = [
     shortTitle: 'Problem & Scope',
     title: '1. Problem Statement & Scope Validator',
     phase: 'Discovery',
-    formulaTitle: 'Novelty & Feasibility Heuristic Index',
-    formulaLatex: 'S_{scope} = 0.5 \\cdot N_{novelty} + 0.5 \\cdot F_{feasibility}',
-    guideline: 'Define a specific PICO/formulation gap, target disease, dosage form, and measurable endpoint. Upload reference notes or literature abstracts to flag over-broad claims.',
-    computeBadge: 'Queue Stub / Heuristic',
+    formulaTitle: 'Deterministic Scope Composite & Sub-Indices',
+    formulaLatex:
+      'Composite = 0.45 × Novelty + 0.40 × Feasibility + 0.15 × Confidence\n\nNovelty (12–98)     = 68 − 7·ExactCo − 3·Sat + Recency + Specificity\nFeasibility (15–97) = 46 + Assay + Precedent − ScaleRisk + CQA_Clarity\nConfidence (30–96)  = Coverage Tier (Live APIs + Paper Count)',
+    guideline:
+      'Frame your formulation problem (Disease, API, Carrier, Problem, Novelty & ICH Q8 CQAs), optionally attach PDF/TXT/DOI references, run live 3-API validation (PubMed + OpenAlex + Crossref), inspect the Loop Web Map & 10-year velocity, compare multiple PS candidates, and lock the best one as Primary for Modules 2–19.',
+    computeBadge: 'Live 3-API + Deterministic',
   },
   {
     id: 2,
