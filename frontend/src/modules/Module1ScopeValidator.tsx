@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -16,6 +16,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type {
@@ -28,6 +29,7 @@ import type {
 } from '../types/experiment';
 import {
   buildScholarQueryAndUrl,
+  computeFieldDiffs,
   createInitialScopeLedger,
   rankLocalCandidates,
   runScopeValidation,
@@ -92,6 +94,13 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
   const [diffRevVersion, setDiffRevVersion] = useState<number | null>(null);
   const [copiedQuery, setCopiedQuery] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedEdge(null);
+    setDiffRevVersion(null);
+    setDoiInput('');
+    setStatusBanner(null);
+  }, [manualId, ledger.experiment_id]);
 
   const ranked = useMemo(() => rankLocalCandidates(scope.candidates), [scope.candidates]);
   const bestProbable = ranked[0] || null;
@@ -192,8 +201,11 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
   };
 
   const handleCreateCandidate = (cloneCurrent = false) => {
-    const nextIdx = scope.candidates.length + 1;
-    const newId = `PS-${nextIdx}`;
+    const maxNum = scope.candidates.reduce((max, c) => {
+      const m = c.ps_id.match(/(\d+)$/);
+      return m ? Math.max(max, Number(m[1])) : max;
+    }, 0);
+    const newId = `PS-${maxNum + 1}`;
     const baseFields: CandidateFields = cloneCurrent
       ? JSON.parse(JSON.stringify(activeCandidate.fields))
       : {
@@ -222,7 +234,25 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
       active_ps_id: newId,
       candidates: [...scope.candidates, nextCand],
     });
+    setSelectedEdge(null);
+    setDiffRevVersion(null);
     setStatusBanner(`Created ${newId}${cloneCurrent ? ` (cloned from ${activeCandidate.ps_id})` : ''}`);
+  };
+
+  const handleDeleteCandidate = (psId: string) => {
+    if (scope.candidates.length <= 1) return;
+    const remaining = scope.candidates.filter((c) => c.ps_id !== psId);
+    const nextActive = activeCandidate.ps_id === psId ? remaining[0].ps_id : activeCandidate.ps_id;
+    commitScope({
+      ...scope,
+      active_ps_id: nextActive,
+      locked_primary_ps_id:
+        scope.locked_primary_ps_id === psId ? undefined : scope.locked_primary_ps_id,
+      candidates: remaining,
+    });
+    setSelectedEdge(null);
+    setDiffRevVersion(null);
+    setStatusBanner(`Deleted candidate ${psId}`);
   };
 
   const handleLoadPreset = (presetId: string) => {
@@ -407,6 +437,15 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
           >
             <Copy className="w-3.5 h-3.5" /> Clone &amp; Edit
           </button>
+          {scope.candidates.length > 1 && (
+            <button
+              onClick={() => handleDeleteCandidate(activeCandidate.ps_id)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs hover:bg-rose-500/20 transition"
+              title={`Delete ${activeCandidate.ps_id}`}
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Delete
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -561,6 +600,7 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                         ],
                       });
                     }
+                    e.target.value = '';
                   }}
                 />
               </label>
@@ -573,11 +613,15 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (!doiInput.trim()) return;
+                  const cleaned = doiInput
+                    .trim()
+                    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
+                    .replace(/^doi:\s*/i, '');
+                  if (!cleaned) return;
                   updateActiveFields({
                     attached_refs: [
                       ...activeCandidate.fields.attached_refs,
-                      { name: `DOI:${doiInput.trim()}`, type: 'doi', doi: doiInput.trim() },
+                      { name: `DOI:${cleaned}`, type: 'doi', doi: cleaned },
                     ],
                   });
                   setDoiInput('');
@@ -1052,20 +1096,36 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
             </div>
           )}
 
-          {diffTarget && (
-            <div className="rounded-xl bg-[#070B14]/85 border border-amber-400/30 p-3 text-[11px] space-y-1">
-              <div className="font-mono text-amber-300 font-bold">
-                Snapshot v{diffTarget.version} · {diffTarget.diff_summary}
+          {diffTarget && (() => {
+            const prevForDiff = activeCandidate.revisions.find((r) => r.version === diffTarget.version - 1);
+            const fieldDiffs = computeFieldDiffs(prevForDiff?.fields_snapshot, diffTarget.fields_snapshot);
+            return (
+              <div className="rounded-xl bg-[#070B14]/85 border border-amber-400/30 p-3 text-[11px] space-y-2">
+                <div className="font-mono text-amber-300 font-bold">
+                  Snapshot v{diffTarget.version} · {diffTarget.diff_summary}
+                </div>
+                {fieldDiffs.length > 0 ? (
+                  <div className="space-y-1">
+                    {fieldDiffs.map((d) => (
+                      <div key={d.field} className="grid grid-cols-12 gap-2 text-[10px] border-t border-white/5 pt-1">
+                        <span className="col-span-3 font-semibold text-slate-300">{d.field}</span>
+                        <span className="col-span-4 text-rose-300/80 line-through truncate">{d.before}</span>
+                        <span className="col-span-5 text-emerald-300 truncate">→ {d.after}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-slate-300">
+                    <strong>Claim:</strong> {diffTarget.fields_snapshot.novelty_claim || '—'}
+                  </div>
+                )}
+                <div className="text-slate-400 font-mono">
+                  +{diffTarget.scores.deltas_from_prev.new_papers_count} new / -
+                  {diffTarget.scores.deltas_from_prev.removed_papers_count} removed papers
+                </div>
               </div>
-              <div className="text-slate-300">
-                <strong>Claim:</strong> {diffTarget.fields_snapshot.novelty_claim || '—'}
-              </div>
-              <div className="text-slate-400 font-mono">
-                +{diffTarget.scores.deltas_from_prev.new_papers_count} new / -
-                {diffTarget.scores.deltas_from_prev.removed_papers_count} removed papers
-              </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Probabilistic Ranking Graph */}
@@ -1095,26 +1155,34 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
             >
               Novelty Index
             </text>
-            {ranked.map((r) => {
-              const cx = 42 + (r.feasibility_index / 100) * 340;
-              const cy = 168 - (r.novelty_index / 100) * 144;
-              const rad = Math.max(8, Math.min(20, (r.confidence_score / 100) * 19));
-              return (
-                <g key={r.ps_id} className="cursor-pointer" onClick={() => commitScope({ ...scope, active_ps_id: r.ps_id })}>
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={rad}
-                    fill={r.is_best_probable ? 'rgba(245,158,11,0.45)' : 'rgba(56,189,248,0.35)'}
-                    stroke={r.is_best_probable ? '#f59e0b' : '#38bdf8'}
-                    strokeWidth={r.ps_id === activeCandidate.ps_id ? 2.5 : 1.5}
-                  />
-                  <text x={cx} y={cy + 3} textAnchor="middle" fontSize="8" fontWeight="bold" fill="#fff" className="font-mono">
-                    {r.ps_id}
-                  </text>
-                </g>
-              );
-            })}
+            {ranked.filter((r) => r.composite_score > 0).length === 0 ? (
+              <text x="218" y="96" textAnchor="middle" fontSize="10" fill="#64748b">
+                Validate a candidate to plot Novelty vs. Feasibility
+              </text>
+            ) : (
+              ranked
+                .filter((r) => r.composite_score > 0)
+                .map((r) => {
+                  const cx = 42 + (r.feasibility_index / 100) * 340;
+                  const cy = 168 - (r.novelty_index / 100) * 144;
+                  const rad = Math.max(9, Math.min(20, (r.confidence_score / 100) * 19));
+                  return (
+                    <g key={r.ps_id} className="cursor-pointer" onClick={() => commitScope({ ...scope, active_ps_id: r.ps_id })}>
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={rad}
+                        fill={r.is_best_probable ? 'rgba(245,158,11,0.45)' : 'rgba(56,189,248,0.35)'}
+                        stroke={r.is_best_probable ? '#f59e0b' : '#38bdf8'}
+                        strokeWidth={r.ps_id === activeCandidate.ps_id ? 2.5 : 1.5}
+                      />
+                      <text x={cx} y={cy + 3} textAnchor="middle" fontSize="8" fontWeight="bold" fill="#fff" className="font-mono">
+                        {r.ps_id}
+                      </text>
+                    </g>
+                  );
+                })
+            )}
           </svg>
 
           <div className="space-y-1.5">
@@ -1127,7 +1195,9 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                     style={{ width: `${Math.min(100, r.composite_score)}%` }}
                   />
                 </div>
-                <span className="font-mono text-slate-300 w-12 text-right">{r.composite_score}</span>
+                <span className="font-mono text-slate-300 w-16 text-right">
+                  {r.composite_score > 0 ? r.composite_score : 'Draft'}
+                </span>
               </div>
             ))}
           </div>

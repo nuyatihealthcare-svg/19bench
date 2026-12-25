@@ -247,9 +247,9 @@ def init_scope_tables(conn: sqlite3.Connection) -> None:
 
 def normalize_query(fields: Dict[str, Any]) -> str:
     parts = [
-        str(fields.get("api_or_extract", "")).strip(),
-        str(fields.get("dosage_form_carrier", "")).strip(),
-        str(fields.get("target_indication", "")).strip(),
+        re.sub(r"\([^)]*\)", " ", str(fields.get("api_or_extract", ""))).strip(),
+        re.sub(r"\([^)]*\)", " ", str(fields.get("dosage_form_carrier", ""))).strip(),
+        re.sub(r"\([^)]*\)", " ", str(fields.get("target_indication", ""))).strip(),
     ]
     cleaned = " ".join(p for p in parts if p)
     return re.sub(r"\s+", " ", cleaned).strip()
@@ -567,8 +567,20 @@ def retrieve_literature(
     return snapshot
 
 
+STOP_WORDS = {
+    "the", "and", "for", "with", "from", "that", "this", "into", "over", "under",
+    "via", "per", "not", "are", "was", "were", "has", "have", "can", "may", "will",
+    "use", "used", "using", "based", "type", "care", "ato", "gel", "oral", "drug",
+    "form", "system", "study", "effect", "delivery", "novel", "new", "target",
+}
+
+
 def _tokenize(text: str) -> List[str]:
-    return [t for t in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(t) >= 3]
+    return [
+        t
+        for t in re.findall(r"[a-z0-9]+", (text or "").lower())
+        if len(t) >= 3 and t not in STOP_WORDS and not t.isdigit()
+    ]
 
 
 def _paper_text(p: Dict[str, Any]) -> str:

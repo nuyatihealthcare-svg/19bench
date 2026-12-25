@@ -187,11 +187,27 @@ const FALLBACK_PAPERS: Record<string, RetrievedPaper[]> = {
   ],
 };
 
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'over', 'under',
+  'via', 'per', 'not', 'are', 'was', 'were', 'has', 'have', 'can', 'may', 'will',
+  'use', 'used', 'using', 'based', 'type', 'care', 'ato', 'gel', 'oral', 'drug',
+  'form', 'system', 'study', 'effect', 'delivery', 'novel', 'new', 'target',
+]);
+
 function tokenize(text: string): string[] {
   return (text || '')
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((t) => t.length >= 3);
+    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t) && !/^\d+$/.test(t));
+}
+
+export function normalizeQuery(fields: CandidateFields): string {
+  const parts = [
+    fields.api_or_extract.replace(/\([^)]*\)/g, ' ').trim(),
+    fields.dosage_form_carrier.replace(/\([^)]*\)/g, ' ').trim(),
+    fields.target_indication.replace(/\([^)]*\)/g, ' ').trim(),
+  ].filter(Boolean);
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
 
 function paperText(p: RetrievedPaper): string {
@@ -408,6 +424,281 @@ function selectFallbackPapers(fields: CandidateFields): RetrievedPaper[] {
   }));
 }
 
+const SCOPE_CACHE_KEY = '19bench_scope_cache_v1';
+const SCOPE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+interface CachedRetrieval {
+  savedAt: number;
+  retrieval_snapshot_id: string;
+  papers: RetrievedPaper[];
+  source_health: SourceHealth[];
+  usedFallback: boolean;
+}
+
+function readLocalCache(queryKey: string): CachedRetrieval | null {
+  try {
+    const raw = localStorage.getItem(SCOPE_CACHE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, CachedRetrieval>;
+    const hit = map[queryKey];
+    if (hit && Date.now() - hit.savedAt < SCOPE_CACHE_TTL_MS) return hit;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeLocalCache(queryKey: string, entry: CachedRetrieval) {
+  try {
+    const raw = localStorage.getItem(SCOPE_CACHE_KEY);
+    const map: Record<string, CachedRetrieval> = raw ? JSON.parse(raw) : {};
+    map[queryKey] = entry;
+    const keys = Object.keys(map);
+    if (keys.length > 25) {
+      keys.sort((a, b) => map[a].savedAt - map[b].savedAt);
+      for (let i = 0; i < keys.length - 25; i++) delete map[keys[i]];
+    }
+    localStorage.setItem(SCOPE_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function dedupePapers(papers: RetrievedPaper[]): RetrievedPaper[] {
+  const seen = new Set<string>();
+  const out: RetrievedPaper[] = [];
+  for (const p of papers) {
+    const key = (p.doi || '').toLowerCase().trim() || p.title.toLowerCase().replace(/\W+/g, '').slice(0, 64);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(p);
+  }
+  out.sort((a, b) => (b.citation_count || 0) - (a.citation_count || 0) || (b.year || 0) - (a.year || 0));
+  return out.slice(0, 14);
+}
+
+async function fetchPubMedBrowser(query: string): Promise<{ papers: RetrievedPaper[]; health: SourceHealth }> {
+  const t0 = performance.now();
+  try {
+    const c1 = new AbortController();
+    const timer1 = setTimeout(() => c1.abort(), 4500);
+    const searchRes = await fetch(
+      `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=6&term=${encodeURIComponent(query)}`,
+      { signal: c1.signal }
+    );
+    clearTimeout(timer1);
+    if (!searchRes.ok) throw new Error(`HTTP ${searchRes.status}`);
+    const searchData = await searchRes.json();
+    const ids: string[] = searchData?.esearchresult?.idlist || [];
+    const papers: RetrievedPaper[] = [];
+    if (ids.length > 0) {
+      const c2 = new AbortController();
+      const timer2 = setTimeout(() => c2.abort(), 4500);
+      const sumRes = await fetch(
+        `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&retmode=json&id=${ids.slice(0, 6).join(',')}`,
+        { signal: c2.signal }
+      );
+      clearTimeout(timer2);
+      if (sumRes.ok) {
+        const sumData = (await sumRes.json())?.result || {};
+        for (const pid of ids.slice(0, 6)) {
+          const item = sumData[pid];
+          const title = String(item?.title || '').trim();
+          if (!title) continue;
+          const yrMatch = String(item?.pubdate || '').match(/(19|20)\d{2}/);
+          const year = yrMatch ? Number(yrMatch[0]) : 0;
+          const doiObj = (item?.articleids || []).find((a: { idtype?: string; value?: string }) => a.idtype === 'doi');
+          const doi = doiObj?.value || '';
+          papers.push({
+            paper_id: `PMID:${pid}`,
+            title,
+            year,
+            venue: String(item?.source || 'PubMed'),
+            pmid: String(pid),
+            doi,
+            citation_count: 0,
+            source: 'PubMed',
+            concepts: tokenize(title).slice(0, 8),
+            pubmed_url: `https://pubmed.ncbi.nlm.nih.gov/${pid}/`,
+            scholar_url: `https://scholar.google.com/scholar?${new URLSearchParams({ q: title }).toString()}`,
+          });
+        }
+      }
+    }
+    return {
+      papers,
+      health: {
+        source: 'PubMed',
+        status: 'live',
+        count: papers.length,
+        latency_ms: Math.round(performance.now() - t0),
+        total_hits: Number(searchData?.esearchresult?.count || papers.length),
+      },
+    };
+  } catch (err) {
+    return {
+      papers: [],
+      health: {
+        source: 'PubMed',
+        status: 'fallback',
+        count: 0,
+        latency_ms: Math.round(performance.now() - t0),
+        error: err instanceof Error ? err.message : 'Request failed',
+      },
+    };
+  }
+}
+
+async function fetchOpenAlexBrowser(query: string): Promise<{ papers: RetrievedPaper[]; health: SourceHealth }> {
+  const t0 = performance.now();
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const res = await fetch(
+      `https://api.openalex.org/works?search=${encodeURIComponent(query)}&per-page=6&sort=relevance_score:desc&mailto=research@19bench.com`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const results = (data.results || []) as Array<Record<string, unknown>>;
+    const papers: RetrievedPaper[] = results
+      .filter((w) => w.title)
+      .map((w) => {
+        const doi = String(w.doi || '').replace('https://doi.org/', '');
+        const ids = (w.ids as Record<string, string>) || {};
+        const pmid = ids.pmid ? ids.pmid.replace(/.*\//, '') : '';
+        const concepts = ((w.concepts as Array<{ display_name?: string }>) || [])
+          .slice(0, 6)
+          .map((c) => (c.display_name || '').toLowerCase())
+          .filter(Boolean);
+        const loc = (w.primary_location as { source?: { display_name?: string } }) || {};
+        const title = String(w.title);
+        return {
+          paper_id: doi ? `DOI:${doi}` : `OA:${String(w.id || '').replace(/.*\//, '')}`,
+          title,
+          year: Number(w.publication_year || 0),
+          venue: loc.source?.display_name || 'OpenAlex',
+          pmid,
+          doi,
+          citation_count: Number(w.cited_by_count || 0),
+          source: 'OpenAlex',
+          concepts,
+          pubmed_url: pmid
+            ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`
+            : `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(title)}`,
+          scholar_url: `https://scholar.google.com/scholar?${new URLSearchParams({ q: title }).toString()}`,
+        };
+      });
+    return {
+      papers,
+      health: {
+        source: 'OpenAlex',
+        status: 'live',
+        count: papers.length,
+        latency_ms: Math.round(performance.now() - t0),
+        total_hits: Number(data?.meta?.count || papers.length),
+      },
+    };
+  } catch (err) {
+    return {
+      papers: [],
+      health: {
+        source: 'OpenAlex',
+        status: 'fallback',
+        count: 0,
+        latency_ms: Math.round(performance.now() - t0),
+        error: err instanceof Error ? err.message : 'Request failed',
+      },
+    };
+  }
+}
+
+async function fetchCrossrefBrowser(query: string): Promise<{ papers: RetrievedPaper[]; health: SourceHealth }> {
+  const t0 = performance.now();
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const res = await fetch(
+      `https://api.crossref.org/works?query=${encodeURIComponent(query)}&rows=5&mailto=research@19bench.com`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const items = (data?.message?.items || []) as Array<Record<string, unknown>>;
+    const papers: RetrievedPaper[] = [];
+    for (const it of items) {
+      const titles = (it.title as string[]) || [];
+      const title = titles[0]?.trim();
+      if (!title) continue;
+      const doi = String(it.DOI || '').trim();
+      const issued = ((it.issued as { 'date-parts'?: number[][] })?.['date-parts'] || []);
+      const year = issued[0]?.[0] ? Number(issued[0][0]) : 0;
+      const venues = (it['container-title'] as string[]) || [];
+      papers.push({
+        paper_id: doi ? `DOI:${doi}` : `CR:${title.toLowerCase().replace(/\W+/g, '').slice(0, 16)}`,
+        title,
+        year,
+        venue: venues[0] || 'Crossref',
+        pmid: '',
+        doi,
+        citation_count: Number(it['is-referenced-by-count'] || 0),
+        source: 'Crossref',
+        concepts: tokenize(title).slice(0, 8),
+        pubmed_url: `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(title)}`,
+        scholar_url: `https://scholar.google.com/scholar?${new URLSearchParams({ q: title }).toString()}`,
+      });
+    }
+    return {
+      papers,
+      health: {
+        source: 'Crossref',
+        status: 'live',
+        count: papers.length,
+        latency_ms: Math.round(performance.now() - t0),
+        total_hits: Number(data?.message?.['total-results'] || papers.length),
+      },
+    };
+  } catch (err) {
+    return {
+      papers: [],
+      health: {
+        source: 'Crossref',
+        status: 'fallback',
+        count: 0,
+        latency_ms: Math.round(performance.now() - t0),
+        error: err instanceof Error ? err.message : 'Request failed',
+      },
+    };
+  }
+}
+
+export function computeFieldDiffs(
+  prev: CandidateFields | null | undefined,
+  curr: CandidateFields
+): Array<{ field: string; before: string; after: string }> {
+  if (!prev) return [];
+  const rows: Array<{ field: string; before: string; after: string }> = [];
+  const pairs: Array<[string, string, string]> = [
+    ['Indication', prev.target_indication, curr.target_indication],
+    ['API / Extract', prev.api_or_extract, curr.api_or_extract],
+    ['Carrier', prev.dosage_form_carrier, curr.dosage_form_carrier],
+    ['Problem Statement', prev.problem_text, curr.problem_text],
+    ['Novelty Claim', prev.novelty_claim, curr.novelty_claim],
+    ['Particle Size', prev.cqa_targets.particle_size_nm, curr.cqa_targets.particle_size_nm],
+    ['EE%', prev.cqa_targets.entrapment_efficiency_pct, curr.cqa_targets.entrapment_efficiency_pct],
+    ['Release Window', prev.cqa_targets.release_window, curr.cqa_targets.release_window],
+    ['Assay / Endpoint', prev.cqa_targets.assay_endpoint, curr.cqa_targets.assay_endpoint],
+  ];
+  for (const [field, before, after] of pairs) {
+    if ((before || '').trim() !== (after || '').trim()) {
+      rows.push({ field, before: before || '—', after: after || '—' });
+    }
+  }
+  return rows;
+}
+
 export async function runScopeValidation(
   manualId: string,
   experimentId: string,
@@ -416,10 +707,10 @@ export async function runScopeValidation(
   prevRevision: ScopeRevision | null,
   forceRefresh = false
 ): Promise<Omit<ScopeRevision, 'version' | 'diff_summary' | 'fields_snapshot' | 'confidence_score'>> {
-  // 1. Try Python FastAPI backend first
+  // 1. Fast try of Python FastAPI backend (short 1.2s timeout so static Hostinger deploys don't stall)
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
+    const timer = setTimeout(() => controller.abort(), 1200);
     const res = await fetch('/api/scope/validate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -436,7 +727,7 @@ export async function runScopeValidation(
       signal: controller.signal,
     });
     clearTimeout(timer);
-    if (res.ok) {
+    if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
       const data = await res.json();
       return {
         timestamp: data.timestamp,
@@ -454,75 +745,71 @@ export async function runScopeValidation(
       };
     }
   } catch {
-    // Fall through to deterministic client-side engine + live CORS OpenAlex query
+    // Fall through cleanly to browser 3-API engine
   }
 
-  // 2. Client-side live OpenAlex check (CORS-safe) + graceful fallback
-  const normQuery = `${fields.api_or_extract} ${fields.dosage_form_carrier} ${fields.target_indication}`.trim() || 'pharmaceutical formulation';
-  let papers: RetrievedPaper[] = [];
-  const sourceHealth: SourceHealth[] = [];
-  let usedFallback = false;
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    const t0 = performance.now();
-    const res = await fetch(
-      `https://api.openalex.org/works?search=${encodeURIComponent(normQuery)}&per-page=6&sort=relevance_score:desc`,
-      { signal: controller.signal }
-    );
-    clearTimeout(timer);
-    if (res.ok) {
-      const data = await res.json();
-      const results = (data.results || []) as Array<Record<string, unknown>>;
-      papers = results
-        .filter((w) => w.title)
-        .map((w) => {
-          const doi = String(w.doi || '').replace('https://doi.org/', '');
-          const ids = (w.ids as Record<string, string>) || {};
-          const pmid = ids.pmid ? ids.pmid.replace(/.*\//, '') : '';
-          const concepts = ((w.concepts as Array<{ display_name?: string }>) || [])
-            .slice(0, 6)
-            .map((c) => (c.display_name || '').toLowerCase())
-            .filter(Boolean);
-          const loc = (w.primary_location as { source?: { display_name?: string } }) || {};
-          const title = String(w.title);
-          return {
-            paper_id: doi ? `DOI:${doi}` : `OA:${String(w.id || '').replace(/.*\//, '')}`,
-            title,
-            year: Number(w.publication_year || 0),
-            venue: loc.source?.display_name || 'OpenAlex',
-            pmid,
-            doi,
-            citation_count: Number(w.cited_by_count || 0),
-            source: 'OpenAlex',
-            concepts,
-            pubmed_url: pmid
-              ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`
-              : `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(title)}`,
-            scholar_url: `https://scholar.google.com/scholar?${new URLSearchParams({ q: title }).toString()}`,
-          };
-        });
-      sourceHealth.push({
-        source: 'OpenAlex',
-        status: 'live',
-        count: papers.length,
-        latency_ms: Math.round(performance.now() - t0),
-      });
-    } else {
-      sourceHealth.push({ source: 'OpenAlex', status: 'fallback', count: 0 });
+  // 2. Check 6h localStorage TTL cache
+  const normQuery = normalizeQuery(fields) || 'pharmaceutical formulation nanoparticle';
+  const cacheKey = normQuery.toLowerCase();
+  if (!forceRefresh) {
+    const cached = readLocalCache(cacheKey);
+    if (cached) {
+      const web_map = buildEvidenceWebMap(fields, cached.papers);
+      const { scores, summary } = computeDeterministicScores(
+        fields,
+        cached.papers,
+        cached.source_health,
+        cached.usedFallback,
+        prevRevision
+      );
+      const links = buildScholarQueryAndUrl(fields);
+      return {
+        timestamp: new Date().toISOString(),
+        retrieval_snapshot_id: `${cached.retrieval_snapshot_id}-C`,
+        paper_ids: cached.papers.map((p) => p.paper_id),
+        papers: cached.papers,
+        source_health: cached.source_health,
+        cache_status: 'cache_hit',
+        scholar_query: links.scholar_query,
+        scholar_url: links.scholar_url,
+        pubmed_search_url: links.pubmed_search_url,
+        scores,
+        web_map,
+        summary_conclusion: summary,
+      };
     }
-  } catch {
-    sourceHealth.push({ source: 'OpenAlex', status: 'fallback', count: 0 });
   }
 
-  // Note PubMed & Crossref require backend proxy on some browsers
-  sourceHealth.push({ source: 'PubMed', status: 'fallback', count: 0, error: 'Connect Python backend for live E-utils' });
-  sourceHealth.push({ source: 'Crossref', status: 'fallback', count: 0, error: 'Connect Python backend for live DOI check' });
+  // 3. Concurrent live browser retrieval across ALL 3 CORS-enabled scientific APIs
+  const [pubmedRes, openAlexRes, crossrefRes] = await Promise.all([
+    fetchPubMedBrowser(normQuery),
+    fetchOpenAlexBrowser(normQuery),
+    fetchCrossrefBrowser(normQuery),
+  ]);
 
+  const sourceHealth: SourceHealth[] = [
+    crossrefRes.health,
+    openAlexRes.health,
+    pubmedRes.health,
+  ].sort((a, b) => a.source.localeCompare(b.source));
+
+  let papers = dedupePapers([...pubmedRes.papers, ...openAlexRes.papers, ...crossrefRes.papers]);
+  const liveCount = sourceHealth.filter((s) => s.status === 'live').length;
+  let usedFallback = false;
   if (papers.length === 0) {
     papers = selectFallbackPapers(fields);
     usedFallback = true;
+  }
+
+  const snapshotId = `RET-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+  if (!usedFallback) {
+    writeLocalCache(cacheKey, {
+      savedAt: Date.now(),
+      retrieval_snapshot_id: snapshotId,
+      papers,
+      source_health: sourceHealth,
+      usedFallback,
+    });
   }
 
   const web_map = buildEvidenceWebMap(fields, papers);
@@ -531,11 +818,11 @@ export async function runScopeValidation(
 
   return {
     timestamp: new Date().toISOString(),
-    retrieval_snapshot_id: `RET-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+    retrieval_snapshot_id: snapshotId,
     paper_ids: papers.map((p) => p.paper_id),
     papers,
-    source_health: sourceHealth.sort((a, b) => a.source.localeCompare(b.source)),
-    cache_status: usedFallback ? 'fallback' : 'live',
+    source_health: sourceHealth,
+    cache_status: usedFallback && liveCount === 0 ? 'fallback' : 'live',
     scholar_query: links.scholar_query,
     scholar_url: links.scholar_url,
     pubmed_search_url: links.pubmed_search_url,
