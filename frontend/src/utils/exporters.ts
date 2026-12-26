@@ -757,53 +757,53 @@ function openPrintableAcademicPDF(
 <meta charset="utf-8" />
 <title>${esc(docTitle)}</title>
 <style>
-  @page { margin: 18mm 16mm; }
-  body { font-family: Georgia, "Times New Roman", serif; color: #0f172a; line-height: 1.55; margin: 0; padding: 28px 36px; background: #ffffff; }
-  .print-toolbar { display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px dashed #cbd5e1; font-family: Arial, sans-serif; }
+  @page { margin: 12mm 13mm; }
+  body { font-family: Georgia, "Times New Roman", serif; color: #0f172a; line-height: 1.48; margin: 0; padding: 18px 24px; background: #ffffff; }
+  .print-toolbar { display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px dashed #cbd5e1; font-family: Arial, sans-serif; }
   .print-btn { background: #ea580c; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; }
-  .cover-banner { border-bottom: 2.5px solid #0f172a; padding-bottom: 14px; margin-bottom: 22px; }
-  .cover-top { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
-  .brand-logo { width: 76px; height: 76px; object-fit: contain; flex-shrink: 0; border-radius: 10px; background: #070b14; padding: 6px; border: 1.5px solid #ea580c; }
+  .cover-banner { border-bottom: 2.5px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
+  .cover-top { display: flex; align-items: center; gap: 18px; margin-bottom: 8px; }
+  .brand-logo { height: 110px; width: auto; max-width: 150px; object-fit: contain; flex-shrink: 0; background: #ffffff; }
   .cover-title-wrap { flex: 1; min-width: 0; }
-  .brand { font-family: Arial, sans-serif; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #ea580c; font-weight: 700; }
-  h1 { font-size: 24px; margin: 4px 0 6px; color: #0f172a; }
-  .subtitle { font-size: 13px; color: #475569; margin: 0; }
-  .meta-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 20px; font-family: Arial, sans-serif; font-size: 11.5px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; }
-  .experiment-block { margin-bottom: 28px; }
-  .exp-header { border-left: 4px solid #ea580c; padding-left: 12px; margin-bottom: 14px; }
-  .exp-id { font-family: "Courier New", monospace; font-size: 11px; color: #ea580c; font-weight: 700; }
-  h2 { font-size: 19px; margin: 2px 0 4px; color: #0f172a; }
-  h3 { font-family: Arial, sans-serif; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.6px; color: #1e293b; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-top: 16px; margin-bottom: 8px; }
-  p, li { font-size: 12.5px; text-align: justify; margin: 6px 0; }
+  .brand { font-family: Arial, sans-serif; font-size: 10.5px; letter-spacing: 1.4px; text-transform: uppercase; color: #ea580c; font-weight: 700; }
+  h1 { font-size: 21px; margin: 3px 0 4px; color: #0f172a; line-height: 1.22; }
+  .subtitle { font-size: 12px; color: #475569; margin: 0; }
+  .meta-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 18px; font-family: Arial, sans-serif; font-size: 10.5px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 5px; padding: 7px 11px; }
+  .experiment-block { margin-bottom: 20px; page-break-inside: auto; break-inside: auto; }
+  .exp-header { border-left: 4px solid #ea580c; padding-left: 10px; margin-bottom: 10px; }
+  .exp-id { font-family: "Courier New", monospace; font-size: 10.5px; color: #ea580c; font-weight: 700; }
+  h2 { font-size: 17px; margin: 1px 0 3px; color: #0f172a; }
+  h3 { font-family: Arial, sans-serif; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.6px; color: #1e293b; border-bottom: 1px solid #cbd5e1; padding-bottom: 2px; margin-top: 12px; margin-bottom: 6px; page-break-after: avoid; break-after: avoid; }
+  p, li { font-size: 11.5px; text-align: justify; margin: 4px 0; }
   .lead { font-style: italic; color: #334155; }
-  .meta-line { font-family: Arial, sans-serif; font-size: 11px; color: #475569; }
-  code { font-family: "Courier New", monospace; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; font-size: 11px; }
-  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-family: Arial, sans-serif; font-size: 11.5px; }
-  th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+  .meta-line { font-family: Arial, sans-serif; font-size: 10.5px; color: #475569; }
+  code { font-family: "Courier New", monospace; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; font-size: 10.5px; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 10px; font-family: Arial, sans-serif; font-size: 10.5px; }
+  th, td { border: 1px solid #cbd5e1; padding: 4px 6px; text-align: left; }
   th { background: #f1f5f9; font-weight: 700; color: #0f172a; }
   .muted { color: #64748b; }
-  .signature-row { display: flex; justify-content: space-between; margin-top: 32px; padding-top: 12px; border-top: 1px solid #cbd5e1; font-family: Arial, sans-serif; font-size: 11px; color: #334155; }
+  .signature-row { display: flex; justify-content: space-between; margin-top: 24px; padding-top: 10px; border-top: 1px solid #cbd5e1; font-family: Arial, sans-serif; font-size: 10.5px; color: #334155; page-break-inside: avoid; break-inside: avoid; }
   .page-break { page-break-before: always; }
-  .m2-subhead { font-family: Arial, sans-serif; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #0b2a30; background: #f1f5f9; border-left: 3px solid #ea580c; padding: 5px 8px; margin: 0 0 8px; }
-  .m2-entity-dossier { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin: 14px 0; background: #ffffff; page-break-inside: avoid; break-inside: avoid; }
-  .m2-dossier-top { display: flex; gap: 12px; align-items: stretch; margin-bottom: 8px; }
-  .m2-structure-box { width: 235px; flex-shrink: 0; border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff; padding: 6px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
-  .m2-structure-svg svg { width: 100%; height: auto; max-height: 150px; display: block; }
-  .m2-structure-cap { font-family: Arial, sans-serif; font-size: 9px; color: #475569; margin-top: 4px; text-align: center; border-top: 1px dashed #e2e8f0; padding-top: 3px; width: 100%; }
+  .m2-subhead { font-family: Arial, sans-serif; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #0b2a30; background: #f1f5f9; border-left: 3px solid #ea580c; padding: 4px 7px; margin: 0 0 6px; }
+  .m2-entity-dossier { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; margin: 10px 0; background: #ffffff; page-break-inside: avoid; break-inside: avoid; }
+  .m2-dossier-top { display: flex; gap: 10px; align-items: stretch; margin-bottom: 6px; }
+  .m2-structure-box { width: 225px; flex-shrink: 0; border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff; padding: 5px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+  .m2-structure-svg svg { width: 100%; height: auto; max-height: 145px; display: block; }
+  .m2-structure-cap { font-family: Arial, sans-serif; font-size: 8.5px; color: #475569; margin-top: 3px; text-align: center; border-top: 1px dashed #e2e8f0; padding-top: 2px; width: 100%; }
   .m2-identity-col { flex: 1; min-width: 0; }
-  .m2-mini-title { font-family: Arial, sans-serif; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #0b2a30; margin: 8px 0 3px; border-bottom: 1px solid #e2e8f0; padding-bottom: 2px; }
-  .m2-small-p { font-size: 10.5px; margin: 4px 0; text-align: left; }
-  .m2-small-list { font-size: 10.5px; margin: 3px 0 6px; padding-left: 18px; }
-  .m2-small-list li { font-size: 10.5px; margin: 2px 0; text-align: left; }
-  .m2-compact-table { font-size: 9.5px; margin: 4px 0 8px; }
-  .m2-compact-table th, .m2-compact-table td { padding: 3.5px 5px; vertical-align: top; }
-  .m2-kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 16px; font-family: Arial, sans-serif; font-size: 10.5px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 6px 9px; margin: 4px 0 6px; }
-  .m2-badge { display: inline-block; font-family: Arial, sans-serif; font-size: 8.5px; font-weight: 700; padding: 1px 5px; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.3px; vertical-align: middle; }
+  .m2-mini-title { font-family: Arial, sans-serif; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #0b2a30; margin: 6px 0 2px; border-bottom: 1px solid #e2e8f0; padding-bottom: 2px; }
+  .m2-small-p { font-size: 10px; margin: 3px 0; text-align: left; }
+  .m2-small-list { font-size: 10px; margin: 2px 0 5px; padding-left: 16px; }
+  .m2-small-list li { font-size: 10px; margin: 1.5px 0; text-align: left; }
+  .m2-compact-table { font-size: 9px; margin: 3px 0 6px; }
+  .m2-compact-table th, .m2-compact-table td { padding: 3px 4px; vertical-align: top; }
+  .m2-kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px 14px; font-family: Arial, sans-serif; font-size: 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 5px 8px; margin: 3px 0 5px; }
+  .m2-badge { display: inline-block; font-family: Arial, sans-serif; font-size: 8px; font-weight: 700; padding: 1px 4px; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.3px; vertical-align: middle; }
   .badge-pass { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
   .badge-warn { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
   .badge-err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
   .badge-info { background: #e0f2fe; color: #075985; border: 1px solid #7dd3fc; }
-  .wrap-code { word-break: break-all; white-space: pre-wrap; display: inline-block; max-width: 100%; font-size: 9px; }
+  .wrap-code { word-break: break-all; white-space: pre-wrap; display: inline-block; max-width: 100%; font-size: 8.5px; }
   .m2-links a { color: #0369a1; text-decoration: none; font-weight: 600; }
   @media print { .print-toolbar { display: none; } body { padding: 0; } .brand-logo, .m2-subhead, .m2-badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 </style>
@@ -814,7 +814,7 @@ function openPrintableAcademicPDF(
   </div>
   <header class="cover-banner">
     <div class="cover-top">
-      <img src="${esc(typeof window !== 'undefined' ? `${window.location.origin}/logo-19bench.png` : '/logo-19bench.png')}" alt="19Bench Logo" class="brand-logo" />
+      <img src="${esc(typeof window !== 'undefined' ? `${window.location.origin}/logo-19bench-pdf.png` : '/logo-19bench-pdf.png')}" alt="19Bench Logo" class="brand-logo" />
       <div class="cover-title-wrap">
         <div class="brand">19Bench &middot; Academic Formulation &amp; Analytical Result Report</div>
         <h1>${esc(docTitle)}</h1>
