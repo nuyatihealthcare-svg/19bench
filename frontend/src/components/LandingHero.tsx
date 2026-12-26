@@ -247,25 +247,25 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onEnterLab }) => {
           <div className="relative w-full max-w-[740px] h-[470px] sm:h-[510px]">
             {[
               {
-                src: '/cards/card-4.png?v=4',
+                src: '/cards/card-4.webp?v=5',
                 title: 'DOE Analyzer & Optimization',
                 step: 7,
                 pos: 'top-0 left-0 w-[50%] -rotate-2 z-10',
               },
               {
-                src: '/cards/card-3.png?v=4',
+                src: '/cards/card-3.webp?v=5',
                 title: 'Dissolution Kinetics & Similarity',
                 step: 14,
                 pos: 'top-2 right-0 w-[50%] rotate-2 z-20',
               },
               {
-                src: '/cards/card-2.png?v=4',
+                src: '/cards/card-2.webp?v=5',
                 title: 'FTIR & DSC Graph Analysis',
                 step: 11,
                 pos: 'bottom-2 left-2 w-[50%] rotate-2 z-20',
               },
               {
-                src: '/cards/card-1.png?v=4',
+                src: '/cards/card-1.webp?v=5',
                 title: 'Molecular Docking & Screening',
                 step: 3,
                 pos: 'bottom-0 right-2 w-[50%] -rotate-2 z-30',
