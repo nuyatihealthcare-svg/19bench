@@ -124,7 +124,40 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
     setChemblLoading(true);
     fetchChemblSummary(activeMol.identity.common_name, activeMol.identity.canonical_smiles)
       .then((res) => {
-        if (active) setChemblData(res);
+        if (!active) return;
+        setChemblData(res);
+        if (res && res.chemblId) {
+          const snapshot = {
+            chemblId: res.chemblId,
+            prefName: res.prefName,
+            maxPhase: res.maxPhase,
+            moleculeType: res.moleculeType,
+            totalActivities: res.totalActivities,
+            ic50Count: res.ic50Count,
+            kiCount: res.kiCount,
+            ec50Count: res.ec50Count,
+            topTargets: res.topTargets,
+            chemblUrl: res.chemblUrl,
+          };
+          updateLedger((prev) => {
+            const list = prev.module2_molecules;
+            if (!list || !list.length) return prev;
+            const target = list.find((e) => e.mol_id === activeMol.mol_id);
+            if (
+              !target ||
+              (target.chembl_summary?.chemblId === snapshot.chemblId &&
+                target.chembl_summary?.totalActivities === snapshot.totalActivities)
+            ) {
+              return prev;
+            }
+            return {
+              ...prev,
+              module2_molecules: list.map((e) =>
+                e.mol_id === activeMol.mol_id ? { ...e, chembl_summary: snapshot } : e
+              ),
+            };
+          });
+        }
       })
       .finally(() => {
         if (active) setChemblLoading(false);

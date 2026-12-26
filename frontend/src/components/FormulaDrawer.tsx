@@ -291,6 +291,238 @@ const Module1Guidebook: React.FC = () => (
   </div>
 );
 
+const M2_STEPS = [
+  {
+    num: 1,
+    title: 'Resolve or Import an Entity',
+    desc: 'Enter an API name, SMILES string, PubChem CID, CAS number, or PubMed ID (PMID) — or upload an .SDF / .MOL / .MOL2 file. For PMIDs, select a linked compound rather than fabricating a structure.',
+  },
+  {
+    num: 2,
+    title: 'Inspect the 2D / 3D Structure',
+    desc: 'Switch between 2D Skeletal (RDKit WASM when ready), 3D Ball & Stick, Stick Backbone, and CPK / Surface views. Rotate, zoom, copy Canonical SMILES, or export .SDF / .MOL / .PDB.',
+  },
+  {
+    num: 3,
+    title: 'Edit Structure or Build Salts / Analogs',
+    desc: 'Use the Text SMILES bar or the two-way synced Visual Sketcher to add atoms, bonds, rings, or quick functional groups. Append counterions (.HCl, Mesylate, Tartrate, etc.) and click Save as New Entity (L-k) to fork lineage.',
+  },
+  {
+    num: 4,
+    title: 'Review Chemistry, Drug-Likeness & ADME',
+    desc: 'Inspect the pinned identity readout, 12 physicochemical descriptors, Lipinski / Veber / Ghose gates, PAINS/Brenk alerts, ADME triage tiles, and formulation cues inside the right-hand tabs.',
+  },
+  {
+    num: 5,
+    title: 'Check Prior Art & ChEMBL Bioactivity',
+    desc: 'Open Market & Novelty to review live EBI ChEMBL assayed IC50 / Ki / EC50 counts, clinical phase, and target families, plus one-click PubChem, PubMed, Scholar, and Patents links.',
+  },
+  {
+    num: 6,
+    title: 'Compare Entities & Lock L-k',
+    desc: 'Open Compare (N) to view all L-1, L-2… variants side by side. Click Lock L-k for Modules 3–19 to push the chosen entity into docking, toxicity, and the detailed Academic Result PDF.',
+  },
+];
+
+const Module2Guidebook: React.FC = () => (
+  <div className="space-y-5">
+    {/* 1. User-Facing Workflow Diagram */}
+    <div className="rounded-xl bg-[#070B14]/90 border border-white/10 p-3.5 space-y-2.5">
+      <div className="flex items-center gap-2 text-xs font-semibold text-amber-300 uppercase tracking-wider">
+        <GitBranch className="w-4 h-4" />
+        <span>How to Move Through Module 2</span>
+      </div>
+      <svg viewBox="0 0 460 225" className="w-full h-auto">
+        <defs>
+          <marker id="m2Arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+            <polygon points="0 0, 7 3.5, 0 7" fill="#f59e0b" />
+          </marker>
+          <marker id="m2ArrowSky" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+            <polygon points="0 0, 7 3.5, 0 7" fill="#38bdf8" />
+          </marker>
+        </defs>
+
+        {/* Row 1: Resolve -> View 2D/3D -> Edit / Salt */}
+        <rect x="8" y="14" width="130" height="52" rx="10" fill="#0D1424" stroke="#f59e0b" strokeWidth="1.4" />
+        <text x="73" y="34" textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="#fde68a">
+          1. RESOLVE INPUT
+        </text>
+        <text x="73" y="48" textAnchor="middle" fontSize="7.5" fill="#94a3b8">
+          Name · SMILES · CID · CAS
+        </text>
+        <text x="73" y="58" textAnchor="middle" fontSize="7" fill="#64748b">
+          or PMID / .SDF upload
+        </text>
+
+        <line x1="138" y1="40" x2="162" y2="40" stroke="#f59e0b" strokeWidth="1.5" markerEnd="url(#m2Arrow)" />
+
+        <rect x="165" y="14" width="130" height="52" rx="10" fill="#0D1424" stroke="#38bdf8" strokeWidth="1.4" />
+        <text x="230" y="34" textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="#bae6fd">
+          2. VIEW 2D / 3D
+        </text>
+        <text x="230" y="48" textAnchor="middle" fontSize="7.5" fill="#94a3b8">
+          RDKit SVG &amp; 3D Modes
+        </text>
+        <text x="230" y="58" textAnchor="middle" fontSize="7" fill="#64748b">
+          Export .SDF / .MOL / .PDB
+        </text>
+
+        <line x1="295" y1="40" x2="319" y2="40" stroke="#f59e0b" strokeWidth="1.5" markerEnd="url(#m2Arrow)" />
+
+        <rect x="322" y="14" width="130" height="52" rx="10" fill="#0D1424" stroke="#10b981" strokeWidth="1.4" />
+        <text x="387" y="34" textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="#a7f3d0">
+          3. EDIT &amp; SALTS
+        </text>
+        <text x="387" y="48" textAnchor="middle" fontSize="7.5" fill="#94a3b8">
+          Sketcher &amp; Counterions
+        </text>
+        <text x="387" y="58" textAnchor="middle" fontSize="7" fill="#64748b">
+          Forks L-1 → L-2 lineage
+        </text>
+
+        {/* Down arrow from Row 1 to Row 2 */}
+        <path
+          d="M 387 66 L 387 82 L 73 82 L 73 96"
+          fill="none"
+          stroke="#38bdf8"
+          strokeWidth="1.4"
+          strokeDasharray="4 3"
+          markerEnd="url(#m2ArrowSky)"
+        />
+
+        {/* Row 2: Props/ADME -> ChEMBL -> Compare */}
+        <rect x="8" y="98" width="130" height="52" rx="10" fill="#0D1424" stroke="#38bdf8" strokeWidth="1.4" />
+        <text x="73" y="118" textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="#bae6fd">
+          4. PROPS &amp; ADME
+        </text>
+        <text x="73" y="132" textAnchor="middle" fontSize="7.5" fill="#94a3b8">
+          Ro5 · Veber · Ghose
+        </text>
+        <text x="73" y="142" textAnchor="middle" fontSize="7" fill="#64748b">
+          PAINS · LogS · Role cues
+        </text>
+
+        <line x1="138" y1="124" x2="162" y2="124" stroke="#f59e0b" strokeWidth="1.5" markerEnd="url(#m2Arrow)" />
+
+        <rect x="165" y="98" width="130" height="52" rx="10" fill="#0D1424" stroke="#f59e0b" strokeWidth="1.4" />
+        <text x="230" y="118" textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="#fde68a">
+          5. BIOACTIVITY
+        </text>
+        <text x="230" y="132" textAnchor="middle" fontSize="7.5" fill="#94a3b8">
+          ChEMBL IC50 / Ki / EC50
+        </text>
+        <text x="230" y="142" textAnchor="middle" fontSize="7" fill="#64748b">
+          + Prior-art links
+        </text>
+
+        <line x1="295" y1="124" x2="319" y2="124" stroke="#f59e0b" strokeWidth="1.5" markerEnd="url(#m2Arrow)" />
+
+        <rect x="322" y="98" width="130" height="52" rx="10" fill="#0D1424" stroke="#10b981" strokeWidth="1.4" />
+        <text x="387" y="118" textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="#a7f3d0">
+          6. COMPARE (N)
+        </text>
+        <text x="387" y="132" textAnchor="middle" fontSize="7.5" fill="#94a3b8">
+          L-1 vs. L-2 vs. L-3…
+        </text>
+        <text x="387" y="142" textAnchor="middle" fontSize="7" fill="#64748b">
+          MW · cLogP · Ro5 · SA
+        </text>
+
+        {/* Down arrow to Final Output Bar */}
+        <line x1="387" y1="150" x2="387" y2="168" stroke="#f59e0b" strokeWidth="1.5" markerEnd="url(#m2Arrow)" />
+
+        {/* Row 3: Final Handoff */}
+        <rect x="8" y="170" width="444" height="44" rx="10" fill="rgba(245,158,11,0.14)" stroke="#f59e0b" strokeWidth="1.5" />
+        <text x="230" y="189" textAnchor="middle" fontSize="10" fontWeight="bold" fill="#fde68a">
+          FINAL STEP: Lock Winning Entity (L-k) for Modules 3–19
+        </text>
+        <text x="230" y="203" textAnchor="middle" fontSize="8" fill="#cbd5e1">
+          Hands off canonical SMILES, descriptors &amp; ChEMBL snapshot into Docking, Toxicity &amp; Result PDF
+        </text>
+      </svg>
+    </div>
+
+    {/* 2. Step-by-Step Guide */}
+    <div className="space-y-2">
+      <div className="flex items-center gap-2 text-xs font-semibold text-sky-300 uppercase tracking-wider">
+        <Compass className="w-4 h-4" />
+        <span>How to Use Module 2 (Step by Step)</span>
+      </div>
+      <div className="space-y-2">
+        {M2_STEPS.map((st) => (
+          <div
+            key={st.num}
+            className="rounded-xl bg-[#0D1424]/85 border border-white/10 p-3 flex items-start gap-2.5"
+          >
+            <span className="w-5 h-5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+              {st.num}
+            </span>
+            <div>
+              <div className="text-xs font-semibold text-white">{st.title}</div>
+              <div className="text-[11px] text-slate-300 leading-relaxed mt-0.5">{st.desc}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+
+    {/* 3. How to Interpret Results */}
+    <div className="space-y-2.5">
+      <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300 uppercase tracking-wider">
+        <CheckCircle2 className="w-4 h-4" />
+        <span>How to Interpret Your Results</span>
+      </div>
+
+      {/* Provenance Chips */}
+      <div className="rounded-xl bg-[#070B14]/85 border border-white/10 p-3 space-y-1.5 text-[11px]">
+        <div className="font-semibold text-white">A. Provenance Badges</div>
+        <div className="flex justify-between gap-2 border-b border-white/5 pb-1">
+          <span className="font-mono text-emerald-300 font-semibold shrink-0">COMPUTED</span>
+          <span className="text-slate-300 text-right">Deterministic RDKit / PubChem descriptors &amp; rule checks.</span>
+        </div>
+        <div className="flex justify-between gap-2 border-b border-white/5 pb-1">
+          <span className="font-mono text-amber-300 font-semibold shrink-0">ESTIMATED</span>
+          <span className="text-slate-300 text-right">Heuristic ADME, LogS, carrier cues, SA route &amp; edited names.</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="font-mono text-sky-300 font-semibold shrink-0">WET_LAB_REQUIRED</span>
+          <span className="text-slate-300 text-right">Polymorphs, crystal packing, salt solubility &amp; toxicity assays.</span>
+        </div>
+      </div>
+
+      {/* Match Status & Gates */}
+      <div className="rounded-xl bg-[#070B14]/85 border border-white/10 p-3 space-y-1.5 text-[11px]">
+        <div className="font-semibold text-white">B. Identity Match &amp; Drug-Likeness Gates</div>
+        <div className="text-slate-300"><strong className="text-emerald-300">EXACT MATCH:</strong> Verified canonical entry from PubChem / known record.</div>
+        <div className="text-slate-300"><strong className="text-amber-300">KNOWN ANALOG:</strong> Related derivative or salt form linked to a known core.</div>
+        <div className="text-slate-300"><strong className="text-rose-300">NOVEL / UNLISTED:</strong> Custom user edit — verify stereochemistry and prior art externally.</div>
+        <div className="text-slate-300 pt-1 border-t border-white/5"><strong className="text-white">Ro5 / Veber / Ghose:</strong> <strong className="text-emerald-300">PASS</strong> (0 violations) · <strong className="text-amber-300">WARN</strong> (1 violation) · <strong className="text-rose-300">VIOLATION</strong> (2+ violations).</div>
+      </div>
+
+      {/* SA Score */}
+      <div className="rounded-xl bg-[#070B14]/85 border border-white/10 p-3 space-y-1 text-[11px] text-slate-300">
+        <div className="font-semibold text-white">C. Synthetic Accessibility (SA) Score</div>
+        <div><strong className="text-emerald-300">1–3 (Simple):</strong> Readily accessible building blocks / standard synthesis.</div>
+        <div><strong className="text-amber-300">4–6 (Moderate):</strong> Multi-step or chiral handling may be required.</div>
+        <div><strong className="text-rose-300">7–10 (Complex):</strong> Natural-product-like complexity — evaluate procurement or semi-synthesis.</div>
+      </div>
+    </div>
+
+    {/* 4. Quick Tips */}
+    <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 p-3.5 space-y-1.5">
+      <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+        <Lightbulb className="w-4 h-4" />
+        <span>Tips for Cleaner Reports &amp; Viva Defense</span>
+      </div>
+      <ul className="text-[11px] text-amber-100/90 space-y-1 list-disc list-inside leading-relaxed">
+        <li>Keep <strong>formulation novelty</strong> (Module 1) separate from <strong>chemical identity</strong> (Module 2). Never claim legal patentability or FTO from match status alone.</li>
+        <li>Save salt or analog edits with <strong>Save as New Entity (L-k)</strong> rather than overwriting <code className="font-mono">L-1</code> so your Result PDF shows a full comparison matrix and parent-child lineage.</li>
+        <li>Wait for <strong>ChEMBL Live</strong> to finish loading before exporting the Result PDF so assayed target counts are saved into the report.</li>
+      </ul>
+    </div>
+  </div>
+);
+
 export const FormulaDrawer: React.FC<FormulaDrawerProps> = ({ open, onClose, meta }) => {
   useEffect(() => {
     if (!open) return;
@@ -304,6 +536,8 @@ export const FormulaDrawer: React.FC<FormulaDrawerProps> = ({ open, onClose, met
   if (!open) return null;
 
   const isModule1 = meta.id === 1;
+  const isModule2 = meta.id === 2;
+  const hasGuidebook = isModule1 || isModule2;
 
   return (
     <div
@@ -311,13 +545,19 @@ export const FormulaDrawer: React.FC<FormulaDrawerProps> = ({ open, onClose, met
       onClick={onClose}
     >
       <div
-        className={`w-full ${isModule1 ? 'max-w-lg' : 'max-w-md'} bg-[#0B1120] h-full shadow-2xl border-l border-white/15 flex flex-col text-slate-100`}
+        className={`w-full ${hasGuidebook ? 'max-w-lg' : 'max-w-md'} bg-[#0B1120] h-full shadow-2xl border-l border-white/15 flex flex-col text-slate-100`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 bg-[#070B14]/90">
           <div className="flex items-center gap-2 text-white font-semibold">
             <BookOpen className="w-5 h-5 text-amber-400" />
-            <span>{isModule1 ? 'Module 1 Guidebook' : 'Formula & Guideline'}</span>
+            <span>
+              {isModule1
+                ? 'Module 1 Guidebook'
+                : isModule2
+                  ? 'Module 2 Guidebook'
+                  : 'Formula & Guideline'}
+            </span>
           </div>
           <button
             onClick={onClose}
@@ -336,7 +576,7 @@ export const FormulaDrawer: React.FC<FormulaDrawerProps> = ({ open, onClose, met
             <h3 className="text-lg font-display font-bold text-white mt-2">{meta.title}</h3>
           </div>
 
-          {!isModule1 && meta.formulaLatex && (
+          {!hasGuidebook && meta.formulaLatex && (
             <div className="bg-[#070B14] border border-amber-400/25 rounded-xl p-4 space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-amber-300 uppercase tracking-wider">
                 <Calculator className="w-4 h-4" />
@@ -356,6 +596,7 @@ export const FormulaDrawer: React.FC<FormulaDrawerProps> = ({ open, onClose, met
           </div>
 
           {isModule1 && <Module1Guidebook />}
+          {isModule2 && <Module2Guidebook />}
 
           <div className="bg-amber-500/10 border border-amber-400/30 rounded-xl p-3.5 flex gap-3">
             <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />

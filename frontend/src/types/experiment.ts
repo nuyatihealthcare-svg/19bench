@@ -469,6 +469,18 @@ export interface Module2Molecule {
   linked_pmids: string[];
   locked_for_downstream: boolean;
   sdf_3d?: string;
+  chembl_summary?: {
+    chemblId: string;
+    prefName: string;
+    maxPhase: number | null;
+    moleculeType: string;
+    totalActivities: number;
+    ic50Count: number;
+    kiCount: number;
+    ec50Count: number;
+    topTargets: Array<{ name: string; count: number }>;
+    chemblUrl: string;
+  };
   updated_at: string;
 }
 
