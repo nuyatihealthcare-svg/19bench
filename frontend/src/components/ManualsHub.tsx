@@ -118,7 +118,7 @@ export const ManualsHub: React.FC<ManualsHubProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#05080f] text-slate-50 relative overflow-x-hidden">
+    <div className="min-h-screen flex flex-col bg-[#05080f] text-slate-50 relative overflow-x-clip">
       <div className="template-bg-flow" />
 
       {/* Top Glass Header */}

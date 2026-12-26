@@ -74,49 +74,29 @@
 }
 
 .orb-orange {
-  position: fixed; top: -10%; left: -5%; width: 52vw; height: 52vw; border-radius: 9999px;
-  background: radial-gradient(circle, rgba(249, 115, 22, 0.30) 0%, rgba(249, 115, 22, 0.12) 38%, transparent 72%);
-  pointer-events: none; z-index: 0; will-change: transform; contain: strict;
-  animation: orbFloat1 18s ease-in-out infinite;
+  position: fixed; top: -12%; left: -8%; width: 52vw; height: 52vw; border-radius: 9999px;
+  background: radial-gradient(circle, rgba(249, 115, 22, 0.24) 0%, rgba(249, 115, 22, 0.08) 42%, transparent 72%);
+  pointer-events: none; z-index: 0;
 }
 .orb-yellow {
-  position: fixed; bottom: -15%; left: 25%; width: 46vw; height: 46vw; border-radius: 9999px;
-  background: radial-gradient(circle, rgba(253, 224, 71, 0.16) 0%, rgba(253, 224, 71, 0.06) 40%, transparent 72%);
-  pointer-events: none; z-index: 0; will-change: transform; contain: strict;
-  animation: orbFloat2 22s ease-in-out infinite;
+  position: fixed; bottom: -16%; left: 25%; width: 46vw; height: 46vw; border-radius: 9999px;
+  background: radial-gradient(circle, rgba(253, 224, 71, 0.12) 0%, rgba(253, 224, 71, 0.04) 44%, transparent 72%);
+  pointer-events: none; z-index: 0;
 }
 .orb-white {
   position: fixed; top: 28%; left: 32%; width: 38vw; height: 38vw; border-radius: 9999px;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.03) 40%, transparent 72%);
-  pointer-events: none; z-index: 0; will-change: transform; contain: strict;
-  animation: orbFloat3 25s ease-in-out infinite;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.06) 0%, transparent 70%);
+  pointer-events: none; z-index: 0;
 }
 .orb-darkblue {
-  position: fixed; top: 10%; right: -10%; width: 56vw; height: 56vw; border-radius: 9999px;
-  background: radial-gradient(circle, rgba(11, 44, 177, 0.44) 0%, rgba(11, 44, 177, 0.16) 42%, transparent 74%);
-  pointer-events: none; z-index: 0; will-change: transform; contain: strict;
-  animation: orbFloat4 20s ease-in-out infinite;
+  position: fixed; top: 8%; right: -10%; width: 56vw; height: 56vw; border-radius: 9999px;
+  background: radial-gradient(circle, rgba(11, 44, 177, 0.36) 0%, rgba(11, 44, 177, 0.12) 44%, transparent 74%);
+  pointer-events: none; z-index: 0;
 }
 .orb-black {
   position: fixed; bottom: -10%; right: 15%; width: 48vw; height: 48vw; border-radius: 9999px;
-  background: radial-gradient(circle, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.32) 45%, transparent 75%);
-  pointer-events: none; z-index: 0; will-change: transform; contain: strict;
-  animation: orbFloat5 16s ease-in-out infinite;
-}
-
-@keyframes bgFlowMotion {
-  0% {
-    transform: scale(1.12) translate3d(0%, 0%, 0) rotate(0deg);
-  }
-  33% {
-    transform: scale(1.18) translate3d(-2.5%, 1.5%, 0) rotate(1.2deg);
-  }
-  66% {
-    transform: scale(1.14) translate3d(2.5%, -1.5%, 0) rotate(-1.2deg);
-  }
-  100% {
-    transform: scale(1.12) translate3d(0%, 0%, 0) rotate(0deg);
-  }
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.22) 46%, transparent 75%);
+  pointer-events: none; z-index: 0;
 }
 
 .template-bg-flow {
@@ -127,26 +107,21 @@
   background-image: url('/bg-flow.webp');
   background-size: cover;
   background-position: center;
-  opacity: 0.38;
-  will-change: transform;
-  contain: strict;
-  animation: bgFlowMotion 26s ease-in-out infinite;
+  opacity: 0.36;
 }
 
-/* Transparent Glass Surfaces (GPU-friendly blur radius) */
+/* Transparent Glass Surfaces (fast compositor scroll) */
 .lab-glass {
-  background: rgba(5, 8, 15, 0.42);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(5, 8, 15, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .lab-glass-card {
-  background: rgba(10, 16, 30, 0.56);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(10, 16, 30, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  transition: border-color 0.2s ease;
 }
 
 .lab-glass-card:hover {
