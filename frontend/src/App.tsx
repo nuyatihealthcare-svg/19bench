@@ -375,24 +375,43 @@ export function App() {
         {renderModule()}
       </ModuleWorkstationFrame>
 
-      {/* Calibrated Left-Rail Module Index (01/19–19/19) */}
+      {/* Ultra-Bright Orange Glowing Circular 19Bench Logo Trigger + Step Index */}
       <button
         type="button"
         onClick={() => setMobileMenuOpen(true)}
         aria-label="Open 19-Step Workflow Overlay"
-        title="Open 19-Step Workflow Overlay"
-        className={`hidden md:flex fixed left-0 top-[88px] bottom-0 w-9 z-30 ws-calibrated-rail flex-col items-center justify-start pt-4 group cursor-pointer ${
+        title="Open 19-Step Workflow (All Modules)"
+        className={`hidden md:flex fixed left-0 top-[88px] bottom-0 w-14 z-30 ws-calibrated-rail flex-col items-center justify-start pt-4 group cursor-pointer ${
           mobileMenuOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
-        <span
-          className="px-1 py-0.5 text-[9px] font-mono font-bold tracking-tight bg-[#241a09] border border-[#F5A623] text-[#F5A623] rounded-[2px] group-hover:bg-[#F5A623] group-hover:text-[#101316] transition-colors"
+        <div
+          className="flex flex-col items-center gap-1.5"
           style={{
-            marginTop: `${Math.min(72, Math.max(0, (activeStep - 1) * 3.8))}vh`,
+            marginTop: `${Math.min(62, Math.max(0, (activeStep - 1) * 3.2))}vh`,
           }}
         >
-          {String(activeStep).padStart(2, '0')}/19
-        </span>
+          <span
+            className="w-11 h-11 rounded-full flex items-center justify-center border-2 border-[#ffb347] focus-orb-pulse group-hover:scale-110 transition-transform duration-200"
+            style={{
+              background: 'radial-gradient(circle at 35% 30%, #ffbe3b 0%, #ff7a00 55%, #d94e00 100%)',
+            }}
+          >
+            <img
+              src="/logo-19bench.png"
+              alt="19Bench"
+              className="w-8 h-8 object-contain drop-shadow-[0_0_8px_rgba(255,245,200,0.9)]"
+            />
+          </span>
+          <span
+            className="px-1.5 py-0.5 text-[10px] font-mono font-bold tracking-tight rounded-[2px] border border-[#ff9d1a] bg-[#2a1400] text-[#ffb84d] group-hover:bg-[#ff7a00] group-hover:text-[#101316] transition-colors"
+            style={{
+              boxShadow: '0 0 12px rgba(255, 122, 0, 0.75)',
+            }}
+          >
+            {String(activeStep).padStart(2, '0')}/19
+          </span>
+        </div>
       </button>
 
       {/* Focus Mode Slide-In 19-Step Overlay Backdrop */}

@@ -192,7 +192,7 @@ export const ModuleWorkstationFrame: React.FC<ModuleWorkstationFrameProps> = ({
       </div>
 
       {/* 4. Main Workstation Content Area */}
-      <main className="flex-1 px-2.5 py-2 sm:px-3 md:pl-11 overflow-x-hidden">
+      <main className="flex-1 px-2.5 py-2 sm:px-3 md:pl-16 overflow-x-hidden">
         <div className="max-w-[1460px] mx-auto space-y-2">
           {/* Telemetry Module Title Strip */}
           <div className="ws-panel px-3 py-2 flex flex-wrap items-center justify-between gap-2">
