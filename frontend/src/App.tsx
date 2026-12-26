@@ -115,9 +115,13 @@ export function App() {
     activeManual?.experiments[0] ||
     SAMPLE_CURCUMIN_LEDGER;
 
-  // Persist manuals ledger locally
+  // Persist manuals ledger locally (quota-safe so reload never crashes)
   useEffect(() => {
-    localStorage.setItem(MANUALS_STORAGE_KEY, JSON.stringify(manuals));
+    try {
+      localStorage.setItem(MANUALS_STORAGE_KEY, JSON.stringify(manuals));
+    } catch {
+      // ignore storage quota errors
+    }
   }, [manuals]);
 
   // Close Focus Mode 19-step overlay on Escape
@@ -130,26 +134,31 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [mobileMenuOpen]);
 
-  // Sync active experiment to optional FastAPI backend
+  // Sync active experiment to optional FastAPI backend (debounced)
   useEffect(() => {
     if (!ledger) return;
     const controller = new AbortController();
-    fetch(`/api/experiments/${encodeURIComponent(ledger.experiment_id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        experiment_id: ledger.experiment_id,
-        title: ledger.title,
-        molecule_name: ledger.molecule_name,
-        payload: ledger,
-      }),
-      signal: controller.signal,
-    })
-      .then((res) => {
-        if (res.ok) setSyncStatus('synced');
+    const timer = window.setTimeout(() => {
+      fetch(`/api/experiments/${encodeURIComponent(ledger.experiment_id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          experiment_id: ledger.experiment_id,
+          title: ledger.title,
+          molecule_name: ledger.molecule_name,
+          payload: ledger,
+        }),
+        signal: controller.signal,
       })
-      .catch(() => setSyncStatus('local'));
-    return () => controller.abort();
+        .then((res) => {
+          if (res.ok) setSyncStatus('synced');
+        })
+        .catch(() => setSyncStatus('local'));
+    }, 600);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [ledger]);
 
   const updateLedger = (updater: (prev: ExperimentLedger) => ExperimentLedger) => {
