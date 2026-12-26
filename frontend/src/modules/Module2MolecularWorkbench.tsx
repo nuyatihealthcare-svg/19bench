@@ -35,8 +35,9 @@ import {
 } from '../services/smilesEngine';
 import { MoleculeViewport } from '../components/MoleculeViewport';
 import { MoleculeSketcher } from '../components/MoleculeSketcher';
-import { loadRdkit, rdkitAnalyzeSmiles } from '../services/rdkitService';
+import { fetchPubChem3dSdf, loadRdkit, rdkitAnalyzeSmiles } from '../services/rdkitService';
 import { fetchChemblSummary, type ChemblBioactivitySummary } from '../services/chemblService';
+import { computePkaAndQsar } from '../services/pkaEngine';
 
 interface Module2MolecularWorkbenchProps {
   ledger: ExperimentLedger;
@@ -258,6 +259,58 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
       return true;
     });
   }, [saltCategory, fragSearch]);
+
+  const [fetching3d, setFetching3d] = useState(false);
+
+  const pkaReport = useMemo(
+    () => computePkaAndQsar(activeMol.identity.canonical_smiles, activeMol.props, activeMol.adme.log_s),
+    [activeMol.identity.canonical_smiles, activeMol.props, activeMol.adme.log_s]
+  );
+
+  const handleFetch3d = async () => {
+    setFetching3d(true);
+    try {
+      const res = await fetchPubChem3dSdf(activeMol.identity.canonical_smiles, activeMol.identity.pubchem_cid);
+      if (res) {
+        updateLedger((prev) => ({
+          ...prev,
+          module2_molecules: (prev.module2_molecules || entities).map((e) =>
+            e.mol_id === activeMol.mol_id
+              ? { ...e, sdf_3d: res.sdf, conformer_source: 'PUBCHEM_MMFF94S', updated_at: new Date().toISOString() }
+              : e
+          ),
+        }));
+        setBanner({ kind: 'ok', text: `Loaded real MMFF94s energy-minimized 3D conformer from PubChem for ${activeMol.mol_id}.` });
+      } else {
+        setBanner({ kind: 'warn', text: `No PubChem 3D conformer available for ${activeMol.mol_id} (expected for salts or unlisted novel edits). Using heuristic 3D fallback.` });
+      }
+    } finally {
+      setFetching3d(false);
+    }
+  };
+
+  const handleUpdateWetLab = (patch: Partial<NonNullable<Module2Molecule['wet_lab_evidence']>>) => {
+    updateLedger((prev) => ({
+      ...prev,
+      module2_molecules: (prev.module2_molecules || entities).map((e) =>
+        e.mol_id === activeMol.mol_id
+          ? {
+              ...e,
+              wet_lab_evidence: { ...(e.wet_lab_evidence || {}), ...patch },
+              updated_at: new Date().toISOString(),
+            }
+          : e
+      ),
+    }));
+  };
+
+  const hasWetLabData = Boolean(
+    activeMol.wet_lab_evidence &&
+      (activeMol.wet_lab_evidence.aqueous_solubility_mg_ml ||
+        activeMol.wet_lab_evidence.melting_point_c ||
+        activeMol.wet_lab_evidence.polymorph_form ||
+        activeMol.wet_lab_evidence.pxrd_2theta_peaks)
+  );
 
   // Lazy-load real RDKit.js WASM only when Module 2 opens
   useEffect(() => {
@@ -791,6 +844,8 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
             molecule={activeMol}
             rdkitSvg={rdkitAnalysis?.svg2d}
             rdkitVersion={rdkitState.version}
+            onFetch3d={handleFetch3d}
+            fetching3d={fetching3d}
           />
 
           {/* SMILES Editor & Salt Builder */}
@@ -1172,6 +1227,119 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
                     WET-LAB / ASSAY REQUIRED: {activeMol.formulation_cues.wet_lab_required.join(' · ')}
                   </div>
                 </div>
+
+                {/* Experimental Wet-Lab Evidence Logger (DSC / PXRD / Solubility) */}
+                <div className="ws-well p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase text-[#72dce5]">
+                      Experimental Wet-Lab Evidence (Solubility · DSC · PXRD)
+                    </span>
+                    <span className={`px-1.5 py-0.5 text-[9px] font-mono font-bold ${hasWetLabData ? 'ws-chip-ok' : 'ws-chip-warn'}`}>
+                      {hasWetLabData ? 'WET-LAB LOGGED' : 'WET_LAB_REQUIRED'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px] font-mono">
+                    <div>
+                      <label className="block text-[8.5px] text-[#788b9e] mb-0.5">SOLUBILITY (mg/mL)</label>
+                      <input
+                        value={activeMol.wet_lab_evidence?.aqueous_solubility_mg_ml || ''}
+                        onChange={(e) => handleUpdateWetLab({ aqueous_solubility_mg_ml: e.target.value })}
+                        placeholder="e.g. 0.42"
+                        className="w-full px-1.5 py-1 text-[10px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[8.5px] text-[#788b9e] mb-0.5">MEDIA pH</label>
+                      <input
+                        value={activeMol.wet_lab_evidence?.solubility_ph || ''}
+                        onChange={(e) => handleUpdateWetLab({ solubility_ph: e.target.value })}
+                        placeholder="e.g. 6.8"
+                        className="w-full px-1.5 py-1 text-[10px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[8.5px] text-[#788b9e] mb-0.5">TEMP (°C)</label>
+                      <input
+                        value={activeMol.wet_lab_evidence?.solubility_temp_c || ''}
+                        onChange={(e) => handleUpdateWetLab({ solubility_temp_c: e.target.value })}
+                        placeholder="e.g. 37"
+                        className="w-full px-1.5 py-1 text-[10px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[8.5px] text-[#788b9e] mb-0.5">DSC MELT (°C)</label>
+                      <input
+                        value={activeMol.wet_lab_evidence?.melting_point_c || ''}
+                        onChange={(e) => handleUpdateWetLab({ melting_point_c: e.target.value })}
+                        placeholder="e.g. 183.2"
+                        className="w-full px-1.5 py-1 text-[10px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[8.5px] text-[#788b9e] mb-0.5">POLYMORPH / FORM</label>
+                      <input
+                        value={activeMol.wet_lab_evidence?.polymorph_form || ''}
+                        onChange={(e) => handleUpdateWetLab({ polymorph_form: e.target.value })}
+                        placeholder="e.g. Form I / Salt"
+                        className="w-full px-1.5 py-1 text-[10px]"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[8.5px] text-[#788b9e] mb-0.5">PXRD 2θ PEAKS (°)</label>
+                      <input
+                        value={activeMol.wet_lab_evidence?.pxrd_2theta_peaks || ''}
+                        onChange={(e) => handleUpdateWetLab({ pxrd_2theta_peaks: e.target.value })}
+                        placeholder="e.g. 8.9, 12.2, 17.3, 21.1"
+                        className="w-full px-1.5 py-1 text-[10px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[8.5px] text-[#788b9e] mb-0.5">HYGROSCOPICITY</label>
+                      <select
+                        value={activeMol.wet_lab_evidence?.hygroscopicity || ''}
+                        onChange={(e) =>
+                          handleUpdateWetLab({
+                            hygroscopicity: (e.target.value || undefined) as NonNullable<Module2Molecule['wet_lab_evidence']>['hygroscopicity'],
+                          })
+                        }
+                        className="w-full px-1.5 py-1 text-[10px]"
+                      >
+                        <option value="">Select…</option>
+                        <option value="Non-hygroscopic">Non-hygroscopic</option>
+                        <option value="Slightly">Slightly</option>
+                        <option value="Moderately">Moderately</option>
+                        <option value="Deliquescent">Deliquescent</option>
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[8.5px] text-[#788b9e] mb-0.5">LAB NOTES / LOT #</label>
+                      <input
+                        value={activeMol.wet_lab_evidence?.notes || ''}
+                        onChange={(e) => handleUpdateWetLab({ notes: e.target.value })}
+                        placeholder="e.g. Confirmed via shake-flask + HPLC"
+                        className="w-full px-1.5 py-1 text-[10px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[8.5px] text-[#788b9e] mb-0.5">VERIFIED BY</label>
+                      <input
+                        value={activeMol.wet_lab_evidence?.verified_by || ''}
+                        onChange={(e) => handleUpdateWetLab({ verified_by: e.target.value })}
+                        placeholder="Initials / Lab"
+                        className="w-full px-1.5 py-1 text-[10px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[8.5px] text-[#788b9e] mb-0.5">DATE</label>
+                      <input
+                        type="date"
+                        value={activeMol.wet_lab_evidence?.verified_date || ''}
+                        onChange={(e) => handleUpdateWetLab({ verified_date: e.target.value })}
+                        className="w-full px-1.5 py-1 text-[10px]"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -1189,6 +1357,115 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
                   <div className="ws-well p-2"><div className="text-[9px] text-[#788b9e]">ESOL LogS</div><strong>{activeMol.adme.log_s}</strong><div className="text-[9px] text-[#72dce5]">{activeMol.adme.solubility_class}</div></div>
                   <div className="ws-well p-2"><div className="text-[9px] text-[#788b9e]">BIOAVAIL. SCORE</div><strong className="text-[#F5A623]">{activeMol.adme.bioavailability_score}</strong></div>
                   <div className="ws-well p-2"><div className="text-[9px] text-[#788b9e]">CYP FLAGS</div><strong className="text-[10px]">{activeMol.adme.cyp_flags.length ? activeMol.adme.cyp_flags.join(', ') : 'None flagged'}</strong></div>
+                </div>
+
+                {/* Quantitative QSAR Triage Metrics */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px] font-mono">
+                  <div className="ws-well p-2">
+                    <div className="text-[8.5px] text-[#788b9e]">QED DESIRABILITY</div>
+                    <strong className={pkaReport.qsar.qedScore >= 0.6 ? 'text-[#6ee0b0]' : 'text-[#F5A623]'}>{pkaReport.qsar.qedScore.toFixed(2)}</strong>
+                    <span className="text-[9px] text-[#788b9e]"> / 1.00</span>
+                  </div>
+                  <div className="ws-well p-2">
+                    <div className="text-[8.5px] text-[#788b9e]">CNS MPO SCORE</div>
+                    <strong className={pkaReport.qsar.cnsMpo >= 4 ? 'text-[#6ee0b0]' : 'text-[#b5c3d1]'}>{pkaReport.qsar.cnsMpo.toFixed(1)}</strong>
+                    <span className="text-[9px] text-[#788b9e]"> / 6.0</span>
+                  </div>
+                  <div className="ws-well p-2">
+                    <div className="text-[8.5px] text-[#788b9e]">ESOL INTRINSIC (mg/mL)</div>
+                    <strong className="text-[#72dce5]">{pkaReport.qsar.esolMgMl}</strong>
+                  </div>
+                  <div className="ws-well p-2">
+                    <div className="text-[8.5px] text-[#788b9e]">BOILED-EGG ZONE</div>
+                    <strong className="text-[9.5px] text-[#e4ebf2]">{pkaReport.qsar.boiledEggZone}</strong>
+                  </div>
+                </div>
+
+                {/* Henderson-Hasselbalch pKa / Microspecies & LogD(pH) Profile */}
+                <div className="ws-well p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase text-[#72dce5]">
+                      pKa Microspecies &amp; LogD(pH) Profile · {pkaReport.dominantType}
+                    </span>
+                    <span className="px-1.5 py-0.5 text-[8.5px] font-mono ws-chip-warn">
+                      HENDERSON–HASSELBALCH · ESTIMATED
+                    </span>
+                  </div>
+
+                  {(() => {
+                    const W = 440, H = 128, padL = 32, padR = 32, padT = 10, padB = 22;
+                    const pw = W - padL - padR;
+                    const ph = H - padT - padB;
+                    const xOf = (p: number) => padL + ((p - 1) / 11) * pw;
+                    const yNeutral = (pct: number) => padT + (1 - pct / 100) * ph;
+                    const minLd = Math.min(-2, ...pkaReport.curve.map((pt) => pt.logD));
+                    const maxLd = Math.max(6, ...pkaReport.curve.map((pt) => pt.logD));
+                    const yLogD = (ld: number) => padT + (1 - (ld - minLd) / Math.max(1, maxLd - minLd)) * ph;
+
+                    const neutralPath = pkaReport.curve
+                      .map((pt, i) => `${i === 0 ? 'M' : 'L'}${xOf(pt.ph).toFixed(1)},${yNeutral(pt.neutralPct).toFixed(1)}`)
+                      .join(' ');
+                    const logDPath = pkaReport.curve
+                      .map((pt, i) => `${i === 0 ? 'M' : 'L'}${xOf(pt.ph).toFixed(1)},${yLogD(pt.logD).toFixed(1)}`)
+                      .join(' ');
+
+                    return (
+                      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block bg-[#0b1016] border border-[#263340]">
+                        {[0, 50, 100].map((v) => (
+                          <line key={v} x1={padL} y1={yNeutral(v)} x2={W - padR} y2={yNeutral(v)} stroke="rgba(45,58,72,0.45)" strokeWidth="0.7" />
+                        ))}
+                        {[1.2, 5.5, 6.8, 7.4].map((mark) => (
+                          <line key={mark} x1={xOf(mark)} y1={padT} x2={xOf(mark)} y2={H - padB} stroke="rgba(245,166,35,0.28)" strokeWidth="0.8" strokeDasharray="2 2" />
+                        ))}
+                        <path d={neutralPath} fill="none" stroke="#F5A623" strokeWidth="1.9" />
+                        <path d={logDPath} fill="none" stroke="#72dce5" strokeWidth="1.6" strokeDasharray="4 2.5" />
+                        {[1, 3, 5, 7, 9, 11].map((p) => (
+                          <text key={p} x={xOf(p)} y={H - 7} textAnchor="middle" fontSize="8" fill="#788b9e" fontFamily="IBM Plex Mono, monospace">
+                            pH {p}
+                          </text>
+                        ))}
+                        <text x={padL - 4} y={yNeutral(100) + 3} textAnchor="end" fontSize="7.5" fill="#F5A623" fontFamily="IBM Plex Mono, monospace">100%</text>
+                        <text x={padL - 4} y={yNeutral(0) + 3} textAnchor="end" fontSize="7.5" fill="#F5A623" fontFamily="IBM Plex Mono, monospace">0%</text>
+                        <text x={W - padR + 4} y={yLogD(maxLd) + 3} textAnchor="start" fontSize="7.5" fill="#72dce5" fontFamily="IBM Plex Mono, monospace">{maxLd.toFixed(0)}</text>
+                        <text x={W - padR + 4} y={yLogD(minLd) + 3} textAnchor="start" fontSize="7.5" fill="#72dce5" fontFamily="IBM Plex Mono, monospace">{minLd.toFixed(0)}</text>
+                      </svg>
+                    );
+                  })()}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[9px] font-mono text-[#788b9e]">
+                    <span><strong className="text-[#F5A623]">— % Neutral</strong> &nbsp;|&nbsp; <strong className="text-[#72dce5]">-- LogD(pH)</strong></span>
+                    <span>
+                      Acid pKa: <strong className="text-[#e4ebf2]">{pkaReport.primaryAcidPka ?? '—'}</strong> · Base pKa: <strong className="text-[#e4ebf2]">{pkaReport.primaryBasePka ?? '—'}</strong>
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 text-[9.5px] font-mono">
+                    {[
+                      { label: 'Gastric pH 1.2', pt: pkaReport.highlights.ph12 },
+                      { label: 'Duodenal pH 5.5', pt: pkaReport.highlights.ph55 },
+                      { label: 'Intestinal pH 6.8', pt: pkaReport.highlights.ph68 },
+                      { label: 'Plasma pH 7.4', pt: pkaReport.highlights.ph74 },
+                    ].map(({ label, pt }) => (
+                      <div key={label} className="bg-[#0d141b] border border-[#263340] px-2 py-1">
+                        <div className="text-[8px] text-[#788b9e]">{label}</div>
+                        <div className="text-[#e4ebf2]">LogD <strong>{pt.logD}</strong> · {pt.ionizedPct}% ion.</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {pkaReport.sites.length > 0 ? (
+                    <div className="space-y-0.5 text-[9.5px] text-[#b5c3d1]">
+                      {pkaReport.sites.map((st, i) => (
+                        <div key={i}>
+                          • <strong className="font-mono text-[#F5A623]">{st.group}</strong> ({st.kind}, pKa ≈ {st.pka}) — {st.note}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-[9.5px] font-mono text-[#788b9e]">
+                      No strong ionizable groups detected — LogD remains approximately equal to cLogP across pH 1.2–12.0.
+                    </div>
+                  )}
                 </div>
 
                 <div className="ws-well p-2.5 space-y-2">

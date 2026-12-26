@@ -469,6 +469,19 @@ export interface Module2Molecule {
   linked_pmids: string[];
   locked_for_downstream: boolean;
   sdf_3d?: string;
+  conformer_source?: 'PUBCHEM_MMFF94S' | 'SDF_IMPORTED' | 'HEURISTIC_3D';
+  wet_lab_evidence?: {
+    aqueous_solubility_mg_ml?: string;
+    solubility_ph?: string;
+    solubility_temp_c?: string;
+    melting_point_c?: string;
+    polymorph_form?: string;
+    pxrd_2theta_peaks?: string;
+    hygroscopicity?: 'Non-hygroscopic' | 'Slightly' | 'Moderately' | 'Deliquescent';
+    verified_by?: string;
+    verified_date?: string;
+    notes?: string;
+  };
   chembl_summary?: {
     chemblId: string;
     prefName: string;

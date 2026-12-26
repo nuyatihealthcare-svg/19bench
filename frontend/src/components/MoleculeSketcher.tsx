@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Eraser, Undo2, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Eraser, Move, Undo2, Trash2 } from 'lucide-react';
 import { ELEMENT_COLORS, parseSmilesToGraph, type ParsedAtom, type ParsedBond } from '../services/smilesEngine';
 
 interface MoleculeSketcherProps {
@@ -7,12 +7,21 @@ interface MoleculeSketcherProps {
   onChangeSmiles: (smiles: string) => void;
 }
 
-type ToolMode = 'add' | 'bond' | 'erase';
+type ToolMode = 'add' | 'bond' | 'wedge' | 'dash' | 'move' | 'erase';
+type StereoBond = ParsedBond & { stereo?: 'wedge' | 'dash' };
 const ELEMENTS = ['C', 'N', 'O', 'S', 'F', 'Cl', 'Br', 'P'] as const;
+
+const FUSED_TEMPLATES: Array<{ label: string; smiles: string }> = [
+  { label: '+Naphth', smiles: 'c1ccc2ccccc2c1' },
+  { label: '+Quin', smiles: 'c1ccc2ncccc2c1' },
+  { label: '+Indole', smiles: 'c1ccc2[nH]ccc2c1' },
+  { label: '+Coumarin', smiles: 'O=c1ccc2ccccc2o1' },
+  { label: '+Biphenyl', smiles: 'c1ccc(-c2ccccc2)cc1' },
+];
 
 interface SketchGraph {
   atoms: ParsedAtom[];
-  bonds: ParsedBond[];
+  bonds: StereoBond[];
 }
 
 function serializeGraphToSmiles(graph: SketchGraph): string {
@@ -108,6 +117,8 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
   const [bondOrder, setBondOrder] = useState<number>(1);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [lastEmitted, setLastEmitted] = useState<string>(smiles);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const dragRef = useRef<{ atomId: number; active: boolean } | null>(null);
 
   // Sync external SMILES changes into the sketcher graph
   useEffect(() => {
@@ -129,7 +140,9 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
   const view = useMemo(() => {
     const w = 480;
     const h = 230;
-    if (graph.atoms.length === 0) return { w, h, atoms: [] as Array<ParsedAtom & { sx: number; sy: number }>, bonds: [] as ParsedBond[] };
+    if (graph.atoms.length === 0) {
+      return { w, h, scale: 32, cx: 0, cy: 0, atoms: [] as Array<ParsedAtom & { sx: number; sy: number }>, bonds: [] as StereoBond[] };
+    }
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const a of graph.atoms) {
       if (a.x < minX) minX = a.x; if (a.x > maxX) maxX = a.x;
@@ -141,6 +154,9 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
     return {
       w,
       h,
+      scale,
+      cx,
+      cy,
       atoms: graph.atoms.map((a) => ({
         ...a,
         sx: w / 2 + (a.x - cx) * scale,
@@ -152,7 +168,42 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
 
   const nextId = () => (graph.atoms.length ? Math.max(...graph.atoms.map((a) => a.id)) + 1 : 0);
 
+  const handleAddTemplate = (tplSmiles: string) => {
+    const parsed = parseSmilesToGraph(tplSmiles);
+    if (!parsed.atoms.length) return;
+    const startId = nextId();
+    const anchor = selectedId !== null ? graph.atoms.find((a) => a.id === selectedId) : graph.atoms[graph.atoms.length - 1];
+    const offsetX = anchor ? anchor.x + 2.8 : 0;
+    const offsetY = anchor ? anchor.y : 0;
+    const idMap = new Map<number, number>();
+    const newAtoms = parsed.atoms.map((a, idx) => {
+      const nid = startId + idx;
+      idMap.set(a.id, nid);
+      return { ...a, id: nid, x: a.x + offsetX, y: a.y + offsetY };
+    });
+    const newBonds: StereoBond[] = parsed.bonds.map((b) => ({
+      a: idMap.get(b.a)!,
+      b: idMap.get(b.b)!,
+      order: b.order,
+    }));
+    if (anchor) {
+      newBonds.push({ a: anchor.id, b: newAtoms[0].id, order: 1 });
+    }
+    setSelectedId(newAtoms[0].id);
+    commit({ atoms: [...graph.atoms, ...newAtoms], bonds: [...graph.bonds, ...newBonds] });
+  };
+
+  const handleBondClick = (idx: number) => {
+    if (tool !== 'wedge' && tool !== 'dash') return;
+    const bonds = [...graph.bonds];
+    const current = bonds[idx];
+    bonds[idx] = { ...current, order: 1, stereo: current.stereo === tool ? undefined : tool };
+    setHistory((h) => [...h.slice(-14), graph]);
+    setGraph({ atoms: graph.atoms, bonds });
+  };
+
   const handleAtomClick = (atomId: number) => {
+    if (tool === 'move') return;
     if (tool === 'erase') {
       const atoms = graph.atoms.filter((a) => a.id !== atomId);
       const bonds = graph.bonds.filter((b) => b.a !== atomId && b.b !== atomId);
@@ -161,7 +212,7 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
       return;
     }
 
-    if (tool === 'bond') {
+    if (tool === 'bond' || tool === 'wedge' || tool === 'dash') {
       if (selectedId === null) {
         setSelectedId(atomId);
         return;
@@ -175,9 +226,22 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
       );
       const bonds = [...graph.bonds];
       if (existingIdx >= 0) {
-        bonds[existingIdx] = { ...bonds[existingIdx], order: bonds[existingIdx].order >= 3 ? 1 : bonds[existingIdx].order + 1 };
+        if (tool === 'wedge' || tool === 'dash') {
+          bonds[existingIdx] = {
+            ...bonds[existingIdx],
+            order: 1,
+            stereo: bonds[existingIdx].stereo === tool ? undefined : tool,
+          };
+        } else {
+          bonds[existingIdx] = { ...bonds[existingIdx], order: bonds[existingIdx].order >= 3 ? 1 : bonds[existingIdx].order + 1 };
+        }
       } else {
-        bonds.push({ a: selectedId, b: atomId, order: bondOrder });
+        bonds.push({
+          a: selectedId,
+          b: atomId,
+          order: tool === 'bond' ? bondOrder : 1,
+          stereo: tool === 'wedge' || tool === 'dash' ? tool : undefined,
+        });
       }
       setSelectedId(null);
       commit({ atoms: graph.atoms, bonds });
@@ -307,6 +371,36 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
           </button>
           <button
             type="button"
+            onClick={() => { setTool('wedge'); setSelectedId(null); }}
+            className={`px-1.5 py-0.5 text-[9.5px] font-mono border rounded-[2px] ${
+              tool === 'wedge' ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold' : 'bg-[#141c24] text-[#72dce5] border-[#263340]'
+            }`}
+            title="Solid Wedge Stereobond (click any bond or 2 atoms)"
+          >
+            ▲ Wedge
+          </button>
+          <button
+            type="button"
+            onClick={() => { setTool('dash'); setSelectedId(null); }}
+            className={`px-1.5 py-0.5 text-[9.5px] font-mono border rounded-[2px] ${
+              tool === 'dash' ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold' : 'bg-[#141c24] text-[#72dce5] border-[#263340]'
+            }`}
+            title="Hashed Dash Stereobond (click any bond or 2 atoms)"
+          >
+            ⋮ Dash
+          </button>
+          <button
+            type="button"
+            onClick={() => { setTool('move'); setSelectedId(null); }}
+            className={`p-1 border rounded-[2px] ${
+              tool === 'move' ? 'bg-[#F5A623] text-[#101316] border-[#f9c870]' : 'bg-[#141c24] text-[#b5c3d1] border-[#263340]'
+            }`}
+            title="Drag / Move Atoms"
+          >
+            <Move className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
             onClick={() => setTool('erase')}
             className={`p-1 border rounded-[2px] ${
               tool === 'erase' ? 'ws-chip-err' : 'bg-[#141c24] text-[#b5c3d1] border-[#263340]'
@@ -321,6 +415,17 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
           <button type="button" onClick={() => handleAddRing(6, true)} className="ws-btn px-1.5 py-0.5 text-[9.5px]">+Benzene</button>
           <button type="button" onClick={() => handleAddRing(6, false)} className="ws-btn px-1.5 py-0.5 text-[9.5px]">+C6</button>
           <button type="button" onClick={() => handleAddRing(5, false)} className="ws-btn px-1.5 py-0.5 text-[9.5px]">+C5</button>
+          {FUSED_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.label}
+              type="button"
+              onClick={() => handleAddTemplate(tpl.smiles)}
+              className="px-1.5 py-0.5 text-[9.5px] font-mono bg-[#0B2A30] border border-[#19515a] text-[#72dce5] hover:border-[#F5A623]"
+              title={`Insert fused/scaffold template (${tpl.smiles})`}
+            >
+              {tpl.label}
+            </button>
+          ))}
           <button type="button" onClick={handleUndo} disabled={history.length === 0} className="ws-btn p-1 disabled:opacity-40" title="Undo">
             <Undo2 className="w-3 h-3" />
           </button>
@@ -332,7 +437,26 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
 
       {/* Interactive SVG Canvas */}
       <div className="relative bg-[#0b1016] border border-[#263340]">
-        <svg viewBox={`0 0 ${view.w} ${view.h}`} className="w-full h-[220px] block">
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${view.w} ${view.h}`}
+          className={`w-full h-[220px] block select-none ${tool === 'move' ? 'cursor-grab' : ''}`}
+          onPointerMove={(e) => {
+            if (!dragRef.current?.active || !svgRef.current) return;
+            const rect = svgRef.current.getBoundingClientRect();
+            const sx = ((e.clientX - rect.left) / rect.width) * view.w;
+            const sy = ((e.clientY - rect.top) / rect.height) * view.h;
+            const nx = (sx - view.w / 2) / view.scale + view.cx;
+            const ny = (sy - view.h / 2) / view.scale + view.cy;
+            const id = dragRef.current.atomId;
+            setGraph((g) => ({
+              ...g,
+              atoms: g.atoms.map((a) => (a.id === id ? { ...a, x: nx, y: ny } : a)),
+            }));
+          }}
+          onPointerUp={() => { dragRef.current = null; }}
+          onPointerLeave={() => { dragRef.current = null; }}
+        >
           <defs>
             <pattern id="sketchGrid" width="22" height="22" patternUnits="userSpaceOnUse">
               <path d="M 22 0 L 0 0 0 22" fill="none" stroke="rgba(45,58,72,0.2)" strokeWidth="1" />
@@ -349,7 +473,7 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
               className="cursor-pointer"
               onClick={() => handleAddRing(6, true)}
             >
-              Click +Benzene, +C6, or enter SMILES above to start sketching
+              Click +Benzene, +Naphth, +Indole, or enter SMILES above to start sketching
             </text>
           ) : (
             <>
@@ -363,9 +487,33 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
                 const nx = (-dy / len) * 2.5;
                 const ny = (dx / len) * 2.5;
                 const stroke = a1.el !== 'C' || a2.el !== 'C' ? '#72dce5' : '#cbd5e1';
+                const clickable = tool === 'wedge' || tool === 'dash';
                 return (
-                  <g key={idx}>
-                    {b.order >= 2 ? (
+                  <g
+                    key={idx}
+                    className={clickable ? 'cursor-pointer' : undefined}
+                    onClick={() => handleBondClick(idx)}
+                  >
+                    {/* Wide invisible hit target for easy stereo clicks */}
+                    {clickable && (
+                      <line x1={a1.sx} y1={a1.sy} x2={a2.sx} y2={a2.sy} stroke="transparent" strokeWidth={10} />
+                    )}
+                    {b.stereo === 'wedge' ? (
+                      <polygon
+                        points={`${a1.sx},${a1.sy} ${a2.sx + nx * 1.9},${a2.sy + ny * 1.9} ${a2.sx - nx * 1.9},${a2.sy - ny * 1.9}`}
+                        fill="#F5A623"
+                      />
+                    ) : b.stereo === 'dash' ? (
+                      <line
+                        x1={a1.sx}
+                        y1={a1.sy}
+                        x2={a2.sx}
+                        y2={a2.sy}
+                        stroke="#72dce5"
+                        strokeWidth={3.8}
+                        strokeDasharray="2 3"
+                      />
+                    ) : b.order >= 2 ? (
                       <>
                         <line x1={a1.sx + nx} y1={a1.sy + ny} x2={a2.sx + nx} y2={a2.sy + ny} stroke={stroke} strokeWidth={1.7} />
                         <line x1={a1.sx - nx} y1={a1.sy - ny} x2={a2.sx - nx} y2={a2.sy - ny} stroke={stroke} strokeWidth={1.7} />
@@ -385,7 +533,14 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
                 const isSel = selectedId === a.id;
                 const col = ELEMENT_COLORS[a.el] || '#cbd5e1';
                 return (
-                  <g key={a.id} className="cursor-pointer" onClick={() => handleAtomClick(a.id)}>
+                  <g
+                    key={a.id}
+                    className={tool === 'move' ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}
+                    onClick={() => handleAtomClick(a.id)}
+                    onPointerDown={() => {
+                      if (tool === 'move') dragRef.current = { atomId: a.id, active: true };
+                    }}
+                  >
                     <circle
                       cx={a.sx}
                       cy={a.sy}
@@ -407,9 +562,20 @@ export const MoleculeSketcher: React.FC<MoleculeSketcherProps> = ({ smiles, onCh
         </svg>
         <div className="px-2 py-1 border-t border-[#263340] text-[9.5px] font-mono text-[#788b9e] flex justify-between">
           <span>
-            MODE: {tool === 'add' ? `ADD/SWAP ${element}` : tool === 'bond' ? (selectedId !== null ? 'CLICK 2ND ATOM' : 'CLICK 1ST ATOM') : 'ERASE ATOM'}
+            MODE:{' '}
+            {tool === 'add'
+              ? `ADD/SWAP ${element}`
+              : tool === 'wedge'
+                ? 'SOLID WEDGE ▲ (CLICK BOND)'
+                : tool === 'dash'
+                  ? 'HASHED DASH ⋮ (CLICK BOND)'
+                  : tool === 'move'
+                    ? 'DRAG ATOMS'
+                    : tool === 'bond'
+                      ? selectedId !== null ? 'CLICK 2ND ATOM' : 'CLICK 1ST ATOM'
+                      : 'ERASE ATOM'}
           </span>
-          <span>TWO-WAY SYNCED WITH SMILES</span>
+          <span>STEREO + FUSED TEMPLATES</span>
         </div>
       </div>
     </div>

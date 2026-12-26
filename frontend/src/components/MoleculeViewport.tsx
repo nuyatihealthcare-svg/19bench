@@ -17,6 +17,8 @@ interface MoleculeViewportProps {
   molecule: Module2Molecule;
   rdkitSvg?: string;
   rdkitVersion?: string;
+  onFetch3d?: () => void;
+  fetching3d?: boolean;
 }
 
 function downloadBlob(content: string, filename: string, mime = 'text/plain;charset=utf-8') {
@@ -31,7 +33,13 @@ function downloadBlob(content: string, filename: string, mime = 'text/plain;char
   URL.revokeObjectURL(url);
 }
 
-export const MoleculeViewport: React.FC<MoleculeViewportProps> = ({ molecule, rdkitSvg, rdkitVersion }) => {
+export const MoleculeViewport: React.FC<MoleculeViewportProps> = ({
+  molecule,
+  rdkitSvg,
+  rdkitVersion,
+  onFetch3d,
+  fetching3d,
+}) => {
   const [mode, setMode] = useState<ViewMode>('2d');
   const [rotX, setRotX] = useState(0.32);
   const [rotY, setRotY] = useState(0.45);
@@ -273,6 +281,17 @@ export const MoleculeViewport: React.FC<MoleculeViewportProps> = ({ molecule, rd
         </div>
 
         <div className="flex items-center gap-1">
+          {mode !== '2d' && onFetch3d && (
+            <button
+              type="button"
+              onClick={onFetch3d}
+              disabled={fetching3d}
+              className="px-2 py-0.5 text-[9.5px] font-mono bg-[#0B2A30] border border-[#19515a] text-[#72dce5] hover:border-[#F5A623] disabled:opacity-50"
+              title="Fetch real MMFF94s energy-minimized 3D conformer SDF from PubChem"
+            >
+              {fetching3d ? 'Minimizing…' : 'Fetch 3D (MMFF94s)'}
+            </button>
+          )}
           {mode !== '2d' && (
             <button
               type="button"
@@ -305,6 +324,23 @@ export const MoleculeViewport: React.FC<MoleculeViewportProps> = ({ molecule, rd
         {mode === '2d' && rdkitSvg && (
           <span className="absolute top-1.5 right-2 z-10 px-1.5 py-0.5 text-[9px] font-mono ws-chip-ok pointer-events-none">
             RDKIT WASM {rdkitVersion ? `v${rdkitVersion}` : '2D'}
+          </span>
+        )}
+        {mode !== '2d' && (
+          <span
+            className={`absolute top-1.5 right-2 z-10 px-1.5 py-0.5 text-[9px] font-mono pointer-events-none ${
+              molecule.conformer_source === 'PUBCHEM_MMFF94S'
+                ? 'ws-chip-ok'
+                : molecule.sdf_3d
+                  ? 'ws-chip-info'
+                  : 'ws-chip-warn'
+            }`}
+          >
+            {molecule.conformer_source === 'PUBCHEM_MMFF94S'
+              ? 'PUBCHEM 3D · MMFF94s'
+              : molecule.sdf_3d
+                ? 'SDF 3D IMPORTED'
+                : 'HEURISTIC 3D'}
           </span>
         )}
         {mode === '2d' ? (

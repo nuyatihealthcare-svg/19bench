@@ -415,6 +415,25 @@ function renderSingleEntityDossier(
       <li><strong>Wet-Lab Required:</strong> ${esc(entity.formulation_cues.wet_lab_required.join(' · '))}</li>
     </ul>
 
+    ${(() => {
+      const wl = entity.wet_lab_evidence;
+      const hasWl = wl && (wl.aqueous_solubility_mg_ml || wl.melting_point_c || wl.polymorph_form || wl.pxrd_2theta_peaks || wl.notes);
+      if (!hasWl) return '';
+      return `
+      <div class="m2-mini-title">Experimental Wet-Lab Evidence (Logged) ${m2StatusBadge('COMPUTED')}</div>
+      <div class="m2-kv-grid">
+        <div><strong>Measured Solubility:</strong> ${esc(wl.aqueous_solubility_mg_ml || '—')} mg/mL${wl.solubility_ph ? ` (pH ${esc(wl.solubility_ph)})` : ''}${wl.solubility_temp_c ? ` @ ${esc(wl.solubility_temp_c)} &deg;C` : ''}</div>
+        <div><strong>DSC Melting Point:</strong> ${wl.melting_point_c ? `${esc(wl.melting_point_c)} &deg;C` : '—'}</div>
+        <div><strong>Polymorph / Form:</strong> ${esc(wl.polymorph_form || '—')}</div>
+        <div><strong>Hygroscopicity:</strong> ${esc(wl.hygroscopicity || '—')}</div>
+        <div><strong>PXRD 2&theta; Peaks:</strong> ${esc(wl.pxrd_2theta_peaks || '—')}</div>
+        <div><strong>Verified By / Date:</strong> ${esc(wl.verified_by || '—')}${wl.verified_date ? ` (${esc(wl.verified_date)})` : ''}</div>
+      </div>
+      ${wl.notes ? `<p class="m2-small-p"><strong>Lab Notes:</strong> ${esc(wl.notes)}</p>` : ''}`;
+    })()}
+
+    ${entity.conformer_source ? `<p class="m2-small-p"><strong>3D Conformer Source:</strong> <code>${esc(entity.conformer_source)}</code></p>` : ''}
+
     <div class="m2-mini-title">Assayed Bioactivity (EBI ChEMBL)</div>
     ${chemblBlock}
 

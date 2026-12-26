@@ -162,3 +162,65 @@ export function rdkitAnalyzeSmiles(rawSmiles: string): RdkitAnalysis | null {
     }
   }
 }
+
+const PUBCHEM_3D_CACHE_KEY = '19bench_pubchem3d_v1';
+
+/**
+ * Fetches a real MMFF94s energy-minimized 3D conformer SDF directly from
+ * PubChem PUG-REST (CORS-enabled). Cached in localStorage for instant reuse.
+ */
+export async function fetchPubChem3dSdf(
+  smiles: string,
+  cid?: string
+): Promise<{ sdf: string; source: 'PUBCHEM_MMFF94S' } | null> {
+  const key = (cid && /^\d+$/.test(cid.trim())) ? `cid:${cid.trim()}` : `smi:${smiles.trim()}`;
+  if (!smiles.trim() && !cid?.trim()) return null;
+
+  try {
+    const raw = localStorage.getItem(PUBCHEM_3D_CACHE_KEY);
+    if (raw) {
+      const map = JSON.parse(raw) as Record<string, { savedAt: number; sdf: string }>;
+      const hit = map[key];
+      if (hit && Date.now() - hit.savedAt < 24 * 60 * 60 * 1000 && hit.sdf.includes('V2000')) {
+        return { sdf: hit.sdf, source: 'PUBCHEM_MMFF94S' };
+      }
+    }
+  } catch {
+    // ignore cache errors
+  }
+
+  const urls: string[] = [];
+  if (cid && /^\d+$/.test(cid.trim())) {
+    urls.push(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/${encodeURIComponent(cid.trim())}/SDF?record_type=3d`);
+  }
+  if (smiles.trim()) {
+    urls.push(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${encodeURIComponent(smiles.trim())}/SDF?record_type=3d`);
+  }
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const sdf = await res.text();
+      if (sdf && sdf.includes('V2000')) {
+        try {
+          const raw = localStorage.getItem(PUBCHEM_3D_CACHE_KEY);
+          const map: Record<string, { savedAt: number; sdf: string }> = raw ? JSON.parse(raw) : {};
+          map[key] = { savedAt: Date.now(), sdf };
+          const keys = Object.keys(map);
+          if (keys.length > 10) {
+            keys.sort((a, b) => map[a].savedAt - map[b].savedAt);
+            for (let i = 0; i < keys.length - 10; i++) delete map[keys[i]];
+          }
+          localStorage.setItem(PUBCHEM_3D_CACHE_KEY, JSON.stringify(map));
+        } catch {
+          // ignore storage quota
+        }
+        return { sdf, source: 'PUBCHEM_MMFF94S' };
+      }
+    } catch {
+      // try next URL
+    }
+  }
+  return null;
+}
