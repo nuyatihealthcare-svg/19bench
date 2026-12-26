@@ -1,5 +1,7 @@
-import type { ExperimentLedger, LabManual, ResearcherProfile } from '../types/experiment';
+import type { ExperimentLedger, LabManual, Module2Molecule, ResearcherProfile } from '../types/experiment';
 import { calcDissolutionKinetics, calcParticleStats, convertSolubility, detectPeaks, fitLinearOLS } from './math';
+import { getRdkitSync } from '../services/rdkitService';
+import { parseSdfOrMolToGraph, parseSmilesToGraph } from '../services/smilesEngine';
 
 export function downloadBlob(content: string | Blob, filename: string, mimeType: string) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
@@ -157,6 +159,285 @@ function m2StatusBadge(status: string): string {
   return `<span class="m2-badge ${cls}">${esc(status)}</span>`;
 }
 
+const PRINT_EL_COLORS: Record<string, string> = {
+  C: '#1e293b',
+  O: '#dc2626',
+  N: '#2563eb',
+  S: '#b45309',
+  P: '#c2410c',
+  F: '#0d9488',
+  Cl: '#15803d',
+  Br: '#7e22ce',
+  I: '#6d28d9',
+  Na: '#4338ca',
+  K: '#6d28d9',
+  Ca: '#0f766e',
+  Mg: '#047857',
+};
+
+function renderPrintStructureSvg(entity: Module2Molecule): { svg: string; engineLabel: string } {
+  const smiles = (entity.identity.canonical_smiles || '').trim();
+  if (!smiles) {
+    return {
+      svg: `<svg viewBox="0 0 280 120" width="280" height="120" xmlns="http://www.w3.org/2000/svg"><rect width="280" height="120" fill="#f8fafc" stroke="#cbd5e1"/><text x="140" y="64" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="#64748b">No SMILES recorded</text></svg>`,
+      engineLabel: 'N/A',
+    };
+  }
+
+  // 1) Prefer real RDKit.js WASM white-background textbook depiction if loaded
+  try {
+    const rdkit = getRdkitSync();
+    if (rdkit) {
+      const mol = rdkit.get_mol(smiles);
+      if (mol && mol.is_valid()) {
+        try {
+          const opts = JSON.stringify({
+            width: 300,
+            height: 165,
+            backgroundColour: [1.0, 1.0, 1.0, 1.0],
+            bondLineWidth: 1.7,
+            padding: 0.08,
+            symbolColour: [0.08, 0.12, 0.18, 1.0],
+            legend: '',
+          });
+          const svg = mol.get_svg_with_highlights
+            ? mol.get_svg_with_highlights(opts)
+            : mol.get_svg(300, 165);
+          if (svg && svg.includes('<svg')) {
+            return { svg, engineLabel: `RDKit v${rdkit.version()}` };
+          }
+        } finally {
+          mol.delete();
+        }
+      } else {
+        mol?.delete();
+      }
+    }
+  } catch {
+    // fall through to pure-JS SVG depiction
+  }
+
+  // 2) Guaranteed pure-JS fallback SVG depiction
+  const sdfGraph = entity.sdf_3d ? parseSdfOrMolToGraph(entity.sdf_3d) : null;
+  const graph = sdfGraph && sdfGraph.atoms.length > 0 ? sdfGraph : parseSmilesToGraph(smiles);
+  if (!graph.atoms.length) {
+    return {
+      svg: `<svg viewBox="0 0 280 120" width="280" height="120" xmlns="http://www.w3.org/2000/svg"><rect width="280" height="120" fill="#f8fafc" stroke="#cbd5e1"/><text x="140" y="64" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="#64748b">Unparseable SMILES</text></svg>`,
+      engineLabel: 'Text only',
+    };
+  }
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const a of graph.atoms) {
+    if (a.x < minX) minX = a.x;
+    if (a.x > maxX) maxX = a.x;
+    if (a.y < minY) minY = a.y;
+    if (a.y > maxY) maxY = a.y;
+  }
+  const W = 300;
+  const H = 165;
+  const pad = 22;
+  const spanX = Math.max(1.2, maxX - minX);
+  const spanY = Math.max(1.2, maxY - minY);
+  const scale = Math.min((W - pad * 2) / spanX, (H - pad * 2) / spanY);
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const px = (x: number) => W / 2 + (x - cx) * scale;
+  const py = (y: number) => H / 2 + (y - cy) * scale;
+
+  const bondLines = graph.bonds
+    .map((b) => {
+      const a = graph.atoms[b.a];
+      const c = graph.atoms[b.b];
+      if (!a || !c) return '';
+      const x1 = px(a.x), y1 = py(a.y), x2 = px(c.x), y2 = py(c.y);
+      const dx = x2 - x1, dy = y2 - y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / len) * 2.4;
+      const ny = (dx / len) * 2.4;
+      const col = '#1e293b';
+      if (b.order === 2) {
+        return `<line x1="${(x1 + nx).toFixed(1)}" y1="${(y1 + ny).toFixed(1)}" x2="${(x2 + nx).toFixed(1)}" y2="${(y2 + ny).toFixed(1)}" stroke="${col}" stroke-width="1.4"/>` +
+          `<line x1="${(x1 - nx).toFixed(1)}" y1="${(y1 - ny).toFixed(1)}" x2="${(x2 - nx).toFixed(1)}" y2="${(y2 - ny).toFixed(1)}" stroke="${col}" stroke-width="1.4"/>`;
+      }
+      if (b.order === 3) {
+        return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-width="1.2"/>` +
+          `<line x1="${(x1 + nx * 1.25).toFixed(1)}" y1="${(y1 + ny * 1.25).toFixed(1)}" x2="${(x2 + nx * 1.25).toFixed(1)}" y2="${(y2 + ny * 1.25).toFixed(1)}" stroke="${col}" stroke-width="1.2"/>` +
+          `<line x1="${(x1 - nx * 1.25).toFixed(1)}" y1="${(y1 - ny * 1.25).toFixed(1)}" x2="${(x2 - nx * 1.25).toFixed(1)}" y2="${(y2 - ny * 1.25).toFixed(1)}" stroke="${col}" stroke-width="1.2"/>`;
+      }
+      return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-width="1.5" stroke-linecap="round"/>`;
+    })
+    .join('');
+
+  const atomLabels = graph.atoms
+    .map((a) => {
+      if (a.el === 'C' && graph.bonds.some((b) => b.a === a.id || b.b === a.id)) return '';
+      const x = px(a.x);
+      const y = py(a.y);
+      const color = PRINT_EL_COLORS[a.el] || '#0f172a';
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7" fill="#ffffff"/>` +
+        `<text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" font-weight="700" fill="${color}">${esc(a.el)}</text>`;
+    })
+    .join('');
+
+  return {
+    svg: `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" style="background:#ffffff;">${bondLines}${atomLabels}</svg>`,
+    engineLabel: '19Bench 2D Parser',
+  };
+}
+
+function renderSingleEntityDossier(
+  entity: Module2Molecule,
+  sectionNum: string,
+  isLocked: boolean
+): string {
+  const roleLabel = (role: string) =>
+    role === 'API_DRUG'
+      ? 'API / Medicine'
+      : role === 'BOTANICAL_MARKER'
+        ? 'Botanical Marker'
+        : role === 'EXCIPIENT'
+          ? 'Excipient'
+          : role === 'COFORMER'
+            ? 'Co-former'
+            : role === 'INTERMEDIATE'
+              ? 'Intermediate'
+              : 'Unclassified';
+
+  const { svg: structSvg, engineLabel } = renderPrintStructureSvg(entity);
+  const lip = entity.drug_likeness.find((d) => d.name === 'Lipinski Ro5');
+  const qName = encodeURIComponent(entity.identity.common_name || entity.identity.canonical_smiles);
+  const qSmi = encodeURIComponent(entity.identity.canonical_smiles);
+
+  const ruleRows = entity.drug_likeness
+    .map(
+      (r) => `<tr>
+        <td><strong>${esc(r.name)}</strong></td>
+        <td>${r.violations}</td>
+        <td>${esc(r.detail)}</td>
+        <td>${m2StatusBadge(r.status)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const chemblBlock = entity.chembl_summary
+    ? `<div class="m2-kv-grid">
+         <div><strong>ChEMBL ID:</strong> <a href="${esc(entity.chembl_summary.chemblUrl)}" target="_blank">${esc(entity.chembl_summary.chemblId)}</a></div>
+         <div><strong>Max Clinical Phase:</strong> ${entity.chembl_summary.maxPhase !== null ? `Phase ${entity.chembl_summary.maxPhase}` : 'Preclinical / Unassigned'}</div>
+         <div><strong>Total Assays:</strong> ${entity.chembl_summary.totalActivities.toLocaleString()}</div>
+         <div><strong>IC<sub>50</sub> / K<sub>i</sub> / EC<sub>50</sub>:</strong> ${entity.chembl_summary.ic50Count.toLocaleString()} / ${entity.chembl_summary.kiCount.toLocaleString()} / ${entity.chembl_summary.ec50Count.toLocaleString()}</div>
+       </div>
+       ${
+         entity.chembl_summary.topTargets.length
+           ? `<p class="m2-small-p"><strong>Top Assayed Targets:</strong> ${entity.chembl_summary.topTargets
+               .map((t) => `${esc(t.name)} (${t.count})`)
+               .join('; ')}.</p>`
+           : ''
+       }`
+    : `<p class="m2-small-p muted">No ChEMBL bioactivity snapshot recorded for ${esc(entity.mol_id)} at export time (expected for novel edits, unlisted salts, or offline sessions).</p>`;
+
+  return `
+  <div class="m2-entity-dossier">
+    <div class="m2-subhead">
+      ${esc(sectionNum)} ${esc(entity.mol_id)} v${entity.version} &mdash; ${esc(entity.identity.common_name || 'Unnamed Entity')}
+      &nbsp;${m2StatusBadge(roleLabel(entity.role_classification))}
+      &nbsp;${m2StatusBadge(entity.identity.match_status)}
+      ${isLocked ? `&nbsp;${m2StatusBadge('LOCKED')}` : ''}
+    </div>
+
+    <div class="m2-dossier-top">
+      <div class="m2-structure-box">
+        <div class="m2-structure-svg">${structSvg}</div>
+        <div class="m2-structure-cap">2D Structure &middot; ${esc(entity.mol_id)} (${esc(engineLabel)})</div>
+      </div>
+      <div class="m2-identity-col">
+        <table class="m2-compact-table" style="margin:0;">
+          <tbody>
+            <tr><th>Mol ID / Version</th><td><strong>${esc(entity.mol_id)} v${entity.version}</strong>${entity.parent_mol_id ? ` <span class="muted">(fork of ${esc(entity.parent_mol_id)})</span>` : ' <span class="muted">(root entity)</span>'}</td></tr>
+            <tr><th>Formula / Exact Mass</th><td>${esc(entity.identity.formula || '—')} &nbsp;/&nbsp; ${entity.identity.exact_mass} Da</td></tr>
+            <tr><th>PubChem CID / Source</th><td>${esc(entity.identity.pubchem_cid || 'UNLISTED')} &nbsp;&middot;&nbsp; <code>${esc(entity.source_type)}</code></td></tr>
+            <tr><th>Salt / Counterion</th><td>${esc(entity.identity.salt_form || 'Free base / parent')}${entity.identity.counterion ? ` (${esc(entity.identity.counterion)})` : ''}</td></tr>
+            <tr><th>InChIKey</th><td><code class="wrap-code">${esc(entity.identity.inchikey || '—')}</code></td></tr>
+            <tr><th>Canonical SMILES</th><td><code class="wrap-code">${esc(entity.identity.canonical_smiles)}</code></td></tr>
+            ${entity.identity.inchi ? `<tr><th>InChI</th><td><code class="wrap-code">${esc(entity.identity.inchi)}</code></td></tr>` : ''}
+            ${entity.linked_pmids.length ? `<tr><th>Linked PMIDs</th><td>${esc(entity.linked_pmids.join(', '))}</td></tr>` : ''}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="m2-mini-title">Physicochemical Descriptors ${m2StatusBadge(entity.provenance.props)}</div>
+    <table class="m2-compact-table">
+      <thead>
+        <tr><th>MW</th><th>Exact Mass</th><th>cLogP</th><th>TPSA (&Aring;&sup2;)</th><th>HBD</th><th>HBA</th><th>Rot.B</th><th>Fsp3</th><th>Arom.R</th><th>MR</th><th>Charge</th><th>Heavy</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>${entity.props.mw}</td>
+          <td>${entity.props.exact_mass}</td>
+          <td>${entity.props.clogp}</td>
+          <td>${entity.props.tpsa}</td>
+          <td>${entity.props.hbd}</td>
+          <td>${entity.props.hba}</td>
+          <td>${entity.props.rotatable_bonds}</td>
+          <td>${entity.props.fraction_csp3}</td>
+          <td>${entity.props.aromatic_rings}</td>
+          <td>${entity.props.molar_refractivity}</td>
+          <td>${entity.props.formal_charge}</td>
+          <td>${entity.props.heavy_atoms}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="m2-mini-title">Drug-Likeness &amp; Structural Alerts &middot; Ro5: ${lip ? `${lip.status} (${lip.violations}v)` : '—'}</div>
+    <table class="m2-compact-table">
+      <thead><tr><th>Rule Set</th><th>Violations</th><th>Criteria Detail</th><th>Gate</th></tr></thead>
+      <tbody>${ruleRows}</tbody>
+    </table>
+    <p class="m2-small-p">
+      <strong>PAINS / Brenk Screening:</strong>
+      ${entity.pains_brenk_alerts.length ? entity.pains_brenk_alerts.map((a) => esc(a)).join('; ') : `0 heuristic alerts triggered ${m2StatusBadge('PASS')}`}
+    </p>
+
+    <div class="m2-mini-title">ADME Triage &amp; Formulation Cues ${m2StatusBadge(entity.provenance.adme)}</div>
+    <div class="m2-kv-grid">
+      <div><strong>GI Absorption:</strong> ${esc(entity.adme.gi_absorption)}</div>
+      <div><strong>BBB Permeability:</strong> ${esc(entity.adme.bbb_permeability)}</div>
+      <div><strong>P-gp Substrate:</strong> ${esc(entity.adme.pgp_substrate)}</div>
+      <div><strong>ESOL LogS / Class:</strong> ${entity.adme.log_s} (${esc(entity.adme.solubility_class)})</div>
+      <div><strong>Bioavailability Score:</strong> ${entity.adme.bioavailability_score}</div>
+      <div><strong>CYP Flags:</strong> ${esc(entity.adme.cyp_flags.length ? entity.adme.cyp_flags.join(', ') : 'None flagged')}</div>
+    </div>
+    <ul class="m2-small-list">
+      <li><strong>Ionizable Hint:</strong> ${esc(entity.formulation_cues.ionizable_hint)}</li>
+      <li><strong>pH / Solubility:</strong> ${esc(entity.formulation_cues.ph_solubility_note)}</li>
+      <li><strong>Carrier Fit:</strong> ${esc(entity.formulation_cues.carrier_hint)}</li>
+      <li><strong>Wet-Lab Required:</strong> ${esc(entity.formulation_cues.wet_lab_required.join(' · '))}</li>
+    </ul>
+
+    <div class="m2-mini-title">Assayed Bioactivity (EBI ChEMBL)</div>
+    ${chemblBlock}
+
+    <div class="m2-mini-title">Synthetic Accessibility &amp; CMC Notes ${m2StatusBadge(entity.provenance.synthesis)}</div>
+    <p class="m2-small-p">
+      <strong>SA Score:</strong> <strong>${entity.synthesis_notes.sa_score} / 10</strong> (<em>${esc(entity.synthesis_notes.complexity_label)}</em>) &nbsp;&middot;&nbsp;
+      <strong>Route:</strong> ${esc(entity.synthesis_notes.route_notes)}
+    </p>
+    <ul class="m2-small-list">
+      <li><strong>Handling Flags:</strong> ${esc(entity.synthesis_notes.handling_flags.join(' · '))}</li>
+      <li><strong>CMC / Lab Checks:</strong> ${esc(entity.synthesis_notes.cmc_checks.join(' · '))}</li>
+    </ul>
+    ${entity.indication_notes ? `<p class="m2-small-p"><strong>Role &amp; Indication Notes:</strong> ${esc(entity.indication_notes)}</p>` : ''}
+    ${entity.validation_warnings.length ? `<p class="m2-small-p"><strong>Validation Warnings:</strong> ${entity.validation_warnings.map((w) => `[${esc(w.severity)}] ${esc(w.message)}`).join(' · ')}</p>` : ''}
+    <p class="m2-small-p m2-links"><strong>Verify:</strong>
+      <a href="${entity.identity.pubchem_cid ? `https://pubchem.ncbi.nlm.nih.gov/compound/${esc(entity.identity.pubchem_cid)}` : `https://pubchem.ncbi.nlm.nih.gov/#query=${qName}`}" target="_blank">PubChem</a> &middot;
+      <a href="https://pubmed.ncbi.nlm.nih.gov/?term=${qName}" target="_blank">PubMed</a> &middot;
+      <a href="https://scholar.google.com/scholar?q=${qName}" target="_blank">Google Scholar</a> &middot;
+      <a href="https://patents.google.com/?q=${qName}+${qSmi.slice(0, 24)}" target="_blank">Google Patents</a>
+    </p>
+  </div>`;
+}
+
 function renderModule2AcademicSection(ledger: ExperimentLedger): string {
   const list = ledger.module2_molecules;
   if (!list || list.length === 0) {
@@ -189,10 +470,6 @@ function renderModule2AcademicSection(ledger: ExperimentLedger): string {
               ? 'Intermediate'
               : 'Unclassified';
 
-  const lip = primary.drug_likeness.find((d) => d.name === 'Lipinski Ro5');
-  const qName = encodeURIComponent(primary.identity.common_name || primary.identity.canonical_smiles);
-  const qSmi = encodeURIComponent(primary.identity.canonical_smiles);
-
   const matrixRows = list
     .map((e) => {
       const eLip = e.drug_likeness.find((d) => d.name === 'Lipinski Ro5');
@@ -212,38 +489,19 @@ function renderModule2AcademicSection(ledger: ExperimentLedger): string {
     })
     .join('');
 
-  const ruleRows = primary.drug_likeness
-    .map(
-      (r) => `<tr>
-        <td><strong>${esc(r.name)}</strong></td>
-        <td>${r.violations}</td>
-        <td>${esc(r.detail)}</td>
-        <td>${m2StatusBadge(r.status)}</td>
-      </tr>`
+  const allDossiers = list
+    .map((entity, idx) =>
+      renderSingleEntityDossier(
+        entity,
+        `2.${idx + 2}`,
+        entity.mol_id === ledger.locked_mol_id
+      )
     )
     .join('');
 
-  const chemblBlock = primary.chembl_summary
-    ? `<div class="m2-subhead">2.5 Assayed Bioactivity Evidence (EBI ChEMBL Live) ${m2StatusBadge('COMPUTED')}</div>
-       <div class="m2-kv-grid">
-         <div><strong>ChEMBL ID:</strong> <a href="${esc(primary.chembl_summary.chemblUrl)}" target="_blank">${esc(primary.chembl_summary.chemblId)}</a></div>
-         <div><strong>Max Clinical Phase:</strong> ${primary.chembl_summary.maxPhase !== null ? `Phase ${primary.chembl_summary.maxPhase}` : 'Preclinical / Unassigned'}</div>
-         <div><strong>Total Assays:</strong> ${primary.chembl_summary.totalActivities.toLocaleString()}</div>
-         <div><strong>IC<sub>50</sub> / K<sub>i</sub> / EC<sub>50</sub>:</strong> ${primary.chembl_summary.ic50Count.toLocaleString()} / ${primary.chembl_summary.kiCount.toLocaleString()} / ${primary.chembl_summary.ec50Count.toLocaleString()}</div>
-       </div>
-       ${
-         primary.chembl_summary.topTargets.length
-           ? `<p><strong>Top Assayed Target Families:</strong> ${primary.chembl_summary.topTargets
-               .map((t) => `${esc(t.name)} (${t.count})`)
-               .join('; ')}.</p>`
-           : ''
-       }`
-    : `<div class="m2-subhead">2.5 Assayed Bioactivity Evidence (EBI ChEMBL)</div>
-       <p class="muted">No ChEMBL bioactivity snapshot was recorded for ${esc(primary.mol_id)} at export time (expected for novel de-novo edits, unlisted salts, or offline sessions).</p>`;
-
   return `
     <p>
-      Module 2 (<em>Molecular &amp; Excipient Intelligence Workbench</em>) catalogued <strong>${list.length}</strong> chemical entit${list.length === 1 ? 'y' : 'ies'} linked to Module 1 scope <code>${esc(primary.linked_ps_id || 'PS-1')}</code>. The designated primary entity is <strong>${esc(primary.mol_id)} v${primary.version} &mdash; ${esc(primary.identity.common_name)}</strong> (${esc(roleLabel(primary.role_classification))}, status: ${esc(primary.identity.match_status)}${ledger.locked_mol_id === primary.mol_id ? ', <strong>locked for Modules 3&ndash;19</strong>' : ''}). Molecular identity, descriptors, and rule checks are deterministically <strong>COMPUTED</strong>, whereas ADME triage, formulation cues, and synthetic-route guidance are <strong>ESTIMATED</strong> and must be verified experimentally prior to clinical or patent claims.
+      Module 2 (<em>Molecular &amp; Excipient Intelligence Workbench</em>) catalogued <strong>${list.length}</strong> chemical entit${list.length === 1 ? 'y' : 'ies'} linked to Module 1 scope <code>${esc(primary.linked_ps_id || 'PS-1')}</code>. The designated primary entity is <strong>${esc(primary.mol_id)} v${primary.version} &mdash; ${esc(primary.identity.common_name)}</strong> (${esc(roleLabel(primary.role_classification))}, status: ${esc(primary.identity.match_status)}${ledger.locked_mol_id === primary.mol_id ? ', <strong>locked for Modules 3&ndash;19</strong>' : ''}). Complete individual dossiers—including 2D chemical structures, identity lineage, physicochemical descriptors, drug-likeness rules, ADME triage, ChEMBL bioactivity, and CMC notes—are presented below for every <code>L-series</code> entity created in this experiment.
     </p>
 
     <div class="m2-subhead">2.1 Multi-Entity Comparison Matrix (${list.length} Entit${list.length === 1 ? 'y' : 'ies'})</div>
@@ -265,91 +523,7 @@ function renderModule2AcademicSection(ledger: ExperimentLedger): string {
       <tbody>${matrixRows}</tbody>
     </table>
 
-    <div class="m2-subhead">2.2 Primary Entity Identity &amp; Structural Lineage (${esc(primary.mol_id)}) ${m2StatusBadge(primary.provenance.identity)}</div>
-    <table class="m2-compact-table">
-      <tbody>
-        <tr><th>Common Name</th><td>${esc(primary.identity.common_name)} ${primary.identity.name_provenance ? m2StatusBadge(primary.identity.name_provenance) : ''}</td><th>PubChem CID</th><td>${esc(primary.identity.pubchem_cid || 'UNLISTED')}</td></tr>
-        <tr><th>Formula / Exact Mass</th><td>${esc(primary.identity.formula)} &nbsp;/&nbsp; ${primary.identity.exact_mass} Da</td><th>Source Type</th><td><code>${esc(primary.source_type)}</code></td></tr>
-        <tr><th>InChIKey</th><td colspan="3"><code>${esc(primary.identity.inchikey || '—')}</code></td></tr>
-        <tr><th>Canonical SMILES</th><td colspan="3"><code class="wrap-code">${esc(primary.identity.canonical_smiles)}</code></td></tr>
-        ${primary.identity.inchi ? `<tr><th>InChI</th><td colspan="3"><code class="wrap-code">${esc(primary.identity.inchi)}</code></td></tr>` : ''}
-        <tr><th>Salt / Counterion</th><td>${esc(primary.identity.salt_form || 'Free base / parent')} ${primary.identity.counterion ? `(${esc(primary.identity.counterion)})` : ''}</td><th>Lineage / PMIDs</th><td>${primary.parent_mol_id ? `Forked from ${esc(primary.parent_mol_id)}` : 'Root entity'}${primary.linked_pmids.length ? ` &middot; PMID: ${esc(primary.linked_pmids.join(', '))}` : ''}</td></tr>
-      </tbody>
-    </table>
-
-    <div class="m2-subhead">2.3 Physicochemical Descriptors &amp; Drug-Likeness (${esc(primary.mol_id)}) ${m2StatusBadge(primary.provenance.props)}</div>
-    <table class="m2-compact-table">
-      <thead>
-        <tr><th>MW (g/mol)</th><th>Exact Mass</th><th>cLogP</th><th>TPSA (&Aring;&sup2;)</th><th>HBD</th><th>HBA</th><th>Rot. Bonds</th><th>Fsp3</th><th>Arom. Rings</th><th>Molar Ref.</th><th>Charge</th><th>Heavy Atoms</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>${primary.props.mw}</td>
-          <td>${primary.props.exact_mass}</td>
-          <td>${primary.props.clogp}</td>
-          <td>${primary.props.tpsa}</td>
-          <td>${primary.props.hbd}</td>
-          <td>${primary.props.hba}</td>
-          <td>${primary.props.rotatable_bonds}</td>
-          <td>${primary.props.fraction_csp3}</td>
-          <td>${primary.props.aromatic_rings}</td>
-          <td>${primary.props.molar_refractivity}</td>
-          <td>${primary.props.formal_charge}</td>
-          <td>${primary.props.heavy_atoms}</td>
-        </tr>
-      </tbody>
-    </table>
-    <p>Overall Lipinski oral drug-likeness status: <strong>${lip ? `${lip.status} (${lip.violations} violation${lip.violations === 1 ? '' : 's'})` : 'Evaluated below'}</strong>.</p>
-    <table class="m2-compact-table">
-      <thead><tr><th>Rule Set</th><th>Violations</th><th>Criteria Detail</th><th>Gate</th></tr></thead>
-      <tbody>${ruleRows}</tbody>
-    </table>
-    ${
-      primary.pains_brenk_alerts.length
-        ? `<p><strong>PAINS / Brenk Structural Alerts:</strong> ${primary.pains_brenk_alerts.map((a) => esc(a)).join('; ')}.</p>`
-        : `<p><strong>PAINS / Brenk Screening:</strong> 0 heuristic alerts triggered ${m2StatusBadge('PASS')}.</p>`
-    }
-
-    <div class="m2-subhead">2.4 ADME Triage &amp; Preformulation Cues ${m2StatusBadge(primary.provenance.adme)}</div>
-    <div class="m2-kv-grid">
-      <div><strong>GI Absorption:</strong> ${esc(primary.adme.gi_absorption)}</div>
-      <div><strong>BBB Permeability:</strong> ${esc(primary.adme.bbb_permeability)}</div>
-      <div><strong>P-gp Substrate Risk:</strong> ${esc(primary.adme.pgp_substrate)}</div>
-      <div><strong>ESOL LogS / Class:</strong> ${primary.adme.log_s} (${esc(primary.adme.solubility_class)})</div>
-      <div><strong>Bioavailability Score:</strong> ${primary.adme.bioavailability_score}</div>
-      <div><strong>CYP Flags:</strong> ${esc(primary.adme.cyp_flags.length ? primary.adme.cyp_flags.join(', ') : 'None flagged')}</div>
-    </div>
-    <ul>
-      <li><strong>Ionizable Group Hint:</strong> ${esc(primary.formulation_cues.ionizable_hint)}</li>
-      <li><strong>pH-Dependent Solubility Note:</strong> ${esc(primary.formulation_cues.ph_solubility_note)}</li>
-      <li><strong>Carrier / Matrix Compatibility Hint:</strong> ${esc(primary.formulation_cues.carrier_hint)}</li>
-      <li><strong>Wet-Lab / Assay Required:</strong> ${esc(primary.formulation_cues.wet_lab_required.join(' · '))}</li>
-    </ul>
-
-    ${chemblBlock}
-
-    <div class="m2-subhead">2.6 Synthetic Accessibility (SA) &amp; CMC Verification Notes ${m2StatusBadge(primary.provenance.synthesis)}</div>
-    <p><strong>Synthetic Accessibility Score:</strong> <strong>${primary.synthesis_notes.sa_score} / 10</strong> (<em>${esc(primary.synthesis_notes.complexity_label)}</em>; heuristic 1 = easy, 10 = complex). <strong>Route / Manufacturing Note:</strong> ${esc(primary.synthesis_notes.route_notes)}</p>
-    <ul>
-      <li><strong>Handling Flags:</strong> ${esc(primary.synthesis_notes.handling_flags.join(' · '))}</li>
-      <li><strong>Recommended CMC / Lab Checks:</strong> ${esc(primary.synthesis_notes.cmc_checks.join(' · '))}</li>
-    </ul>
-    ${
-      primary.indication_notes
-        ? `<p><strong>Researcher Role &amp; Indication Notes:</strong> ${esc(primary.indication_notes)}</p>`
-        : ''
-    }
-    ${
-      primary.validation_warnings.length
-        ? `<p><strong>Validation Warnings:</strong> ${primary.validation_warnings.map((w) => `[${esc(w.severity)}] ${esc(w.message)}`).join(' · ')}</p>`
-        : ''
-    }
-    <p class="m2-links"><strong>External Verification Links:</strong>
-      <a href="${primary.identity.pubchem_cid ? `https://pubchem.ncbi.nlm.nih.gov/compound/${esc(primary.identity.pubchem_cid)}` : `https://pubchem.ncbi.nlm.nih.gov/#query=${qName}`}" target="_blank">PubChem</a> &middot;
-      <a href="https://pubmed.ncbi.nlm.nih.gov/?term=${qName}" target="_blank">PubMed</a> &middot;
-      <a href="https://scholar.google.com/scholar?q=${qName}" target="_blank">Google Scholar</a> &middot;
-      <a href="https://patents.google.com/?q=${qName}+${qSmi.slice(0, 24)}" target="_blank">Google Patents / Prior Art</a>
-    </p>
+    ${allDossiers}
   `;
 }
 
@@ -588,11 +762,14 @@ function openPrintableAcademicPDF(
   .print-toolbar { display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px dashed #cbd5e1; font-family: Arial, sans-serif; }
   .print-btn { background: #ea580c; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; }
   .cover-banner { border-bottom: 2.5px solid #0f172a; padding-bottom: 14px; margin-bottom: 22px; }
+  .cover-top { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+  .brand-logo { width: 76px; height: 76px; object-fit: contain; flex-shrink: 0; border-radius: 10px; background: #070b14; padding: 6px; border: 1.5px solid #ea580c; }
+  .cover-title-wrap { flex: 1; min-width: 0; }
   .brand { font-family: Arial, sans-serif; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #ea580c; font-weight: 700; }
   h1 { font-size: 24px; margin: 4px 0 6px; color: #0f172a; }
-  .subtitle { font-size: 13px; color: #475569; margin: 0 0 12px; }
+  .subtitle { font-size: 13px; color: #475569; margin: 0; }
   .meta-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 20px; font-family: Arial, sans-serif; font-size: 11.5px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; }
-  .experiment-block { margin-bottom: 28px; page-break-inside: avoid; }
+  .experiment-block { margin-bottom: 28px; }
   .exp-header { border-left: 4px solid #ea580c; padding-left: 12px; margin-bottom: 14px; }
   .exp-id { font-family: "Courier New", monospace; font-size: 11px; color: #ea580c; font-weight: 700; }
   h2 { font-size: 19px; margin: 2px 0 4px; color: #0f172a; }
@@ -607,18 +784,28 @@ function openPrintableAcademicPDF(
   .muted { color: #64748b; }
   .signature-row { display: flex; justify-content: space-between; margin-top: 32px; padding-top: 12px; border-top: 1px solid #cbd5e1; font-family: Arial, sans-serif; font-size: 11px; color: #334155; }
   .page-break { page-break-before: always; }
-  .m2-subhead { font-family: Arial, sans-serif; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #0b2a30; background: #f1f5f9; border-left: 3px solid #ea580c; padding: 4px 8px; margin: 12px 0 6px; }
-  .m2-compact-table { font-size: 10px; margin: 6px 0 10px; }
-  .m2-compact-table th, .m2-compact-table td { padding: 4px 6px; vertical-align: top; }
-  .m2-kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 16px; font-family: Arial, sans-serif; font-size: 11px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 7px 10px; margin: 6px 0 8px; }
-  .m2-badge { display: inline-block; font-family: Arial, sans-serif; font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.3px; }
+  .m2-subhead { font-family: Arial, sans-serif; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #0b2a30; background: #f1f5f9; border-left: 3px solid #ea580c; padding: 5px 8px; margin: 0 0 8px; }
+  .m2-entity-dossier { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin: 14px 0; background: #ffffff; page-break-inside: avoid; break-inside: avoid; }
+  .m2-dossier-top { display: flex; gap: 12px; align-items: stretch; margin-bottom: 8px; }
+  .m2-structure-box { width: 235px; flex-shrink: 0; border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff; padding: 6px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+  .m2-structure-svg svg { width: 100%; height: auto; max-height: 150px; display: block; }
+  .m2-structure-cap { font-family: Arial, sans-serif; font-size: 9px; color: #475569; margin-top: 4px; text-align: center; border-top: 1px dashed #e2e8f0; padding-top: 3px; width: 100%; }
+  .m2-identity-col { flex: 1; min-width: 0; }
+  .m2-mini-title { font-family: Arial, sans-serif; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #0b2a30; margin: 8px 0 3px; border-bottom: 1px solid #e2e8f0; padding-bottom: 2px; }
+  .m2-small-p { font-size: 10.5px; margin: 4px 0; text-align: left; }
+  .m2-small-list { font-size: 10.5px; margin: 3px 0 6px; padding-left: 18px; }
+  .m2-small-list li { font-size: 10.5px; margin: 2px 0; text-align: left; }
+  .m2-compact-table { font-size: 9.5px; margin: 4px 0 8px; }
+  .m2-compact-table th, .m2-compact-table td { padding: 3.5px 5px; vertical-align: top; }
+  .m2-kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 16px; font-family: Arial, sans-serif; font-size: 10.5px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 6px 9px; margin: 4px 0 6px; }
+  .m2-badge { display: inline-block; font-family: Arial, sans-serif; font-size: 8.5px; font-weight: 700; padding: 1px 5px; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.3px; vertical-align: middle; }
   .badge-pass { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
   .badge-warn { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
   .badge-err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
   .badge-info { background: #e0f2fe; color: #075985; border: 1px solid #7dd3fc; }
-  .wrap-code { word-break: break-all; white-space: pre-wrap; display: inline-block; max-width: 100%; }
+  .wrap-code { word-break: break-all; white-space: pre-wrap; display: inline-block; max-width: 100%; font-size: 9px; }
   .m2-links a { color: #0369a1; text-decoration: none; font-weight: 600; }
-  @media print { .print-toolbar { display: none; } body { padding: 0; } .m2-subhead { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .m2-badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+  @media print { .print-toolbar { display: none; } body { padding: 0; } .brand-logo, .m2-subhead, .m2-badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 </style>
 </head>
 <body>
@@ -626,9 +813,14 @@ function openPrintableAcademicPDF(
     <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
   </div>
   <header class="cover-banner">
-    <div class="brand">19Bench &middot; Academic Formulation &amp; Analytical Result Report</div>
-    <h1>${esc(docTitle)}</h1>
-    <p class="subtitle">${esc(subtitle)}</p>
+    <div class="cover-top">
+      <img src="${esc(typeof window !== 'undefined' ? `${window.location.origin}/logo-19bench.png` : '/logo-19bench.png')}" alt="19Bench Logo" class="brand-logo" />
+      <div class="cover-title-wrap">
+        <div class="brand">19Bench &middot; Academic Formulation &amp; Analytical Result Report</div>
+        <h1>${esc(docTitle)}</h1>
+        <p class="subtitle">${esc(subtitle)}</p>
+      </div>
+    </div>
     <div class="meta-grid">
       <div><strong>Researcher:</strong> ${esc(researcher?.name || 'Not signed in')}${researcher?.designation ? ` (${esc(researcher.designation)})` : ''}</div>
       <div><strong>Institute:</strong> ${esc(researcher?.institute || '—')}</div>
