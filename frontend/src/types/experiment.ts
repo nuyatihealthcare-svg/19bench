@@ -353,6 +353,125 @@ export interface Module1ScopeLedger {
   candidates: CandidateProblemStatement[];
 }
 
+export type MoleculeSourceType =
+  | 'API_NAME'
+  | 'SMILES_INPUT'
+  | 'PUBCHEM_CID'
+  | 'CAS'
+  | 'PMID_LINKED'
+  | 'DE_NOVO_USER_DESIGN'
+  | 'MIXTURE_MARKER';
+
+export type MoleculeRole =
+  | 'API_DRUG'
+  | 'EXCIPIENT'
+  | 'COFORMER'
+  | 'INTERMEDIATE'
+  | 'BOTANICAL_MARKER'
+  | 'UNCLASSIFIED';
+
+export type PropertyProvenance =
+  | 'COMPUTED'
+  | 'ESTIMATED'
+  | 'ASSUMED'
+  | 'WET_LAB_REQUIRED';
+
+export interface MoleculeIdentity {
+  canonical_smiles: string;
+  isomeric_smiles: string;
+  inchi: string;
+  inchikey: string;
+  iupac_name: string;
+  common_name: string;
+  formula: string;
+  exact_mass: number;
+  pubchem_cid: string;
+  cas: string;
+  salt_form: string;
+  counterion: string;
+  match_status: 'EXACT MATCH' | 'KNOWN ANALOG' | 'NOVEL / UNLISTED';
+  name_provenance?: PropertyProvenance;
+}
+
+export interface MoleculeProps {
+  mw: number;
+  exact_mass: number;
+  clogp: number;
+  tpsa: number;
+  hbd: number;
+  hba: number;
+  rotatable_bonds: number;
+  fraction_csp3: number;
+  aromatic_rings: number;
+  molar_refractivity: number;
+  formal_charge: number;
+  heavy_atoms: number;
+  sa_score: number;
+}
+
+export interface MoleculeRuleCheck {
+  name: string;
+  status: 'PASS' | 'WARN' | 'VIOLATION';
+  detail: string;
+  violations: number;
+}
+
+export interface MoleculeAdme {
+  gi_absorption: 'High' | 'Moderate' | 'Low';
+  bbb_permeability: 'Yes (Probable)' | 'Low / Unlikely';
+  pgp_substrate: 'Low Risk' | 'Moderate Risk' | 'High Risk';
+  cyp_flags: string[];
+  log_s: number;
+  solubility_class: 'Highly Soluble' | 'Soluble' | 'Moderately Soluble' | 'Poorly Soluble' | 'Insoluble';
+  bioavailability_score: number;
+}
+
+export interface MoleculeValidationWarning {
+  severity: 'WARN' | 'VIOLATION';
+  message: string;
+}
+
+export interface Module2Molecule {
+  mol_id: string;
+  version: number;
+  parent_mol_id: string | null;
+  source_type: MoleculeSourceType;
+  role_classification: MoleculeRole;
+  linked_ps_id: string;
+  identity: MoleculeIdentity;
+  props: MoleculeProps;
+  drug_likeness: MoleculeRuleCheck[];
+  pains_brenk_alerts: string[];
+  adme: MoleculeAdme;
+  formulation_cues: {
+    ionizable_hint: string;
+    ph_solubility_note: string;
+    carrier_hint: string;
+    wet_lab_required: string[];
+  };
+  synthesis_notes: {
+    sa_score: number;
+    complexity_label: 'Simple' | 'Moderate' | 'Complex';
+    route_notes: string;
+    handling_flags: string[];
+    cmc_checks: string[];
+  };
+  indication_notes: string;
+  provenance: {
+    identity: PropertyProvenance;
+    props: PropertyProvenance;
+    drug_likeness: PropertyProvenance;
+    adme: PropertyProvenance;
+    formulation_cues: PropertyProvenance;
+    synthesis: PropertyProvenance;
+  };
+  validation_warnings: MoleculeValidationWarning[];
+  linked_pmids: string[];
+  locked_for_downstream: boolean;
+  sdf_3d?: string;
+  updated_at: string;
+}
+
 export interface ExperimentLedger {
   experiment_id: string;
   manual_id?: string;
@@ -363,6 +482,9 @@ export interface ExperimentLedger {
   m1: ProblemScopeData;
   module_1_scope?: Module1ScopeLedger;
   m2: SmilesData;
+  module2_molecules?: Module2Molecule[];
+  active_mol_id?: string;
+  locked_mol_id?: string;
   m3: DockingRun[];
   m4: ToxicityAlert[];
   m5: { mw: number; baselineMgMl: number; entries: SolubilityEntry[] };

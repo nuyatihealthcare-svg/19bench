@@ -1,0 +1,1010 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  CheckCircle2,
+  Copy,
+  FlaskConical,
+  Lock,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import type {
+  ExperimentLedger,
+  Module2Molecule,
+  MoleculeRole,
+  MoleculeSourceType,
+} from '../types/experiment';
+import {
+  buildMoleculeEntity,
+  createInitialModule2Entities,
+  detectInputType,
+  getLockedModule1Scope,
+  getMolColor,
+  lookupPmidChemicals,
+  nextMolId,
+  parseSdfOrMolToGraph,
+  resolveFromPubChem,
+  SALT_OPTIONS,
+  type PmidLookupResult,
+  type SaltOption,
+} from '../services/smilesEngine';
+import { MoleculeViewport } from '../components/MoleculeViewport';
+
+interface Module2MolecularWorkbenchProps {
+  ledger: ExperimentLedger;
+  manualId: string;
+  updateLedger: (updater: (prev: ExperimentLedger) => ExperimentLedger) => void;
+}
+
+type InspectorTab = 'chem' | 'adme' | 'market' | 'synth' | 'compare';
+type RoleFilter = 'ALL' | 'API' | 'EXCIPIENT' | 'INTERMEDIATE';
+
+const ROLE_LABELS: Record<MoleculeRole, string> = {
+  API_DRUG: 'API',
+  EXCIPIENT: 'EXCIPIENT',
+  COFORMER: 'COFORMER',
+  INTERMEDIATE: 'INTERMEDIATE',
+  BOTANICAL_MARKER: 'API',
+  UNCLASSIFIED: 'UNCLASSIFIED',
+};
+
+const QUICK_GROUPS = [
+  { label: '+CH3', add: 'C' },
+  { label: '+OH', add: 'O' },
+  { label: '+NH2', add: 'N' },
+  { label: '+COOH', add: 'C(=O)O' },
+  { label: '+F', add: 'F' },
+  { label: '+OMe', add: 'OC' },
+];
+
+export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps> = ({
+  ledger,
+  manualId,
+  updateLedger,
+}) => {
+  const lockedScope = useMemo(() => getLockedModule1Scope(ledger), [ledger]);
+
+  const entities: Module2Molecule[] = useMemo(() => {
+    if (ledger.module2_molecules && ledger.module2_molecules.length > 0) {
+      return ledger.module2_molecules;
+    }
+    return createInitialModule2Entities(ledger);
+  }, [ledger]);
+
+  const activeMolId = ledger.active_mol_id && entities.some((e) => e.mol_id === ledger.active_mol_id)
+    ? ledger.active_mol_id
+    : entities[0].mol_id;
+
+  const activeMol = useMemo(
+    () => entities.find((e) => e.mol_id === activeMolId) || entities[0],
+    [entities, activeMolId]
+  );
+
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>('ALL');
+  const [resolverInput, setResolverInput] = useState('');
+  const [resolverMode, setResolverMode] = useState<'AUTO' | MoleculeSourceType>('AUTO');
+  const [resolving, setResolving] = useState(false);
+  const [pubchemStatus, setPubchemStatus] = useState<'READY' | 'LIVE' | 'OFFLINE'>('READY');
+  const [pmidResult, setPmidResult] = useState<PmidLookupResult | null>(null);
+  const [editorSmiles, setEditorSmiles] = useState(activeMol.identity.canonical_smiles);
+  const [editorName, setEditorName] = useState(activeMol.identity.common_name);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('chem');
+  const [banner, setBanner] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    setEditorSmiles(activeMol.identity.canonical_smiles);
+    setEditorName(activeMol.identity.common_name);
+  }, [activeMol.mol_id, activeMol.identity.canonical_smiles, activeMol.identity.common_name]);
+
+  const commitEntities = (
+    nextList: Module2Molecule[],
+    nextActiveId?: string,
+    lockedMolId?: string | null
+  ) => {
+    const active = nextList.find((e) => e.mol_id === (nextActiveId || activeMolId)) || nextList[0];
+    updateLedger((prev) => ({
+      ...prev,
+      module2_molecules: nextList,
+      active_mol_id: active.mol_id,
+      locked_mol_id: lockedMolId !== undefined ? (lockedMolId || undefined) : prev.locked_mol_id,
+      molecule_name: lockedMolId === active.mol_id ? active.identity.common_name : prev.molecule_name,
+      m2: {
+        ...prev.m2,
+        compoundName: active.identity.common_name,
+        smiles: active.identity.canonical_smiles,
+        mw: active.props.mw,
+        logP: active.props.clogp,
+        tpsa: active.props.tpsa,
+        hbd: active.props.hbd,
+        hba: active.props.hba,
+        rotatableBonds: active.props.rotatable_bonds,
+        formula: active.identity.formula,
+      },
+    }));
+  };
+
+  const filteredEntities = useMemo(() => {
+    if (roleFilter === 'ALL') return entities;
+    if (roleFilter === 'API') {
+      return entities.filter((e) => e.role_classification === 'API_DRUG' || e.role_classification === 'BOTANICAL_MARKER');
+    }
+    if (roleFilter === 'EXCIPIENT') {
+      return entities.filter((e) => e.role_classification === 'EXCIPIENT' || e.role_classification === 'COFORMER');
+    }
+    return entities.filter((e) => e.role_classification === 'INTERMEDIATE' || e.role_classification === 'UNCLASSIFIED');
+  }, [entities, roleFilter]);
+
+  const handleResolve = async (overrideQuery?: string, forcedMode?: MoleculeSourceType, linkedPmid?: string) => {
+    const q = (overrideQuery ?? resolverInput).trim();
+    if (!q) return;
+    const mode = forcedMode || (resolverMode === 'AUTO' ? detectInputType(q) : resolverMode);
+    setResolving(true);
+    setBanner(null);
+
+    try {
+      // Guardrail: PMID fetches literature chemical mentions ONLY — NEVER fabricates a structure!
+      if (mode === 'PMID_LINKED' && !linkedPmid) {
+        const res = await lookupPmidChemicals(q);
+        setPmidResult(res);
+        if (res.error && res.candidates.length === 0) {
+          setBanner({ kind: 'warn', text: `PMID lookup note: ${res.error}. Never fabricating a structure from a PMID.` });
+        } else {
+          setBanner({
+            kind: 'ok',
+            text: `PMID ${res.pmid} linked: select a chemical below to resolve its structure via PubChem [PMID LINKED].`,
+          });
+        }
+        return;
+      }
+
+      const res = await resolveFromPubChem(q, mode === 'PMID_LINKED' ? 'API_NAME' : mode);
+      if (res.ok && res.data) {
+        setPubchemStatus(res.source === 'PubChem Live' ? 'LIVE' : 'OFFLINE');
+        const newId = nextMolId(entities);
+        const ent = buildMoleculeEntity({
+          molId: newId,
+          version: 1,
+          parentMolId: null,
+          sourceType: linkedPmid ? 'PMID_LINKED' : res.sourceType,
+          role: res.data.role || 'API_DRUG',
+          linkedPsId: lockedScope.psId,
+          smiles: res.data.smiles,
+          commonName: res.data.commonName || q,
+          iupacName: res.data.iupac,
+          pubchemCid: res.data.cid,
+          cas: res.data.cas,
+          inchi: res.data.inchi,
+          inchikey: res.data.inchikey,
+          matchStatus: res.source === 'PubChem Live' ? 'EXACT MATCH' : 'KNOWN ANALOG',
+          nameProvenance: res.source === 'PubChem Live' ? 'COMPUTED' : 'ESTIMATED',
+          propOverrides: res.data.overrides,
+          linkedPmids: linkedPmid ? [linkedPmid] : [],
+          sdf3d: res.data.sdf3d,
+          indicationNotes: lockedScope.indication ? `Linked to ${lockedScope.psId}: ${lockedScope.indication}` : '',
+        });
+        commitEntities([...entities, ent], newId);
+        setBanner({
+          kind: 'ok',
+          text: `Resolved ${ent.identity.common_name} as ${newId} via ${res.source}${linkedPmid ? ` [PMID:${linkedPmid} LINKED]` : ''}.`,
+        });
+        if (!overrideQuery) setResolverInput('');
+      } else {
+        setPubchemStatus('OFFLINE');
+        setBanner({
+          kind: 'warn',
+          text: `Could not resolve "${q}" (${res.error || 'not found'}). Try a canonical SMILES, PubChem CID, or upload .SDF/.MOL.`,
+        });
+      }
+    } finally {
+      setResolving(false);
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    const text = await f.text();
+    const parsed = parseSdfOrMolToGraph(text);
+    if (!parsed) {
+      setBanner({ kind: 'warn', text: `Could not parse structure block from ${f.name}. Ensure valid V2000 .SDF/.MOL.` });
+      return;
+    }
+    const newId = nextMolId(entities);
+    const pseudoSmiles = parsed.atoms.map((a) => a.el).slice(0, 6).join('') || 'CC';
+    const ent = buildMoleculeEntity({
+      molId: newId,
+      version: 1,
+      parentMolId: null,
+      sourceType: 'SMILES_INPUT',
+      role: 'API_DRUG',
+      linkedPsId: lockedScope.psId,
+      smiles: activeMol.identity.canonical_smiles || pseudoSmiles,
+      commonName: f.name.replace(/\.(sdf|mol|mol2)$/i, ''),
+      matchStatus: 'NOVEL / UNLISTED',
+      nameProvenance: 'ESTIMATED',
+      sdf3d: text.includes('M  END') ? text : undefined,
+      indicationNotes: `Uploaded from ${f.name}`,
+    });
+    commitEntities([...entities, ent], newId);
+    setBanner({ kind: 'ok', text: `Loaded 3D coordinates from ${f.name} into ${newId}.` });
+  };
+
+  const handleAddSalt = (salt: SaltOption) => {
+    const base = editorSmiles.trim().split('.')[0] || editorSmiles.trim();
+    const nextSmiles = `${base}.${salt.smilesFragment}`;
+    setEditorSmiles(nextSmiles);
+    if (!editorName.toLowerCase().includes(salt.counterionName.toLowerCase())) {
+      setEditorName(`${editorName.replace(/\s*\(.*salt\)/i, '').trim()} ${salt.saltLabel}`);
+    }
+    setBanner({
+      kind: 'ok',
+      text: `Appended ${salt.label} (${salt.counterionName}) to editor. Click "Save as New Entity" to fork from ${activeMol.mol_id}.`,
+    });
+  };
+
+  const handleSaveNewEntity = (saltOverride?: SaltOption) => {
+    const smi = editorSmiles.trim();
+    if (!smi) return;
+    const newId = nextMolId(entities);
+    const hasSalt = smi.includes('.') || Boolean(saltOverride);
+    const forked = buildMoleculeEntity({
+      molId: newId,
+      version: 1,
+      parentMolId: activeMol.mol_id,
+      sourceType: 'DE_NOVO_USER_DESIGN',
+      role: activeMol.role_classification,
+      linkedPsId: lockedScope.psId,
+      smiles: smi,
+      commonName: editorName.trim() || `${activeMol.identity.common_name} Analog`,
+      iupacName: `Estimated analog of ${activeMol.identity.common_name}`,
+      saltForm: saltOverride?.saltLabel || (hasSalt ? 'Salt / Multi-component' : 'Free base / Neutral'),
+      counterion: saltOverride?.counterionName || (hasSalt ? smi.split('.').slice(1).join(', ') : 'None'),
+      matchStatus: 'NOVEL / UNLISTED',
+      nameProvenance: 'ESTIMATED',
+      linkedPmids: activeMol.linked_pmids,
+      indicationNotes: activeMol.indication_notes,
+    });
+    commitEntities([...entities, forked], newId);
+    setBanner({
+      kind: 'ok',
+      text: `Forked ${newId} (parent: ${activeMol.mol_id}) as DE_NOVO_USER_DESIGN.`,
+    });
+  };
+
+  const handleCloneAsSalt = () => {
+    const newId = nextMolId(entities);
+    const base = activeMol.identity.canonical_smiles.split('.')[0];
+    const forked = buildMoleculeEntity({
+      molId: newId,
+      version: 1,
+      parentMolId: activeMol.mol_id,
+      sourceType: 'DE_NOVO_USER_DESIGN',
+      role: activeMol.role_classification,
+      linkedPsId: lockedScope.psId,
+      smiles: `${base}.[Cl-]`,
+      commonName: `${activeMol.identity.common_name} (Salt)`,
+      iupacName: `Estimated chloride salt of ${activeMol.identity.common_name}`,
+      saltForm: 'Chloride Salt',
+      counterion: 'Chloride',
+      matchStatus: 'NOVEL / UNLISTED',
+      nameProvenance: 'ESTIMATED',
+      linkedPmids: activeMol.linked_pmids,
+      indicationNotes: activeMol.indication_notes,
+    });
+    commitEntities([...entities, forked], newId);
+    setBanner({ kind: 'ok', text: `Cloned ${activeMol.mol_id} → ${newId} (Salt, parent_mol_id: ${activeMol.mol_id}).` });
+  };
+
+  const handleDeleteMol = (molId: string) => {
+    if (entities.length <= 1) return;
+    const next = entities.filter((e) => e.mol_id !== molId);
+    commitEntities(next, next[0].mol_id, ledger.locked_mol_id === molId ? null : undefined);
+  };
+
+  const handleLockMol = (molId: string) => {
+    const next = entities.map((e) => ({
+      ...e,
+      locked_for_downstream: e.mol_id === molId,
+    }));
+    commitEntities(next, molId, molId);
+    setBanner({ kind: 'ok', text: `Locked ${molId} for downstream Module 3 (Docking) & Module 4 (Toxicity).` });
+  };
+
+  const handleUpdateRoleOrNote = (patch: Partial<Pick<Module2Molecule, 'role_classification' | 'indication_notes'>>) => {
+    const next = entities.map((e) =>
+      e.mol_id === activeMol.mol_id ? { ...e, ...patch, updated_at: new Date().toISOString() } : e
+    );
+    commitEntities(next, activeMol.mol_id);
+  };
+
+  const statusChip = (status: 'PASS' | 'WARN' | 'VIOLATION') =>
+    status === 'PASS' ? 'ws-chip-ok' : status === 'WARN' ? 'ws-chip-warn' : 'ws-chip-err';
+
+  const provChip = (p: string) =>
+    p === 'COMPUTED' ? 'ws-chip-ok' : p === 'ESTIMATED' ? 'ws-chip-warn' : 'ws-tag';
+
+  const qName = encodeURIComponent(activeMol.identity.common_name || activeMol.identity.canonical_smiles);
+  const qSmi = encodeURIComponent(activeMol.identity.canonical_smiles);
+
+  return (
+    <div className="space-y-2 text-[#e4ebf2]">
+      {/* 1. Compact Telemetry Strip */}
+      <div className="rounded-[2px] bg-[#10171f] border border-[#263340] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] font-mono">
+          <span className="text-[#788b9e]">MAN: <strong className="text-[#e4ebf2]">{manualId}</strong></span>
+          <span className="text-[#788b9e]">EXP_ID: <strong className="text-[#F5A623]">{ledger.experiment_id}</strong></span>
+          <span className="ws-tag text-[#72dce5] border-[#19515a] bg-[#0B2A30]">
+            LOCKED SCOPE: {lockedScope.psId}
+          </span>
+          <span className="ws-tag" style={{ color: getMolColor(activeMol.mol_id).text, borderColor: getMolColor(activeMol.mol_id).border, backgroundColor: getMolColor(activeMol.mol_id).bg }}>
+            ACTIVE MOLECULE: {activeMol.mol_id}
+          </span>
+          <span className="ws-tag text-[#6ee0b0] border-[#266b51] bg-[#102a21]">
+            PubChem {pubchemStatus === 'LIVE' ? 'Live' : 'Ready'}
+          </span>
+          <span className="ws-tag">RDKit Engine</span>
+          <span className="ws-tag">ChEMBL Ref</span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => handleLockMol(activeMol.mol_id)}
+          className={`px-3 py-1 text-[11px] font-mono font-bold inline-flex items-center gap-1.5 transition ${
+            ledger.locked_mol_id === activeMol.mol_id
+              ? 'bg-[#0B2A30] border border-[#19515a] text-[#72dce5]'
+              : 'ws-primary-action'
+          }`}
+        >
+          <Lock className="w-3.5 h-3.5" />
+          {ledger.locked_mol_id === activeMol.mol_id
+            ? `${activeMol.mol_id} Locked for Modules 3–19`
+            : `Lock ${activeMol.mol_id} for Modules 3–19`}
+        </button>
+      </div>
+
+      {banner && (
+        <div
+          className={`px-3 py-1.5 text-[11px] font-mono flex items-center gap-2 border ${
+            banner.kind === 'ok'
+              ? 'ws-chip-ok'
+              : banner.kind === 'warn'
+              ? 'ws-chip-warn'
+              : 'ws-chip-err'
+          }`}
+        >
+          {banner.kind === 'ok' ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+          <span>{banner.text}</span>
+        </div>
+      )}
+
+      {/* 2. Top Candidate Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111820] border border-[#263340] px-2.5 py-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {filteredEntities.map((e, idx) => {
+            const isAct = e.mol_id === activeMol.mol_id;
+            const col = getMolColor(e.mol_id, idx);
+            const isSalt = e.identity.canonical_smiles.includes('.');
+            return (
+              <button
+                key={e.mol_id}
+                type="button"
+                onClick={() => commitEntities(entities, e.mol_id)}
+                style={{
+                  backgroundColor: isAct ? col.bg : '#141c24',
+                  borderColor: isAct ? col.solid : '#263340',
+                  color: isAct ? col.text : '#b5c3d1',
+                }}
+                className="px-2 py-1 text-[10.5px] font-mono border inline-flex items-center gap-1.5 rounded-[2px] hover:border-[#F5A623]"
+              >
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: col.solid }} />
+                <strong>{e.mol_id}</strong>
+                <span className="opacity-75">v{e.version}</span>
+                {isSalt && <span className="text-[9px] text-[#F5A623]">(Salt)</span>}
+                {ledger.locked_mol_id === e.mol_id && <Lock className="w-2.5 h-2.5 text-[#2ea873]" />}
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => {
+              const newId = nextMolId(entities);
+              const fresh = buildMoleculeEntity({
+                molId: newId,
+                version: 1,
+                parentMolId: null,
+                sourceType: 'DE_NOVO_USER_DESIGN',
+                role: 'API_DRUG',
+                linkedPsId: lockedScope.psId,
+                smiles: 'CCO',
+                commonName: `New Entity ${newId}`,
+                matchStatus: 'NOVEL / UNLISTED',
+              });
+              commitEntities([...entities, fresh], newId);
+            }}
+            className="ws-btn px-2 py-1 inline-flex items-center gap-1"
+          >
+            <Plus className="w-3 h-3" /> New Molecule
+          </button>
+          <button
+            type="button"
+            onClick={handleCloneAsSalt}
+            className="ws-btn px-2 py-1 inline-flex items-center gap-1"
+          >
+            <Copy className="w-3 h-3" /> Clone as Salt/Analog
+          </button>
+          {entities.length > 1 && (
+            <button
+              type="button"
+              onClick={() => handleDeleteMol(activeMol.mol_id)}
+              className="ws-btn px-2 py-1 text-[#f28f9b] inline-flex items-center"
+              title={`Delete ${activeMol.mol_id}`}
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex border border-[#263340] bg-[#0b1016]">
+            {(['ALL', 'API', 'EXCIPIENT', 'INTERMEDIATE'] as RoleFilter[]).map((rf) => (
+              <button
+                key={rf}
+                type="button"
+                onClick={() => setRoleFilter(rf)}
+                className={`px-2 py-0.5 text-[9.5px] font-mono transition ${
+                  roleFilter === rf
+                    ? 'bg-[#F5A623] text-[#101316] font-bold'
+                    : 'text-[#788b9e] hover:text-[#e4ebf2]'
+                }`}
+              >
+                {rf}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setInspectorTab('compare')}
+            className="ws-btn px-2.5 py-1 text-[#72dce5]"
+          >
+            Compare ({entities.length})
+          </button>
+        </div>
+      </div>
+
+      {/* 3. Two-Column Instrument Workbench */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2">
+        {/* LEFT COLUMN — Resolver, 2D/3D Viewport & SMILES/Salt Editor */}
+        <div className="lg:col-span-6 space-y-2">
+          {/* Multi-Mode Resolver */}
+          <div className="ws-panel p-2.5 space-y-2">
+            <div className="flex items-center justify-between border-b border-[#263340] pb-1.5">
+              <span className="ws-title-font text-[11px] uppercase tracking-wider text-[#e4ebf2] inline-flex items-center gap-1.5">
+                <Search className="w-3.5 h-3.5 text-[#F5A623]" /> Multi-Mode Compound Resolver
+              </span>
+              <label className="ws-btn px-2 py-0.5 inline-flex items-center gap-1 cursor-pointer">
+                <Upload className="w-3 h-3 text-[#F5A623]" /> Upload .SDF/.MOL/.MOL2
+                <input type="file" accept=".sdf,.mol,.mol2" className="hidden" onChange={handleFileUpload} />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <select
+                value={resolverMode}
+                onChange={(e) => setResolverMode(e.target.value as 'AUTO' | MoleculeSourceType)}
+                className="ws-select px-2 py-1 text-[11px]"
+              >
+                <option value="AUTO">Auto Detect</option>
+                <option value="API_NAME">API / Name</option>
+                <option value="SMILES_INPUT">SMILES</option>
+                <option value="PUBCHEM_CID">PubChem CID</option>
+                <option value="CAS">CAS Number</option>
+                <option value="PMID_LINKED">PubMed ID (PMID)</option>
+              </select>
+              <input
+                value={resolverInput}
+                onChange={(e) => setResolverInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleResolve()}
+                placeholder="Name (curcumin), SMILES, CID (969516), CAS (458-37-7), or PMID:35124810"
+                className="flex-1 min-w-[180px] px-2.5 py-1 text-xs"
+              />
+              <button
+                type="button"
+                disabled={resolving || !resolverInput.trim()}
+                onClick={() => handleResolve()}
+                className="ws-btn-amber px-3 py-1 inline-flex items-center gap-1"
+              >
+                {resolving ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3" />}
+                Resolve
+              </button>
+            </div>
+
+            {/* PMID Guardrail Candidate Picker */}
+            {pmidResult && (
+              <div className="ws-well p-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-mono">
+                  <span className="text-[#F5A623] font-semibold">
+                    [PMID LINKED] PMID:{pmidResult.pmid} — {pmidResult.title.slice(0, 72)}
+                  </span>
+                  <button type="button" onClick={() => setPmidResult(null)} className="text-[#788b9e] hover:text-white">×</button>
+                </div>
+                <p className="text-[10px] text-[#788b9e]">
+                  Guardrail: Structures are never fabricated directly from a PMID. Select a mentioned compound to resolve via PubChem:
+                </p>
+                {pmidResult.candidates.length === 0 ? (
+                  <div className="text-[10px] text-[#f6c465] font-mono">No chemical tags extracted from XML. Enter a compound name or SMILES manually.</div>
+                ) : (
+                  <div className="flex flex-wrap gap-1">
+                    {pmidResult.candidates.map((c) => (
+                      <button
+                        key={`${c.kind}-${c.name}`}
+                        type="button"
+                        onClick={() => handleResolve(c.name, 'API_NAME', pmidResult.pmid)}
+                        className="px-2 py-0.5 text-[10px] font-mono border border-[#266b51] bg-[#102a21] text-[#6ee0b0] hover:border-[#F5A623]"
+                      >
+                        {c.name} <span className="opacity-70">[{c.kind}]</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Interactive 2D / 3D Structure Viewport */}
+          <MoleculeViewport molecule={activeMol} />
+
+          {/* SMILES Editor & Salt Builder */}
+          <div className="ws-panel p-2.5 space-y-2">
+            <div className="flex items-center justify-between border-b border-[#263340] pb-1.5">
+              <span className="ws-title-font text-[11px] uppercase tracking-wider text-[#e4ebf2] inline-flex items-center gap-1.5">
+                <FlaskConical className="w-3.5 h-3.5 text-[#F5A623]" /> SMILES Editor &amp; Salt Builder
+              </span>
+              {activeMol.parent_mol_id && (
+                <span className="ws-tag text-[#F5A623] border-[#6b4d16] bg-[#241a09]">
+                  PARENT: {activeMol.parent_mol_id}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+              <div className="sm:col-span-1">
+                <label className="block text-[9.5px] font-mono text-[#788b9e] mb-0.5">ENTITY NAME</label>
+                <input
+                  value={editorName}
+                  onChange={(e) => setEditorName(e.target.value)}
+                  className="w-full px-2 py-1 text-[11px]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[9.5px] font-mono text-[#788b9e] mb-0.5">CANONICAL / EDITABLE SMILES</label>
+                <input
+                  value={editorSmiles}
+                  onChange={(e) => setEditorSmiles(e.target.value)}
+                  className="w-full px-2 py-1 text-[11px] font-mono"
+                />
+              </div>
+            </div>
+
+            {/* Quick Functional Groups */}
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[9.5px] font-mono text-[#788b9e] mr-1">GROUPS:</span>
+              {QUICK_GROUPS.map((g) => (
+                <button
+                  key={g.label}
+                  type="button"
+                  onClick={() => setEditorSmiles((s) => `${s.trim()}${g.add}`)}
+                  className="px-1.5 py-0.5 text-[9.5px] font-mono bg-[#10171f] border border-[#263340] text-[#b5c3d1] hover:border-[#F5A623]"
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Salt / Counterion Quick-Append */}
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[9.5px] font-mono text-[#788b9e] mr-1">SALTS:</span>
+              {SALT_OPTIONS.map((salt) => (
+                <button
+                  key={salt.id}
+                  type="button"
+                  onClick={() => handleAddSalt(salt)}
+                  className="px-1.5 py-0.5 text-[9.5px] font-mono bg-[#0B2A30] border border-[#19515a] text-[#72dce5] hover:border-[#F5A623]"
+                >
+                  {salt.label}
+                </button>
+              ))}
+            </div>
+
+            {activeMol.validation_warnings.length > 0 && (
+              <div className="space-y-1">
+                {activeMol.validation_warnings.map((w, i) => (
+                  <div key={i} className={`px-2 py-1 text-[10px] font-mono ${w.severity === 'VIOLATION' ? 'ws-chip-err' : 'ws-chip-warn'}`}>
+                    [{w.severity}] {w.message}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => handleSaveNewEntity()}
+                className="ws-btn-amber px-3 py-1.5 inline-flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Save as New Entity ({nextMolId(entities)})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const updated = buildMoleculeEntity({
+                    molId: activeMol.mol_id,
+                    version: activeMol.version + 1,
+                    parentMolId: activeMol.parent_mol_id,
+                    sourceType: 'DE_NOVO_USER_DESIGN',
+                    role: activeMol.role_classification,
+                    linkedPsId: lockedScope.psId,
+                    smiles: editorSmiles.trim(),
+                    commonName: editorName.trim() || activeMol.identity.common_name,
+                    matchStatus: 'NOVEL / UNLISTED',
+                    nameProvenance: 'ESTIMATED',
+                    linkedPmids: activeMol.linked_pmids,
+                    indicationNotes: activeMol.indication_notes,
+                  });
+                  commitEntities(entities.map((e) => (e.mol_id === activeMol.mol_id ? updated : e)), activeMol.mol_id);
+                  setBanner({ kind: 'ok', text: `Updated ${activeMol.mol_id} to v${updated.version} (canonicalized & re-scored).` });
+                }}
+                className="ws-btn px-3 py-1.5"
+              >
+                Update {activeMol.mol_id} (v{activeMol.version + 1})
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN — Pinned Phosphor-Slate Summary + 5 Tabbed Panels */}
+        <div className="lg:col-span-6 space-y-2">
+          {/* Pinned #0B2A30 Phosphor-Slate Identity Card */}
+          <div className="ws-summary-phosphor p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="ws-phosphor-label">{activeMol.mol_id} · {activeMol.identity.common_name}</span>
+                <span className="ws-tag text-[#F5A623] border-[#6b4d16] bg-[#241a09]">
+                  {ROLE_LABELS[activeMol.role_classification]}
+                </span>
+                <span className={`px-1.5 py-0.5 text-[9.5px] font-mono font-bold ${
+                  activeMol.identity.match_status === 'EXACT MATCH' ? 'ws-chip-ok' :
+                  activeMol.identity.match_status === 'KNOWN ANALOG' ? 'ws-chip-warn' : 'ws-chip-err'
+                }`}>
+                  {activeMol.identity.match_status}
+                </span>
+              </div>
+              <span className="text-[9.5px] font-mono text-[#72dce5]">
+                {activeMol.source_type}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10.5px] font-mono border-t border-[#19515a] pt-2">
+              <div><span className="text-[#788b9e] block text-[9px]">FORMULA</span><strong>{activeMol.identity.formula}</strong></div>
+              <div><span className="text-[#788b9e] block text-[9px]">MW (g/mol)</span><strong>{activeMol.props.mw}</strong></div>
+              <div><span className="text-[#788b9e] block text-[9px]">INCHIKEY</span><strong className="truncate block" title={activeMol.identity.inchikey}>{activeMol.identity.inchikey}</strong></div>
+              <div><span className="text-[#788b9e] block text-[9px]">PUBCHEM CID</span><strong>{activeMol.identity.pubchem_cid || 'UNLISTED'}</strong></div>
+            </div>
+
+            <div className="text-[10px] font-mono text-[#b5c3d1] bg-[#081d22] border border-[#19515a] px-2 py-1 truncate" title={activeMol.identity.canonical_smiles}>
+              SMILES: <span className="text-[#72dce5]">{activeMol.identity.canonical_smiles}</span>
+            </div>
+
+            <div className="text-[9.5px] text-[#8fa9b3] leading-snug">
+              <strong>Provenance Notice:</strong> Descriptors &amp; rule checks are <span className="text-[#6ee0b0]">COMPUTED</span> deterministically; ADME, formulation cues, SA route notes, and edited compound names are <span className="text-[#f6c465]">ESTIMATED</span>. Confirm polymorphs, salt solubility, and toxicity experimentally.
+            </div>
+          </div>
+
+          {/* Inspector Tab Bar */}
+          <div className="ws-panel p-2.5 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1 border-b border-[#263340] pb-2">
+              {([
+                { id: 'chem' as const, label: 'Chemistry & Props' },
+                { id: 'adme' as const, label: 'ADME & Role' },
+                { id: 'market' as const, label: 'Market & Novelty' },
+                { id: 'synth' as const, label: 'Synthesis & Mfg' },
+                { id: 'compare' as const, label: `Compare (${entities.length})` },
+              ]).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setInspectorTab(t.id)}
+                  className={`px-2.5 py-1 text-[10.5px] font-mono border rounded-[2px] transition ${
+                    inspectorTab === t.id
+                      ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
+                      : 'bg-[#10171f] text-[#b5c3d1] border-[#263340] hover:border-[#F5A623]/60'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Tab 1: Chemistry & Props */}
+            {inspectorTab === 'chem' && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-mono uppercase text-[#788b9e]">Physicochemical Descriptors</span>
+                  <span className={`px-1.5 py-0.5 text-[9px] font-mono ${provChip(activeMol.provenance.props)}`}>COMPUTED</span>
+                </div>
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 text-[10.5px] font-mono">
+                  {[
+                    ['MW', `${activeMol.props.mw}`],
+                    ['Exact Mass', `${activeMol.props.exact_mass}`],
+                    ['cLogP', `${activeMol.props.clogp}`],
+                    ['TPSA (Å²)', `${activeMol.props.tpsa}`],
+                    ['HBD', `${activeMol.props.hbd}`],
+                    ['HBA', `${activeMol.props.hba}`],
+                    ['Rot. Bonds', `${activeMol.props.rotatable_bonds}`],
+                    ['Fsp3', `${activeMol.props.fraction_csp3}`],
+                    ['Arom. Rings', `${activeMol.props.aromatic_rings}`],
+                    ['Molar Ref.', `${activeMol.props.molar_refractivity}`],
+                    ['Charge', `${activeMol.props.formal_charge}`],
+                    ['Heavy Atoms', `${activeMol.props.heavy_atoms}`],
+                  ].map(([k, v]) => (
+                    <div key={k} className="ws-well px-2 py-1.5">
+                      <div className="text-[9px] text-[#788b9e]">{k}</div>
+                      <div className="font-semibold text-[#e4ebf2]">{v}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Drug-Likeness Rules */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase text-[#788b9e]">Drug-Likeness &amp; Structural Alerts</div>
+                  {activeMol.drug_likeness.map((r) => (
+                    <div key={r.name} className="flex items-center justify-between gap-2 ws-well px-2.5 py-1.5 text-[11px] font-mono">
+                      <div>
+                        <span className="font-semibold text-[#e4ebf2]">{r.name}</span>
+                        <span className="text-[10px] text-[#788b9e] ml-2">{r.detail}</span>
+                      </div>
+                      <span className={`px-1.5 py-0.5 text-[9.5px] font-bold shrink-0 ${statusChip(r.status)}`}>{r.status}</span>
+                    </div>
+                  ))}
+                  {activeMol.pains_brenk_alerts.length > 0 ? (
+                    activeMol.pains_brenk_alerts.map((al, i) => (
+                      <div key={i} className="px-2.5 py-1 text-[10px] font-mono ws-chip-warn">{al}</div>
+                    ))
+                  ) : (
+                    <div className="px-2.5 py-1 text-[10px] font-mono ws-chip-ok">PAINS / Brenk Screening: 0 heuristic alerts triggered [PASS]</div>
+                  )}
+                </div>
+
+                {/* Formulation Cues */}
+                <div className="ws-well p-2.5 space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono uppercase text-[#72dce5]">Formulation Cues</span>
+                    <span className="px-1.5 py-0.5 text-[9px] font-mono ws-chip-warn">ESTIMATED</span>
+                  </div>
+                  <div><strong>Ionizable Hint:</strong> {activeMol.formulation_cues.ionizable_hint}</div>
+                  <div><strong>pH / Solubility:</strong> {activeMol.formulation_cues.ph_solubility_note}</div>
+                  <div><strong>Carrier Fit:</strong> {activeMol.formulation_cues.carrier_hint}</div>
+                  <div className="pt-1 border-t border-[#263340] text-[10px] font-mono text-[#f6c465]">
+                    WET-LAB / ASSAY REQUIRED: {activeMol.formulation_cues.wet_lab_required.join(' · ')}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Tab 2: ADME & Role */}
+            {inspectorTab === 'adme' && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-mono uppercase text-[#788b9e]">ADME Triage Tiles</span>
+                  <span className="px-1.5 py-0.5 text-[9px] font-mono ws-chip-warn">ESTIMATED</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px] font-mono">
+                  <div className="ws-well p-2"><div className="text-[9px] text-[#788b9e]">GI ABSORPTION</div><strong className={activeMol.adme.gi_absorption === 'High' ? 'text-[#6ee0b0]' : 'text-[#f6c465]'}>{activeMol.adme.gi_absorption}</strong></div>
+                  <div className="ws-well p-2"><div className="text-[9px] text-[#788b9e]">BBB PERMEABILITY</div><strong>{activeMol.adme.bbb_permeability}</strong></div>
+                  <div className="ws-well p-2"><div className="text-[9px] text-[#788b9e]">P-GP SUBSTRATE</div><strong>{activeMol.adme.pgp_substrate}</strong></div>
+                  <div className="ws-well p-2"><div className="text-[9px] text-[#788b9e]">ESOL LogS</div><strong>{activeMol.adme.log_s}</strong><div className="text-[9px] text-[#72dce5]">{activeMol.adme.solubility_class}</div></div>
+                  <div className="ws-well p-2"><div className="text-[9px] text-[#788b9e]">BIOAVAIL. SCORE</div><strong className="text-[#F5A623]">{activeMol.adme.bioavailability_score}</strong></div>
+                  <div className="ws-well p-2"><div className="text-[9px] text-[#788b9e]">CYP FLAGS</div><strong className="text-[10px]">{activeMol.adme.cyp_flags.length ? activeMol.adme.cyp_flags.join(', ') : 'None flagged'}</strong></div>
+                </div>
+
+                <div className="ws-well p-2.5 space-y-2">
+                  <div className="text-[10px] font-mono uppercase text-[#72dce5]">Final Role &amp; Indication Disposition</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[9.5px] font-mono text-[#788b9e] mb-0.5">ASSIGNED ROLE</label>
+                      <select
+                        value={activeMol.role_classification}
+                        onChange={(e) => handleUpdateRoleOrNote({ role_classification: e.target.value as MoleculeRole })}
+                        className="w-full px-2 py-1 text-xs"
+                      >
+                        <option value="API_DRUG">API / Medicine</option>
+                        <option value="BOTANICAL_MARKER">Botanical Marker</option>
+                        <option value="EXCIPIENT">Excipient</option>
+                        <option value="COFORMER">Co-former</option>
+                        <option value="INTERMEDIATE">Intermediate</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[9.5px] font-mono text-[#788b9e] mb-0.5">LINKED MODULE 1 SCOPE</label>
+                      <div className="px-2 py-1 text-xs font-mono bg-[#0B2A30] border border-[#19515a] text-[#72dce5]">
+                        {lockedScope.psId} · {lockedScope.indication || 'Active Indication'}
+                      </div>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[9.5px] font-mono text-[#788b9e] mb-0.5">INDICATION / FORMULATION NOTES</label>
+                    <textarea
+                      rows={2}
+                      value={activeMol.indication_notes}
+                      onChange={(e) => handleUpdateRoleOrNote({ indication_notes: e.target.value })}
+                      className="w-full px-2 py-1 text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Tab 3: Market & Novelty */}
+            {inspectorTab === 'market' && (
+              <div className="space-y-2.5 text-[11px]">
+                <div className="ws-summary-phosphor p-2.5 space-y-1">
+                  <div className="ws-phosphor-label">Identity vs. Formulation Novelty Separation</div>
+                  <p className="text-[#d5e0eb] leading-relaxed">
+                    Module 1 tracks <strong>formulation / indication novelty</strong> ({lockedScope.psId}). Module 2 isolates <strong>chemical entity identity</strong> ({activeMol.identity.match_status}). Never interpret structural novelty as legal patentability or Freedom-to-Operate (FTO).
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <a
+                    href={activeMol.identity.pubchem_cid ? `https://pubchem.ncbi.nlm.nih.gov/compound/${activeMol.identity.pubchem_cid}` : `https://pubchem.ncbi.nlm.nih.gov/#query=${qName}`}
+                    target="_blank" rel="noreferrer"
+                    className="ws-btn px-3 py-2 flex items-center justify-between text-[#6ee0b0]"
+                  >
+                    Verify on PubChem <ArrowUpRight className="w-3.5 h-3.5" />
+                  </a>
+                  <a
+                    href={`https://pubmed.ncbi.nlm.nih.gov/?term=${qName}`}
+                    target="_blank" rel="noreferrer"
+                    className="ws-btn px-3 py-2 flex items-center justify-between text-[#72dce5]"
+                  >
+                    Verify on PubMed <ArrowUpRight className="w-3.5 h-3.5" />
+                  </a>
+                  <a
+                    href={`https://scholar.google.com/scholar?q=${qName}`}
+                    target="_blank" rel="noreferrer"
+                    className="ws-btn px-3 py-2 flex items-center justify-between text-[#F5A623]"
+                  >
+                    Verify on Google Scholar <ArrowUpRight className="w-3.5 h-3.5" />
+                  </a>
+                  <a
+                    href={`https://patents.google.com/?q=${qName}+${qSmi.slice(0, 24)}`}
+                    target="_blank" rel="noreferrer"
+                    className="ws-btn px-3 py-2 flex items-center justify-between text-[#b5c3d1]"
+                  >
+                    Verify on Espacenet / Patents <ArrowUpRight className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+
+                <div className="ws-well p-2.5 text-[10.5px] text-[#b5c3d1]">
+                  <strong>Prior-Art Screening Note:</strong> Current entity match tier is{' '}
+                  <span className="font-mono text-[#F5A623]">{activeMol.identity.match_status}</span>.
+                  {activeMol.parent_mol_id ? ` Forked from ${activeMol.parent_mol_id} — compare physicochemical deltas in the Compare tab.` : ' Verify exact stereochemistry and salt patents before filing.'}
+                </div>
+              </div>
+            )}
+
+            {/* Tab 4: Synthesis & Mfg */}
+            {inspectorTab === 'synth' && (
+              <div className="space-y-2.5 text-[11px]">
+                <div className="ws-well p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[9.5px] font-mono text-[#788b9e]">SYNTHETIC ACCESSIBILITY (SA SCORE, 1=EASY, 10=HARD)</div>
+                    <div className="text-xl font-mono font-bold text-[#F5A623]">
+                      {activeMol.synthesis_notes.sa_score} <span className="text-xs text-[#b5c3d1]">/ 10 · {activeMol.synthesis_notes.complexity_label}</span>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 text-[9.5px] font-mono ws-chip-ok">COMPUTED HEURISTIC</span>
+                </div>
+
+                <div className="ws-well p-2.5 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono uppercase text-[#72dce5]">Route &amp; Manufacturing Notes</span>
+                    <span className="px-1.5 py-0.5 text-[9px] font-mono ws-chip-warn">ESTIMATED</span>
+                  </div>
+                  <p className="text-[#d5e0eb]">{activeMol.synthesis_notes.route_notes}</p>
+                </div>
+
+                <div className="ws-well p-2.5 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-[#f6c465]">Functional-Group Handling Flags</div>
+                  {activeMol.synthesis_notes.handling_flags.map((h, i) => (
+                    <div key={i} className="text-[#d5e0eb]">• {h}</div>
+                  ))}
+                </div>
+
+                <div className="ws-well p-2.5 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-[#6ee0b0]">Recommended CMC / Lab Checks</div>
+                  {activeMol.synthesis_notes.cmc_checks.map((c, i) => (
+                    <div key={i} className="text-[#d5e0eb]">• {c}</div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Tab 5: Compare (N) */}
+            {inspectorTab === 'compare' && (
+              <div className="space-y-2">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[10.5px] text-left">
+                    <thead>
+                      <tr>
+                        <th className="py-1.5 pr-2">ID</th>
+                        <th className="py-1.5 pr-2">MW</th>
+                        <th className="py-1.5 pr-2">cLogP</th>
+                        <th className="py-1.5 pr-2">TPSA</th>
+                        <th className="py-1.5 pr-2">Ro5</th>
+                        <th className="py-1.5 pr-2">SA</th>
+                        <th className="py-1.5 pr-2">Role</th>
+                        <th className="py-1.5 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {entities.map((e, idx) => {
+                        const col = getMolColor(e.mol_id, idx);
+                        const lip = e.drug_likeness.find((d) => d.name === 'Lipinski Ro5');
+                        return (
+                          <tr key={e.mol_id} className="border-b border-[#263340]">
+                            <td className="py-1.5 pr-2 font-mono font-bold" style={{ color: col.text }}>
+                              {e.mol_id}
+                              {e.parent_mol_id && <span className="text-[9px] text-[#788b9e] block">↳ {e.parent_mol_id}</span>}
+                            </td>
+                            <td className="py-1.5 pr-2">{e.props.mw}</td>
+                            <td className="py-1.5 pr-2">{e.props.clogp}</td>
+                            <td className="py-1.5 pr-2">{e.props.tpsa}</td>
+                            <td className="py-1.5 pr-2">
+                              <span className={`px-1 py-0.5 text-[9px] ${statusChip(lip?.status || 'PASS')}`}>
+                                {lip?.violations ?? 0}v
+                              </span>
+                            </td>
+                            <td className="py-1.5 pr-2">{e.props.sa_score}</td>
+                            <td className="py-1.5 pr-2 text-[9.5px]">{ROLE_LABELS[e.role_classification]}</td>
+                            <td className="py-1.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleLockMol(e.mol_id)}
+                                className={ledger.locked_mol_id === e.mol_id ? 'ws-chip-ok px-2 py-0.5 text-[9.5px]' : 'ws-btn-amber px-2 py-0.5 text-[9.5px]'}
+                              >
+                                {ledger.locked_mol_id === e.mol_id ? 'LOCKED' : `Lock ${e.mol_id}`}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Slim Module 2 Status Bar */}
+      <div className="bg-[#10171f] border border-[#263340] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[#788b9e]">
+        <div className="flex flex-wrap items-center gap-3">
+          <span>RDKit Engine: <strong className="text-[#2ea873]">READY</strong></span>
+          <span>PubChem: <strong className={pubchemStatus === 'LIVE' ? 'text-[#2ea873]' : 'text-[#F5A623]'}>{pubchemStatus}</strong></span>
+          <span>Active Entity: <strong className="text-[#e4ebf2]">{activeMol.mol_id}</strong></span>
+          <span>Provenance: <strong className="text-[#f6c465]">Mixed (Computed/Estimated)</strong></span>
+        </div>
+        <span>EXP_ID: <strong className="text-[#e4ebf2]">{ledger.experiment_id}</strong></span>
+      </div>
+    </div>
+  );
+};

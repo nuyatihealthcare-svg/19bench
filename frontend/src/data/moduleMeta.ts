@@ -14,12 +14,12 @@ export const MODULES_META: ModuleMeta[] = [
   },
   {
     id: 2,
-    shortTitle: 'SMILES Viewer',
-    title: '2. Drug SMILES to Structure Viewer',
+    shortTitle: 'SMILES, Salts & ADME',
+    title: '2. Molecular & Excipient Intelligence Workbench (SMILES, Salts & ADME)',
     phase: 'Discovery',
-    formulaTitle: 'Lipinski Rule of 5 & TPSA',
-    formulaLatex: 'MW \\le 500,\\ \\log P \\le 5,\\ HBD \\le 5,\\ HBA \\le 10',
-    guideline: 'Enter a valid canonical SMILES string to inspect 2D/3D topology, molecular weight, and Lipinski/Veber oral bioavailability descriptors.',
+    formulaTitle: 'Lipinski Rule of 5, Veber, Ghose & ESOL LogS',
+    formulaLatex: 'MW ≤ 500, cLogP ≤ 5, HBD ≤ 5, HBA ≤ 10, TPSA ≤ 140 Å², RotB ≤ 10',
+    guideline: 'Resolve compounds by API name, SMILES, PubChem CID, CAS, or PMID (literature-linked only). Build salts or analogs, inspect 2D/3D structure, evaluate ADME/drug-likeness/SA score, compare L-1..L-N, and lock the active molecule for Modules 3–19.',
     computeBadge: 'Deterministic',
   },
   {

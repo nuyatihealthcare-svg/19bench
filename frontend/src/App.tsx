@@ -19,8 +19,8 @@ import {
   exportWordHtmlReport,
 } from './utils/exporters';
 import { Module1ScopeValidator } from './modules/Module1ScopeValidator';
+import { Module2MolecularWorkbench } from './modules/Module2MolecularWorkbench';
 import {
-  Module2SmilesViewer,
   Module3Docking,
   Module4Toxicity,
   Module5Solubility,
@@ -269,7 +269,14 @@ export function App() {
             onJumpToStep={(step) => setActiveStep(step)}
           />
         );
-      case 2: return <Module2SmilesViewer ledger={ledger} updateLedger={updateLedger} />;
+      case 2:
+        return (
+          <Module2MolecularWorkbench
+            ledger={ledger}
+            manualId={activeManual?.id || 'MAN-2026-01'}
+            updateLedger={updateLedger}
+          />
+        );
       case 3: return <Module3Docking ledger={ledger} updateLedger={updateLedger} />;
       case 4: return <Module4Toxicity ledger={ledger} updateLedger={updateLedger} />;
       case 5: return <Module5Solubility ledger={ledger} updateLedger={updateLedger} />;
