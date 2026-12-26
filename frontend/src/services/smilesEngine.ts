@@ -41,18 +41,56 @@ export interface SaltOption {
   smilesFragment: string;
   counterionName: string;
   saltLabel: string;
+  category: 'Inorganic' | 'Sulfonate' | 'Organic Acid' | 'Cation / Base' | 'Co-former';
 }
 
 export const SALT_OPTIONS: SaltOption[] = [
-  { id: 'cl', label: '.Cl', smilesFragment: '[Cl-]', counterionName: 'Chloride', saltLabel: 'Chloride Salt' },
-  { id: 'hcl', label: '.HCl', smilesFragment: 'Cl', counterionName: 'Hydrochloride', saltLabel: 'HCl Salt' },
-  { id: 'na', label: '.Na+', smilesFragment: '[Na+]', counterionName: 'Sodium', saltLabel: 'Sodium Salt' },
-  { id: 'k', label: '.K+', smilesFragment: '[K+]', counterionName: 'Potassium', saltLabel: 'Potassium Salt' },
-  { id: 'mesylate', label: 'Mesylate', smilesFragment: 'CS(=O)(=O)[O-]', counterionName: 'Methanesulfonate', saltLabel: 'Mesylate Salt' },
-  { id: 'fumarate', label: 'Fumarate', smilesFragment: 'OC(=O)/C=C/C(=O)O', counterionName: 'Fumaric acid', saltLabel: 'Fumarate Salt' },
-  { id: 'tartrate', label: 'Tartrate', smilesFragment: 'OC(C(O)C(=O)O)C(=O)O', counterionName: 'Tartaric acid', saltLabel: 'Tartrate Salt' },
-  { id: 'citrate', label: 'Citrate', smilesFragment: 'OC(CC(=O)O)(CC(=O)O)C(=O)O', counterionName: 'Citric acid', saltLabel: 'Citrate Salt' },
-  { id: 'maleate', label: 'Maleate', smilesFragment: 'OC(=O)/C=C\\C(=O)O', counterionName: 'Maleic acid', saltLabel: 'Maleate Salt' },
+  // Inorganic Acids & Halides
+  { id: 'hcl', label: '.HCl', smilesFragment: 'Cl', counterionName: 'Hydrochloride', saltLabel: 'HCl Salt', category: 'Inorganic' },
+  { id: 'hbr', label: '.HBr', smilesFragment: 'Br', counterionName: 'Hydrobromide', saltLabel: 'HBr Salt', category: 'Inorganic' },
+  { id: 'cl', label: '.Cl-', smilesFragment: '[Cl-]', counterionName: 'Chloride', saltLabel: 'Chloride Salt', category: 'Inorganic' },
+  { id: 'br', label: '.Br-', smilesFragment: '[Br-]', counterionName: 'Bromide', saltLabel: 'Bromide Salt', category: 'Inorganic' },
+  { id: 'sulfate', label: 'Sulfate', smilesFragment: 'OS(=O)(=O)O', counterionName: 'Sulfuric acid', saltLabel: 'Sulfate Salt', category: 'Inorganic' },
+  { id: 'phosphate', label: 'Phosphate', smilesFragment: 'OP(=O)(O)O', counterionName: 'Phosphoric acid', saltLabel: 'Phosphate Salt', category: 'Inorganic' },
+  { id: 'nitrate', label: 'Nitrate', smilesFragment: 'O=[N+]([O-])[O-]', counterionName: 'Nitrate', saltLabel: 'Nitrate Salt', category: 'Inorganic' },
+
+  // Sulfonates
+  { id: 'mesylate', label: 'Mesylate', smilesFragment: 'CS(=O)(=O)[O-]', counterionName: 'Methanesulfonate', saltLabel: 'Mesylate Salt', category: 'Sulfonate' },
+  { id: 'besylate', label: 'Besylate', smilesFragment: 'O=S(=O)([O-])c1ccccc1', counterionName: 'Benzenesulfonate', saltLabel: 'Besylate Salt', category: 'Sulfonate' },
+  { id: 'tosylate', label: 'Tosylate', smilesFragment: 'Cc1ccc(S(=O)(=O)[O-])cc1', counterionName: 'p-Toluenesulfonate', saltLabel: 'Tosylate Salt', category: 'Sulfonate' },
+  { id: 'edisylate', label: 'Edisylate', smilesFragment: 'O=S(=O)([O-])CCS(=O)(=O)[O-]', counterionName: '1,2-Ethanedisulfonate', saltLabel: 'Edisylate Salt', category: 'Sulfonate' },
+
+  // Organic Acids
+  { id: 'fumarate', label: 'Fumarate', smilesFragment: 'OC(=O)/C=C/C(=O)O', counterionName: 'Fumaric acid', saltLabel: 'Fumarate Salt', category: 'Organic Acid' },
+  { id: 'tartrate', label: 'Tartrate', smilesFragment: 'OC(C(O)C(=O)O)C(=O)O', counterionName: 'Tartaric acid', saltLabel: 'Tartrate Salt', category: 'Organic Acid' },
+  { id: 'citrate', label: 'Citrate', smilesFragment: 'OC(CC(=O)O)(CC(=O)O)C(=O)O', counterionName: 'Citric acid', saltLabel: 'Citrate Salt', category: 'Organic Acid' },
+  { id: 'maleate', label: 'Maleate', smilesFragment: 'OC(=O)/C=C\\C(=O)O', counterionName: 'Maleic acid', saltLabel: 'Maleate Salt', category: 'Organic Acid' },
+  { id: 'succinate', label: 'Succinate', smilesFragment: 'OC(=O)CCC(=O)O', counterionName: 'Succinic acid', saltLabel: 'Succinate Salt', category: 'Organic Acid' },
+  { id: 'acetate', label: 'Acetate', smilesFragment: 'CC(=O)[O-]', counterionName: 'Acetate', saltLabel: 'Acetate Salt', category: 'Organic Acid' },
+  { id: 'malate', label: 'Malate', smilesFragment: 'OC(CC(=O)O)C(=O)O', counterionName: 'Malic acid', saltLabel: 'Malate Salt', category: 'Organic Acid' },
+  { id: 'oxalate', label: 'Oxalate', smilesFragment: 'OC(=O)C(=O)O', counterionName: 'Oxalic acid', saltLabel: 'Oxalate Salt', category: 'Organic Acid' },
+  { id: 'lactate', label: 'Lactate', smilesFragment: 'CC(O)C(=O)[O-]', counterionName: 'Lactate', saltLabel: 'Lactate Salt', category: 'Organic Acid' },
+  { id: 'gluconate', label: 'Gluconate', smilesFragment: 'OCC(O)C(O)C(O)C(O)C(=O)[O-]', counterionName: 'Gluconate', saltLabel: 'Gluconate Salt', category: 'Organic Acid' },
+  { id: 'benzoate', label: 'Benzoate', smilesFragment: 'O=C([O-])c1ccccc1', counterionName: 'Benzoate', saltLabel: 'Benzoate Salt', category: 'Organic Acid' },
+  { id: 'salicylate', label: 'Salicylate', smilesFragment: 'O=C([O-])c1ccccc1O', counterionName: 'Salicylate', saltLabel: 'Salicylate Salt', category: 'Organic Acid' },
+
+  // Bases / Cations
+  { id: 'na', label: '.Na+', smilesFragment: '[Na+]', counterionName: 'Sodium', saltLabel: 'Sodium Salt', category: 'Cation / Base' },
+  { id: 'k', label: '.K+', smilesFragment: '[K+]', counterionName: 'Potassium', saltLabel: 'Potassium Salt', category: 'Cation / Base' },
+  { id: 'ca', label: '.Ca2+', smilesFragment: '[Ca+2]', counterionName: 'Calcium', saltLabel: 'Calcium Salt', category: 'Cation / Base' },
+  { id: 'mg', label: '.Mg2+', smilesFragment: '[Mg+2]', counterionName: 'Magnesium', saltLabel: 'Magnesium Salt', category: 'Cation / Base' },
+  { id: 'tris', label: 'Tromethamine', smilesFragment: 'NC(CO)(CO)CO', counterionName: 'Tromethamine (Tris)', saltLabel: 'Tris Salt', category: 'Cation / Base' },
+  { id: 'meglumine', label: 'Meglumine', smilesFragment: 'CNCC(O)C(O)C(O)C(O)CO', counterionName: 'Meglumine', saltLabel: 'Meglumine Salt', category: 'Cation / Base' },
+  { id: 'lysine', label: 'L-Lysine', smilesFragment: 'NCCCCC(N)C(=O)O', counterionName: 'L-Lysine', saltLabel: 'Lysinate Salt', category: 'Cation / Base' },
+  { id: 'arginine', label: 'L-Arginine', smilesFragment: 'NC(=N)NCCCC(N)C(=O)O', counterionName: 'L-Arginine', saltLabel: 'Arginate Salt', category: 'Cation / Base' },
+  { id: 'choline', label: 'Choline', smilesFragment: 'C[N+](C)(C)CCO', counterionName: 'Choline', saltLabel: 'Choline Salt', category: 'Cation / Base' },
+
+  // Co-crystal Co-formers
+  { id: 'saccharin', label: 'Saccharin', smilesFragment: 'O=C1NS(=O)(=O)c2ccccc12', counterionName: 'Saccharin', saltLabel: 'Saccharin Co-crystal', category: 'Co-former' },
+  { id: 'nicotinamide', label: 'Nicotinamide', smilesFragment: 'NC(=O)c1cccnc1', counterionName: 'Nicotinamide', saltLabel: 'Nicotinamide Co-crystal', category: 'Co-former' },
+  { id: 'urea', label: 'Urea', smilesFragment: 'NC(=O)N', counterionName: 'Urea', saltLabel: 'Urea Co-crystal', category: 'Co-former' },
+  { id: 'proline', label: 'L-Proline', smilesFragment: 'OC(=O)C1CCCN1', counterionName: 'L-Proline', saltLabel: 'Proline Co-crystal', category: 'Co-former' },
+  { id: 'glycine', label: 'Glycine', smilesFragment: 'NCC(=O)O', counterionName: 'Glycine', saltLabel: 'Glycine Co-crystal', category: 'Co-former' },
 ];
 
 export interface PmidLinkedCandidate {

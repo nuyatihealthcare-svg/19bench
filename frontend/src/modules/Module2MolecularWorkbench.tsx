@@ -56,13 +56,100 @@ const ROLE_LABELS: Record<MoleculeRole, string> = {
   UNCLASSIFIED: 'UNCLASSIFIED',
 };
 
-const QUICK_GROUPS = [
-  { label: '+CH3', add: 'C' },
-  { label: '+OH', add: 'O' },
-  { label: '+NH2', add: 'N' },
-  { label: '+COOH', add: 'C(=O)O' },
-  { label: '+F', add: 'F' },
-  { label: '+OMe', add: 'OC' },
+type FgCategory = 'Alkyl' | 'O / Polar' | 'N / Amine' | 'Carbonyl' | 'Halogen' | 'S / P' | 'Rings';
+type SaltCategoryFilter = 'All' | SaltOption['category'];
+
+const FG_CATEGORIES: Array<'All' | FgCategory> = [
+  'All',
+  'Alkyl',
+  'O / Polar',
+  'N / Amine',
+  'Carbonyl',
+  'Halogen',
+  'S / P',
+  'Rings',
+];
+
+const SALT_CATEGORIES: SaltCategoryFilter[] = [
+  'All',
+  'Inorganic',
+  'Sulfonate',
+  'Organic Acid',
+  'Cation / Base',
+  'Co-former',
+];
+
+const QUICK_GROUPS: Array<{ label: string; add: string; category: FgCategory; hint: string }> = [
+  // Alkyl & Hydrocarbon Chains
+  { label: '+CH3', add: 'C', category: 'Alkyl', hint: 'Methyl' },
+  { label: '+Et', add: 'CC', category: 'Alkyl', hint: 'Ethyl' },
+  { label: '+nPr', add: 'CCC', category: 'Alkyl', hint: 'n-Propyl' },
+  { label: '+iPr', add: 'C(C)C', category: 'Alkyl', hint: 'Isopropyl' },
+  { label: '+tBu', add: 'C(C)(C)C', category: 'Alkyl', hint: 'tert-Butyl' },
+  { label: '+cPr', add: 'C1CC1', category: 'Alkyl', hint: 'Cyclopropyl' },
+  { label: '+Vinyl', add: 'C=C', category: 'Alkyl', hint: 'Alkene / Vinyl' },
+  { label: '+Allyl', add: 'CC=C', category: 'Alkyl', hint: 'Allyl' },
+  { label: '+Alkyne', add: 'C#C', category: 'Alkyl', hint: 'Terminal Alkyne' },
+
+  // Oxygen / Polar
+  { label: '+OH', add: 'O', category: 'O / Polar', hint: 'Hydroxyl' },
+  { label: '+OMe', add: 'OC', category: 'O / Polar', hint: 'Methoxy' },
+  { label: '+OEt', add: 'OCC', category: 'O / Polar', hint: 'Ethoxy' },
+  { label: '+OiPr', add: 'OC(C)C', category: 'O / Polar', hint: 'Isopropoxy' },
+  { label: '+OBn', add: 'OCc1ccccc1', category: 'O / Polar', hint: 'Benzyloxy' },
+  { label: '+PEG2', add: 'OCCOCCO', category: 'O / Polar', hint: 'Diethylene glycol' },
+  { label: '+Epoxide', add: 'C1OC1', category: 'O / Polar', hint: 'Oxirane / Epoxide' },
+
+  // Nitrogen / Amine
+  { label: '+NH2', add: 'N', category: 'N / Amine', hint: 'Primary Amine' },
+  { label: '+NHMe', add: 'NC', category: 'N / Amine', hint: 'Secondary Amine' },
+  { label: '+NMe2', add: 'N(C)C', category: 'N / Amine', hint: 'Tertiary Amine' },
+  { label: '+NO2', add: '[N+](=O)[O-]', category: 'N / Amine', hint: 'Nitro' },
+  { label: '+CN', add: 'C#N', category: 'N / Amine', hint: 'Nitrile / Cyano' },
+  { label: '+N3', add: '[N-]=[N+]=N', category: 'N / Amine', hint: 'Azide' },
+  { label: '+NHOH', add: 'NO', category: 'N / Amine', hint: 'Hydroxylamine' },
+  { label: '+Oxime', add: 'C=NO', category: 'N / Amine', hint: 'Oxime' },
+
+  // Carbonyl / Acid / Amide / Ester
+  { label: '+COOH', add: 'C(=O)O', category: 'Carbonyl', hint: 'Carboxylic Acid' },
+  { label: '+CHO', add: 'C=O', category: 'Carbonyl', hint: 'Aldehyde' },
+  { label: '+Ac', add: 'C(=O)C', category: 'Carbonyl', hint: 'Acetyl / Ketone' },
+  { label: '+COOMe', add: 'C(=O)OC', category: 'Carbonyl', hint: 'Methyl Ester' },
+  { label: '+COOEt', add: 'C(=O)OCC', category: 'Carbonyl', hint: 'Ethyl Ester' },
+  { label: '+CONH2', add: 'C(=O)N', category: 'Carbonyl', hint: 'Primary Amide' },
+  { label: '+CONHMe', add: 'C(=O)NC', category: 'Carbonyl', hint: 'Secondary Amide' },
+  { label: '+Urea', add: 'NC(=O)N', category: 'Carbonyl', hint: 'Urea Linker' },
+  { label: '+Carbamate', add: 'NC(=O)OC', category: 'Carbonyl', hint: 'Methyl Carbamate' },
+  { label: '+OAc', add: 'OC(=O)C', category: 'Carbonyl', hint: 'Acetoxy / Prodrug' },
+
+  // Halogens & Bioisosteres
+  { label: '+F', add: 'F', category: 'Halogen', hint: 'Fluoro' },
+  { label: '+Cl', add: 'Cl', category: 'Halogen', hint: 'Chloro' },
+  { label: '+Br', add: 'Br', category: 'Halogen', hint: 'Bromo' },
+  { label: '+I', add: 'I', category: 'Halogen', hint: 'Iodo' },
+  { label: '+CF3', add: 'C(F)(F)F', category: 'Halogen', hint: 'Trifluoromethyl' },
+  { label: '+OCF3', add: 'OC(F)(F)F', category: 'Halogen', hint: 'Trifluoromethoxy' },
+  { label: '+CHF2', add: 'C(F)F', category: 'Halogen', hint: 'Difluoromethyl' },
+
+  // Sulfur & Phosphorus
+  { label: '+SH', add: 'S', category: 'S / P', hint: 'Thiol' },
+  { label: '+SMe', add: 'SC', category: 'S / P', hint: 'Methylthio' },
+  { label: '+SO2Me', add: 'S(=O)(=O)C', category: 'S / P', hint: 'Methylsulfonyl' },
+  { label: '+SO2NH2', add: 'S(=O)(=O)N', category: 'S / P', hint: 'Sulfonamide' },
+  { label: '+SO3H', add: 'S(=O)(=O)O', category: 'S / P', hint: 'Sulfonic Acid' },
+  { label: '+PO3H2', add: 'P(=O)(O)O', category: 'S / P', hint: 'Phosphonic Acid' },
+
+  // Aromatic & Heterocyclic Rings
+  { label: '+Phenyl', add: 'c1ccccc1', category: 'Rings', hint: 'Benzene / Phenyl' },
+  { label: '+Pyridine', add: 'c1ccncc1', category: 'Rings', hint: '4-Pyridyl' },
+  { label: '+Pyrimidine', add: 'c1cncnc1', category: 'Rings', hint: 'Pyrimidine' },
+  { label: '+Piperidine', add: 'N1CCCCC1', category: 'Rings', hint: 'Piperidine' },
+  { label: '+Piperazine', add: 'N1CCNCC1', category: 'Rings', hint: 'Piperazine' },
+  { label: '+Morpholine', add: 'N1CCOCC1', category: 'Rings', hint: 'Morpholine' },
+  { label: '+Furan', add: 'c1ccoc1', category: 'Rings', hint: 'Furan' },
+  { label: '+Thiophene', add: 'c1ccsc1', category: 'Rings', hint: 'Thiophene' },
+  { label: '+Imidazole', add: 'c1c[nH]cn1', category: 'Rings', hint: 'Imidazole' },
+  { label: '+Indole', add: 'c1ccc2[nH]ccc2c1', category: 'Rings', hint: 'Indole' },
 ];
 
 export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps> = ({
@@ -102,11 +189,75 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
   const [chemblData, setChemblData] = useState<ChemblBioactivitySummary | null>(null);
   const [chemblLoading, setChemblLoading] = useState(false);
   const [banner, setBanner] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const [fgCategory, setFgCategory] = useState<'All' | FgCategory>('All');
+  const [saltCategory, setSaltCategory] = useState<SaltCategoryFilter>('All');
+  const [appendMode, setAppendMode] = useState<'attach' | 'dot'>('attach');
+  const [fragSearch, setFragSearch] = useState('');
+  const [smilesHistory, setSmilesHistory] = useState<string[]>([]);
+  const [customIngName, setCustomIngName] = useState('');
+  const [customIngSmiles, setCustomIngSmiles] = useState('');
 
   useEffect(() => {
     setEditorSmiles(activeMol.identity.canonical_smiles);
     setEditorName(activeMol.identity.common_name);
+    setSmilesHistory([]);
   }, [activeMol.mol_id, activeMol.identity.canonical_smiles, activeMol.identity.common_name]);
+
+  const applyEditorSmiles = (nextSmiles: string) => {
+    setSmilesHistory((prev) => [...prev.slice(-19), editorSmiles]);
+    setEditorSmiles(nextSmiles);
+  };
+
+  const handleAppendGroup = (frag: string) => {
+    const base = editorSmiles.trim();
+    if (!base) {
+      applyEditorSmiles(frag);
+      return;
+    }
+    applyEditorSmiles(appendMode === 'dot' ? `${base}.${frag}` : `${base}${frag}`);
+  };
+
+  const handleUndoSmiles = () => {
+    setSmilesHistory((prev) => {
+      if (!prev.length) return prev;
+      setEditorSmiles(prev[prev.length - 1]);
+      return prev.slice(0, -1);
+    });
+  };
+
+  const handleAddCustomIngredient = () => {
+    const frag = customIngSmiles.trim();
+    if (!frag) return;
+    const label = customIngName.trim() || 'Custom Ingredient';
+    handleAddSalt({
+      id: `custom-${Date.now()}`,
+      label,
+      smilesFragment: frag,
+      counterionName: label,
+      saltLabel: `${label} Complex`,
+      category: 'Co-former',
+    });
+    setCustomIngName('');
+    setCustomIngSmiles('');
+  };
+
+  const filteredGroups = useMemo(() => {
+    const q = fragSearch.trim().toLowerCase();
+    return QUICK_GROUPS.filter((g) => {
+      if (fgCategory !== 'All' && g.category !== fgCategory) return false;
+      if (q && !g.label.toLowerCase().includes(q) && !g.hint.toLowerCase().includes(q) && !g.category.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [fgCategory, fragSearch]);
+
+  const filteredSalts = useMemo(() => {
+    const q = fragSearch.trim().toLowerCase();
+    return SALT_OPTIONS.filter((s) => {
+      if (saltCategory !== 'All' && s.category !== saltCategory) return false;
+      if (q && !s.label.toLowerCase().includes(q) && !s.counterionName.toLowerCase().includes(q) && !s.category.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [saltCategory, fragSearch]);
 
   // Lazy-load real RDKit.js WASM only when Module 2 opens
   useEffect(() => {
@@ -696,34 +847,149 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
               <MoleculeSketcher smiles={editorSmiles} onChangeSmiles={(s) => setEditorSmiles(s)} />
             )}
 
-            {/* Quick Functional Groups */}
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[9.5px] font-mono text-[#788b9e] mr-1">GROUPS:</span>
-              {QUICK_GROUPS.map((g) => (
+            {/* Comprehensive Fragment & Salt Builder Toolbar */}
+            <div className="ws-well p-2 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <input
+                  value={fragSearch}
+                  onChange={(e) => setFragSearch(e.target.value)}
+                  placeholder="Filter groups, rings, salts, co-formers…"
+                  className="flex-1 min-w-[160px] px-2 py-0.5 text-[10px] font-mono"
+                />
+                <div className="inline-flex border border-[#263340] bg-[#0b1016]">
+                  <button
+                    type="button"
+                    onClick={() => setAppendMode('attach')}
+                    title="Attach fragment directly to SMILES chain"
+                    className={`px-1.5 py-0.5 text-[9px] font-mono ${appendMode === 'attach' ? 'bg-[#F5A623] text-[#101316] font-bold' : 'text-[#788b9e] hover:text-white'}`}
+                  >
+                    Attach
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAppendMode('dot')}
+                    title="Add as separate dot-separated ingredient / co-former"
+                    className={`px-1.5 py-0.5 text-[9px] font-mono ${appendMode === 'dot' ? 'bg-[#72dce5] text-[#081d22] font-bold' : 'text-[#788b9e] hover:text-white'}`}
+                  >
+                    Separate ( . )
+                  </button>
+                </div>
                 <button
-                  key={g.label}
                   type="button"
-                  onClick={() => setEditorSmiles((s) => `${s.trim()}${g.add}`)}
-                  className="px-1.5 py-0.5 text-[9.5px] font-mono bg-[#10171f] border border-[#263340] text-[#b5c3d1] hover:border-[#F5A623]"
+                  onClick={handleUndoSmiles}
+                  disabled={smilesHistory.length === 0}
+                  className="px-1.5 py-0.5 text-[9px] font-mono bg-[#10171f] border border-[#263340] text-[#b5c3d1] hover:border-[#F5A623] disabled:opacity-40"
                 >
-                  {g.label}
+                  Undo{smilesHistory.length ? ` (${smilesHistory.length})` : ''}
                 </button>
-              ))}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => applyEditorSmiles('')}
+                  className="px-1.5 py-0.5 text-[9px] font-mono bg-[#10171f] border border-[#263340] text-[#d15b6a] hover:border-[#d15b6a]"
+                >
+                  Clear
+                </button>
+              </div>
 
-            {/* Salt / Counterion Quick-Append */}
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[9.5px] font-mono text-[#788b9e] mr-1">SALTS:</span>
-              {SALT_OPTIONS.map((salt) => (
+              {/* Functional Groups & Building Blocks */}
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[9px] font-mono uppercase text-[#F5A623] mr-0.5">GROUPS ({filteredGroups.length}):</span>
+                  {FG_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setFgCategory(cat)}
+                      className={`px-1.5 py-0.5 text-[8.5px] font-mono border ${
+                        fgCategory === cat
+                          ? 'bg-[#241a09] border-[#F5A623] text-[#F5A623] font-bold'
+                          : 'bg-[#0d141b] border-[#263340] text-[#788b9e] hover:text-white'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-1 max-h-[88px] overflow-y-auto pr-0.5">
+                  {filteredGroups.map((g) => (
+                    <button
+                      key={`${g.category}-${g.label}`}
+                      type="button"
+                      title={`${g.hint} (${g.add})`}
+                      onClick={() => handleAppendGroup(g.add)}
+                      className="px-1.5 py-0.5 text-[9.5px] font-mono bg-[#10171f] border border-[#263340] text-[#b5c3d1] hover:border-[#F5A623] hover:text-white"
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                  {filteredGroups.length === 0 && (
+                    <span className="text-[9.5px] font-mono text-[#788b9e]">No matching functional groups.</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Salts, Counterions & Co-crystal Co-formers */}
+              <div className="space-y-1 pt-1 border-t border-[#263340]">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[9px] font-mono uppercase text-[#72dce5] mr-0.5">SALTS &amp; CO-FORMERS ({filteredSalts.length}):</span>
+                  {SALT_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSaltCategory(cat)}
+                      className={`px-1.5 py-0.5 text-[8.5px] font-mono border ${
+                        saltCategory === cat
+                          ? 'bg-[#0B2A30] border-[#72dce5] text-[#72dce5] font-bold'
+                          : 'bg-[#0d141b] border-[#263340] text-[#788b9e] hover:text-white'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-1 max-h-[78px] overflow-y-auto pr-0.5">
+                  {filteredSalts.map((salt) => (
+                    <button
+                      key={salt.id}
+                      type="button"
+                      title={`${salt.counterionName} · ${salt.smilesFragment}`}
+                      onClick={() => handleAddSalt(salt)}
+                      className="px-1.5 py-0.5 text-[9.5px] font-mono bg-[#0B2A30] border border-[#19515a] text-[#72dce5] hover:border-[#F5A623] hover:text-[#fde68a]"
+                    >
+                      {salt.label}
+                    </button>
+                  ))}
+                  {filteredSalts.length === 0 && (
+                    <span className="text-[9.5px] font-mono text-[#788b9e]">No matching salts or co-formers.</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Free-Form Custom Ingredient / Counterion / Co-former Builder */}
+              <div className="pt-1 border-t border-[#263340] flex flex-wrap items-center gap-1.5">
+                <span className="text-[9px] font-mono uppercase text-[#788b9e]">CUSTOM:</span>
+                <input
+                  value={customIngName}
+                  onChange={(e) => setCustomIngName(e.target.value)}
+                  placeholder="Name (e.g. Piperine)"
+                  className="w-32 px-1.5 py-0.5 text-[10px]"
+                />
+                <input
+                  value={customIngSmiles}
+                  onChange={(e) => setCustomIngSmiles(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleAddCustomIngredient()}
+                  placeholder="Fragment SMILES (e.g. O=C(C=CC=Cc1ccc2c(c1)OCO2)N1CCCCC1)"
+                  className="flex-1 min-w-[150px] px-1.5 py-0.5 text-[10px] font-mono"
+                />
                 <button
-                  key={salt.id}
                   type="button"
-                  onClick={() => handleAddSalt(salt)}
-                  className="px-1.5 py-0.5 text-[9.5px] font-mono bg-[#0B2A30] border border-[#19515a] text-[#72dce5] hover:border-[#F5A623]"
+                  onClick={handleAddCustomIngredient}
+                  disabled={!customIngSmiles.trim()}
+                  className="px-2 py-0.5 text-[9.5px] font-mono bg-[#0B2A30] border border-[#19515a] text-[#72dce5] hover:border-[#F5A623] disabled:opacity-40 inline-flex items-center gap-1"
                 >
-                  {salt.label}
+                  <Plus className="w-3 h-3" /> Add Ingredient
                 </button>
-              ))}
+              </div>
             </div>
 
             {activeMol.validation_warnings.length > 0 && (
