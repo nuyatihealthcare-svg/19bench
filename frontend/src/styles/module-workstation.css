@@ -6,33 +6,33 @@
 
 .bench-module-surface {
   /* Surface & bevel tokens */
-  --mod-bg-canvas: #141c24;
-  --mod-panel-surface: #1b242e;
-  --mod-panel-alt: #212c38;
-  --mod-titlebar-bg: #131b23;
-  --mod-recessed-input: #0e141b;
-  --mod-bevel-light: #3d4d5e;
-  --mod-bevel-dark: #0a0f14;
-  --mod-border-hairline: #2f3c4a;
+  --mod-bg-canvas: #0f151c;
+  --mod-panel-surface: #141c24;
+  --mod-panel-alt: #1a242e;
+  --mod-titlebar-bg: #10171f;
+  --mod-recessed-input: #0b1016;
+  --mod-bevel-light: #2d3a48;
+  --mod-bevel-dark: #080c10;
+  --mod-border-hairline: #263340;
 
   /* Semantic tokens */
   --mod-accent-amber: #F5A623;
-  --mod-accent-amber-dark: #c97f0e;
-  --mod-accent-amber-ink: #121518;
+  --mod-accent-amber-dark: #b8740a;
+  --mod-accent-amber-ink: #101316;
   --mod-phosphor-slate: #0B2A30;
-  --mod-phosphor-border: #1d5d67;
-  --mod-phosphor-ink: #7ae5ee;
-  --mod-ink-primary: #e6ecf2;
-  --mod-ink-secondary: #bcc8d4;
-  --mod-ink-muted: #7f91a3;
-  --mod-status-ok: #29c47f;
+  --mod-phosphor-border: #19515a;
+  --mod-phosphor-ink: #72dce5;
+  --mod-ink-primary: #e4ebf2;
+  --mod-ink-secondary: #b5c3d1;
+  --mod-ink-muted: #788b9e;
+  --mod-status-ok: #2ea873;
   --mod-status-warn: #F5A623;
-  --mod-status-err: #ef5b6c;
+  --mod-status-err: #d15b6a;
 
   /* Per-module override tokens (set via data-module="01".."19" or inline style) */
   --mod-module-accent: #F5A623;
   --mod-readout-tint: #0B2A30;
-  --mod-grid-density: 12px;
+  --mod-grid-density: 8px;
 
   background-color: var(--mod-bg-canvas);
   color: var(--mod-ink-primary);
@@ -55,25 +55,26 @@
   letter-spacing: -0.01em;
 }
 
-/* Raised 1px hardware bevel panel */
+/* Raised 1px instrument panel (zero blur, zero drop shadow) */
 .bench-module-surface .ws-panel {
   background-color: var(--mod-panel-surface);
   border-top: 1px solid var(--mod-bevel-light);
   border-left: 1px solid var(--mod-bevel-light);
   border-right: 1px solid var(--mod-bevel-dark);
   border-bottom: 1px solid var(--mod-bevel-dark);
-  border-radius: 3px;
+  border-radius: 2px;
   box-shadow: none !important;
   backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
-/* Recessed 1px hardware bevel well */
+/* Recessed 1px instrument well */
 .bench-module-surface .ws-well {
   background-color: var(--mod-recessed-input);
   border-top: 1px solid var(--mod-bevel-dark);
   border-left: 1px solid var(--mod-bevel-dark);
-  border-right: 1px solid #303d4a;
-  border-bottom: 1px solid #303d4a;
+  border-right: 1px solid #283644;
+  border-bottom: 1px solid #283644;
   border-radius: 2px;
 }
 
@@ -94,7 +95,24 @@
   text-transform: uppercase;
 }
 
-/* Classic flat beveled buttons */
+/* Bracketed telemetry tag [ DISCOVERY ] */
+.bench-module-surface .ws-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--mod-border-hairline);
+  background-color: #10171f;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--mod-ink-secondary);
+}
+
+/* Classic flat beveled buttons (zero glow) */
 .bench-module-surface .ws-btn {
   background-color: var(--mod-panel-alt);
   color: var(--mod-ink-primary);
@@ -105,26 +123,20 @@
   border-radius: 2px;
   font-size: 11px;
   font-weight: 500;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  box-shadow: none !important;
+  transition: background-color 100ms ease, border-color 100ms ease;
 }
 
 .bench-module-surface .ws-btn:hover:not(:disabled) {
-  background-color: #293645;
-  border-color: #4f6277 #0a0f14 #0a0f14 #4f6277;
-}
-
-.bench-module-surface .ws-btn:active:not(:disabled) {
-  border-top-color: var(--mod-bevel-dark);
-  border-left-color: var(--mod-bevel-dark);
-  border-right-color: var(--mod-bevel-light);
-  border-bottom-color: var(--mod-bevel-light);
+  background-color: #22303e;
+  border-color: #3f5266 #080c10 #080c10 #3f5266;
 }
 
 .bench-module-surface .ws-btn-amber {
   background-color: var(--mod-accent-amber);
   color: var(--mod-accent-amber-ink);
-  border-top: 1px solid #ffd27d;
-  border-left: 1px solid #ffd27d;
+  border-top: 1px solid #f9c870;
+  border-left: 1px solid #f9c870;
   border-right: 1px solid #8a5607;
   border-bottom: 1px solid #8a5607;
   border-radius: 2px;
@@ -133,11 +145,11 @@
   font-weight: 700;
   letter-spacing: 0.02em;
   box-shadow: none !important;
-  transition: background-color 120ms ease;
+  transition: background-color 100ms ease;
 }
 
 .bench-module-surface .ws-btn-amber:hover:not(:disabled) {
-  background-color: #ffb840;
+  background-color: #fab63d;
 }
 
 .bench-module-surface .ws-btn-amber:disabled {
@@ -145,26 +157,9 @@
   cursor: not-allowed;
 }
 
-/* Flat high-contrast status tag */
-.bench-module-surface .ws-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 7px;
-  border-radius: 2px;
-  border: 1px solid var(--mod-border-hairline);
-  background-color: #161f28;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--mod-ink-secondary);
-}
-
 /* Menu bar buttons */
 .bench-module-surface .ws-menu-item {
-  padding: 2px 8px;
+  padding: 2px 7px;
   font-size: 11px;
   color: var(--mod-ink-secondary);
   border-radius: 2px;
@@ -180,8 +175,8 @@
 
 /* Classic hardware window chrome buttons (_ □ ×) */
 .bench-module-surface .ws-win-ctrl {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -196,19 +191,22 @@
   line-height: 1;
 }
 
-/* Normalize rounded glass cards & inputs across ALL 19 modules inside .bench-module-surface */
+/* Normalize rounded glass cards, visuals, shadows & blur across ALL 19 modules */
 .bench-module-surface .ws-content-slot .lab-glass-card,
 .bench-module-surface .ws-content-slot .rounded-2xl,
-.bench-module-surface .ws-content-slot .rounded-xl {
+.bench-module-surface .ws-content-slot .rounded-xl,
+.bench-module-surface .ws-content-slot .rounded-lg {
   background-color: var(--mod-panel-surface);
-  border-top: 1px solid var(--mod-bevel-light);
-  border-left: 1px solid var(--mod-bevel-light);
-  border-right: 1px solid var(--mod-bevel-dark);
-  border-bottom: 1px solid var(--mod-bevel-dark);
-  border-radius: 3px !important;
+  border-color: var(--mod-border-hairline);
+  border-radius: 2px !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
+}
+
+/* Instrument-grade SVG chart/plot/map/spectrum frames */
+.bench-module-surface .ws-content-slot svg {
+  font-family: 'IBM Plex Mono', monospace;
 }
 
 .bench-module-surface .ws-content-slot .bg-white,
@@ -225,8 +223,8 @@
   color: var(--mod-ink-primary) !important;
   border-top: 1px solid var(--mod-bevel-dark) !important;
   border-left: 1px solid var(--mod-bevel-dark) !important;
-  border-right: 1px solid #303e4d !important;
-  border-bottom: 1px solid #303e4d !important;
+  border-right: 1px solid #283644 !important;
+  border-bottom: 1px solid #283644 !important;
   border-radius: 2px !important;
   font-family: 'IBM Plex Mono', monospace !important;
   font-size: 12px;
@@ -239,11 +237,31 @@
 .bench-module-surface select.ws-select:focus {
   outline: none !important;
   border-color: var(--mod-accent-amber) !important;
-  box-shadow: 0 0 0 1px rgba(245, 166, 35, 0.35) !important;
+  box-shadow: 0 0 0 1px rgba(245, 166, 35, 0.4) !important;
 }
 
-.bench-module-surface .ws-content-slot button {
-  box-shadow: none !important;
+/* Tighten inter-sub-module vertical & grid gaps inside .ws-content-slot */
+.bench-module-surface .ws-content-slot > div {
+  row-gap: 8px;
+}
+.bench-module-surface .ws-content-slot .space-y-5 > :not(:first-child) {
+  margin-top: 8px !important;
+}
+.bench-module-surface .ws-content-slot .space-y-4 > :not(:first-child) {
+  margin-top: 8px !important;
+}
+.bench-module-surface .ws-content-slot .gap-5 {
+  gap: 8px !important;
+}
+.bench-module-surface .ws-content-slot .gap-4 {
+  gap: 8px !important;
+}
+
+/* Suppress any stray neon shadows inside module views */
+.bench-module-surface .ws-content-slot button,
+.bench-module-surface .ws-content-slot span,
+.bench-module-surface .ws-content-slot div {
+  box-shadow: none;
 }
 
 .bench-module-surface .ws-content-slot table {
@@ -253,7 +271,7 @@
 }
 
 .bench-module-surface .ws-content-slot thead th {
-  background-color: #161f28;
+  background-color: #10171f;
   border-bottom: 1px solid var(--mod-border-hairline);
   color: var(--mod-ink-muted);
   font-size: 10px;
@@ -261,24 +279,40 @@
   letter-spacing: 0.05em;
 }
 
-/* Classic subtle workstation scrollbar inside modules & nav drawer */
-.bench-module-surface ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+/* Muted 1px-ruled semantic screening chips */
+.bench-module-surface .ws-chip-ok {
+  background-color: #102a21;
+  border: 1px solid #266b51;
+  color: #6ee0b0;
+  border-radius: 2px;
 }
-.bench-module-surface ::-webkit-scrollbar-track {
-  background: #10161d;
-  border-left: 1px solid #26313d;
+.bench-module-surface .ws-chip-warn {
+  background-color: #2c210b;
+  border: 1px solid #755317;
+  color: #f6c465;
+  border-radius: 2px;
 }
-.bench-module-surface ::-webkit-scrollbar-thumb {
-  background: #2b3847;
-  border-top: 1px solid #485b70;
-  border-left: 1px solid #485b70;
-  border-right: 1px solid #0a0f14;
-  border-bottom: 1px solid #0a0f14;
+.bench-module-surface .ws-chip-err {
+  background-color: #2d1419;
+  border: 1px solid #752c38;
+  color: #f28f9b;
+  border-radius: 2px;
 }
-.bench-module-surface ::-webkit-scrollbar-thumb:hover {
-  background: #374759;
+
+/* Calibrated left-rail ruler ticks */
+.ws-calibrated-rail {
+  background-color: #0e141b;
+  border-right: 1px solid #24303c;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 11px,
+    rgba(120, 139, 158, 0.28) 11px,
+    rgba(120, 139, 158, 0.28) 12px
+  );
+  background-size: 10px 12px;
+  background-repeat: repeat-y;
+  background-position: left center;
 }
 
 /* Highlighted Phosphor summary panel inside Module 1 (and reusable in 2–19) */
@@ -288,12 +322,12 @@
   border-radius: 2px !important;
 }
 
-/* High-contrast amber primary CTAs inside modules */
+/* High-contrast flat amber primary CTAs inside modules */
 .bench-module-surface .ws-primary-action {
   background: var(--mod-accent-amber) !important;
   color: var(--mod-accent-amber-ink) !important;
-  border-top: 1px solid #ffd27d !important;
-  border-left: 1px solid #ffd27d !important;
+  border-top: 1px solid #f9c870 !important;
+  border-left: 1px solid #f9c870 !important;
   border-right: 1px solid #8a5607 !important;
   border-bottom: 1px solid #8a5607 !important;
   border-radius: 2px !important;
@@ -303,13 +337,33 @@
 }
 
 .bench-module-surface .ws-primary-action:hover:not(:disabled) {
-  background: #ffb840 !important;
+  background: #fab63d !important;
+}
+
+/* Classic subtle workstation scrollbar */
+.bench-module-surface ::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+.bench-module-surface ::-webkit-scrollbar-track {
+  background: #0d131a;
+  border-left: 1px solid #222e3a;
+}
+.bench-module-surface ::-webkit-scrollbar-thumb {
+  background: #253240;
+  border-top: 1px solid #3c4f63;
+  border-left: 1px solid #3c4f63;
+  border-right: 1px solid #080c10;
+  border-bottom: 1px solid #080c10;
+}
+.bench-module-surface ::-webkit-scrollbar-thumb:hover {
+  background: #314254;
 }
 
 /* Slim bottom hardware status bar */
 .bench-module-surface .ws-statusbar {
-  background-color: #131b23;
-  border-top: 1px solid var(--mod-bevel-light);
+  background-color: #10171f;
+  border-top: 1px solid var(--mod-border-hairline);
   color: var(--mod-ink-muted);
   font-family: 'IBM Plex Mono', monospace;
   font-size: 10px;
@@ -317,10 +371,10 @@
 
 .bench-module-surface .ws-status-cell {
   border-right: 1px solid var(--mod-border-hairline);
-  padding: 3px 10px;
+  padding: 2px 9px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 /* Override any global text contrast issues inside Modules 2–19 */

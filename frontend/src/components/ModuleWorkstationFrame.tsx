@@ -192,29 +192,29 @@ export const ModuleWorkstationFrame: React.FC<ModuleWorkstationFrameProps> = ({
       </div>
 
       {/* 4. Main Workstation Content Area */}
-      <main className="flex-1 px-3 py-3 sm:px-4 md:pl-16 overflow-x-hidden">
-        <div className="max-w-[1440px] mx-auto space-y-2.5">
+      <main className="flex-1 px-2.5 py-2 sm:px-3 md:pl-11 overflow-x-hidden">
+        <div className="max-w-[1460px] mx-auto space-y-2">
           {/* Telemetry Module Title Strip */}
-          <div className="ws-panel px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <h1 className="ws-title-font text-sm sm:text-[16px] text-[#e6ecf2] truncate">
+          <div className="ws-panel px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <h1 className="ws-title-font text-sm sm:text-[15px] text-[#e4ebf2] truncate mr-1">
                 {meta.title}
               </h1>
-              <span className="ws-tag text-[#7ae5ee] border-[#1d5d67] bg-[#0B2A30]">
-                {config.phaseTag}
+              <span className="ws-tag text-[#72dce5] border-[#19515a] bg-[#0B2A30]">
+                [ {config.phaseTag} ]
               </span>
               <span className="ws-tag">
-                {meta.computeBadge || 'DETERMINISTIC'}
+                [ {meta.computeBadge || 'DETERMINISTIC'} ]
               </span>
-              <span className="ws-tag text-[#F5A623] border-[#6b4d16] bg-[#2a1f0a]">
-                {config.complianceGate}
+              <span className="ws-tag text-[#F5A623] border-[#6b4d16] bg-[#241a09]">
+                [ {config.complianceGate} ]
               </span>
             </div>
 
             <button
               type="button"
               onClick={onOpenGuide}
-              className="ws-btn px-3 py-1 inline-flex items-center gap-1.5"
+              className="ws-btn px-2.5 py-1 inline-flex items-center gap-1.5"
             >
               <BookOpen className="w-3.5 h-3.5 text-[#F5A623]" />
               {activeStep === 1 ? 'Module 1 Guidebook' : 'Formula & Guideline'}
@@ -222,7 +222,7 @@ export const ModuleWorkstationFrame: React.FC<ModuleWorkstationFrameProps> = ({
           </div>
 
           {/* Active Module Surface */}
-          <div className="ws-content-slot ws-panel p-3 sm:p-4">
+          <div className="ws-content-slot ws-panel p-2.5 sm:p-3">
             {children}
           </div>
 

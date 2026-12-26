@@ -475,9 +475,9 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
   ];
 
   return (
-    <div className="space-y-5 text-slate-100">
+    <div className="space-y-2 text-slate-100">
       {/* 1. Top Context Strip */}
-      <div className="rounded-2xl bg-[#070B14]/88 border border-white/10 p-3.5 sm:p-4 space-y-3 shadow-[0_10px_28px_rgba(0,0,0,0.3)]">
+      <div className="rounded-[2px] bg-[#10171f] border border-[#263340] px-3 py-2 space-y-1.5">
         {/* Row 1: Labeled Hierarchy Breadcrumb + Primary Lock Action */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
@@ -1178,6 +1178,28 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                 <p className="text-xs text-slate-200 leading-relaxed">
                   {activeRevision.summary_conclusion}
                 </p>
+                {(() => {
+                  const pct = Math.max(0, Math.min(100, activeRevision.scores.confidence_score));
+                  const filled = Math.round(pct / 10);
+                  const tier = activeRevision.scores.coverage_tier.toUpperCase();
+                  return (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10px] font-mono border-t border-[#19515a]/70">
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-[#081d22] border border-[#19515a]">
+                        {Array.from({ length: 10 }).map((_, i) => (
+                          <span
+                            key={i}
+                            className={`w-1.5 h-2.5 inline-block ${
+                              i < filled ? 'bg-[#2ea873]' : 'bg-[#12333a]'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                      <span className="text-[#6ee0b0] font-semibold">
+                        {pct}% CONFIDENCE [ {tier} ]
+                      </span>
+                    </div>
+                  );
+                })()}
                 {(activeRevision.expanded_synonyms || activeRevision.web_map.expanded_synonyms || []).length > 0 && (
                   <div className="text-[10px] text-slate-400 font-mono">
                     MeSH Expanded:{' '}
@@ -1283,10 +1305,10 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                             <button
                               type="button"
                               onClick={() => handleUpdatePaperReview(p.paper_id, { decision: 'include' })}
-                              className={`px-2 py-0.5 rounded text-[10px] font-mono border transition ${
+                              className={`px-2 py-0.5 text-[10px] font-mono border transition ${
                                 rev.decision === 'include'
-                                  ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200 font-bold'
-                                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-emerald-300'
+                                  ? 'ws-chip-ok font-bold'
+                                  : 'bg-[#10171f] border-[#263340] text-slate-400 hover:text-[#6ee0b0]'
                               }`}
                             >
                               Include
@@ -1294,10 +1316,10 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                             <button
                               type="button"
                               onClick={() => handleUpdatePaperReview(p.paper_id, { decision: 'exclude' })}
-                              className={`px-2 py-0.5 rounded text-[10px] font-mono border transition ${
+                              className={`px-2 py-0.5 text-[10px] font-mono border transition ${
                                 rev.decision === 'exclude'
-                                  ? 'bg-rose-500/25 border-rose-400/60 text-rose-200 font-bold'
-                                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-rose-300'
+                                  ? 'ws-chip-err font-bold'
+                                  : 'bg-[#10171f] border-[#263340] text-slate-400 hover:text-[#f28f9b]'
                               }`}
                             >
                               Exclude
@@ -1306,18 +1328,18 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
 
                           <div className="flex items-center gap-1">
                             {([
-                              { id: 'supports' as const, label: 'Supports', active: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' },
-                              { id: 'gap' as const, label: 'Gap', active: 'bg-amber-500/20 border-amber-400/50 text-amber-200' },
-                              { id: 'contradicts' as const, label: 'Contradicts', active: 'bg-rose-500/20 border-rose-400/50 text-rose-200' },
+                              { id: 'supports' as const, label: 'Supports', active: 'ws-chip-ok' },
+                              { id: 'gap' as const, label: 'Gap', active: 'ws-chip-warn' },
+                              { id: 'contradicts' as const, label: 'Contradicts', active: 'ws-chip-err' },
                             ]).map((st) => (
                               <button
                                 key={st.id}
                                 type="button"
                                 onClick={() => handleUpdatePaperReview(p.paper_id, { stance: st.id })}
-                                className={`px-1.5 py-0.5 rounded text-[9px] font-mono border transition ${
+                                className={`px-1.5 py-0.5 text-[9.5px] font-mono border transition ${
                                   rev.stance === st.id
                                     ? `${st.active} font-bold`
-                                    : 'bg-white/[0.02] border-white/10 text-slate-500 hover:text-slate-200'
+                                    : 'bg-[#10171f] border-[#263340] text-slate-400 hover:text-slate-200'
                                 }`}
                               >
                                 {st.label}

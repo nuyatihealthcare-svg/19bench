@@ -375,22 +375,22 @@ export function App() {
         {renderModule()}
       </ModuleWorkstationFrame>
 
-      {/* Glowing Dynamic Transparent 19Bench Floating Overlay Trigger (Left Edge) */}
+      {/* Calibrated Left-Rail Module Index (01/19–19/19) */}
       <button
         type="button"
         onClick={() => setMobileMenuOpen(true)}
         aria-label="Open 19-Step Workflow Overlay"
         title="Open 19-Step Workflow Overlay"
-        className={`hidden md:flex fixed left-2 top-1/2 -translate-y-1/2 z-40 flex-col items-center gap-1 px-1.5 py-2.5 rounded-sm bg-[#161f28]/90 border border-[#F5A623]/55 text-[#F5A623] hover:bg-[#1f2b37] hover:border-[#F5A623] transition-all duration-200 group focus-orb-pulse ${
-          mobileMenuOpen ? 'opacity-0 pointer-events-none -translate-x-4' : 'opacity-100'
+        className={`hidden md:flex fixed left-0 top-[88px] bottom-0 w-9 z-30 ws-calibrated-rail flex-col items-center justify-start pt-4 group cursor-pointer ${
+          mobileMenuOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
-        <img
-          src="/logo-19bench.png"
-          alt="19Bench"
-          className="w-7 h-7 object-contain drop-shadow-[0_0_12px_rgba(245,166,35,0.65)] group-hover:scale-105 transition-transform duration-200"
-        />
-        <span className="text-[9px] font-mono font-bold tracking-wider text-[#F5A623]">
+        <span
+          className="px-1 py-0.5 text-[9px] font-mono font-bold tracking-tight bg-[#241a09] border border-[#F5A623] text-[#F5A623] rounded-[2px] group-hover:bg-[#F5A623] group-hover:text-[#101316] transition-colors"
+          style={{
+            marginTop: `${Math.min(72, Math.max(0, (activeStep - 1) * 3.8))}vh`,
+          }}
+        >
           {String(activeStep).padStart(2, '0')}/19
         </span>
       </button>
