@@ -1,0 +1,334 @@
+/* ============================================================================
+ * 19Bench — Blended 1990s Lab Workstation + Midnight Amber Theme Contract
+ * Strictly scoped to .bench-module-surface (Modules 01–19 only).
+ * Does NOT affect LandingHero, Auth/Sign-In, or ManualsHub.
+ * ============================================================================ */
+
+.bench-module-surface {
+  /* Surface & bevel tokens */
+  --mod-bg-canvas: #141c24;
+  --mod-panel-surface: #1b242e;
+  --mod-panel-alt: #212c38;
+  --mod-titlebar-bg: #131b23;
+  --mod-recessed-input: #0e141b;
+  --mod-bevel-light: #3d4d5e;
+  --mod-bevel-dark: #0a0f14;
+  --mod-border-hairline: #2f3c4a;
+
+  /* Semantic tokens */
+  --mod-accent-amber: #F5A623;
+  --mod-accent-amber-dark: #c97f0e;
+  --mod-accent-amber-ink: #121518;
+  --mod-phosphor-slate: #0B2A30;
+  --mod-phosphor-border: #1d5d67;
+  --mod-phosphor-ink: #7ae5ee;
+  --mod-ink-primary: #e6ecf2;
+  --mod-ink-secondary: #bcc8d4;
+  --mod-ink-muted: #7f91a3;
+  --mod-status-ok: #29c47f;
+  --mod-status-warn: #F5A623;
+  --mod-status-err: #ef5b6c;
+
+  /* Per-module override tokens (set via data-module="01".."19" or inline style) */
+  --mod-module-accent: #F5A623;
+  --mod-readout-tint: #0B2A30;
+  --mod-grid-density: 12px;
+
+  background-color: var(--mod-bg-canvas);
+  color: var(--mod-ink-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  min-height: 100vh;
+}
+
+.bench-module-surface .font-mono,
+.bench-module-surface code,
+.bench-module-surface pre,
+.bench-module-surface th,
+.bench-module-surface .ws-mono {
+  font-family: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-module-surface .ws-title-font {
+  font-family: 'IBM Plex Mono', 'JetBrains Mono', monospace;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* Raised 1px hardware bevel panel */
+.bench-module-surface .ws-panel {
+  background-color: var(--mod-panel-surface);
+  border-top: 1px solid var(--mod-bevel-light);
+  border-left: 1px solid var(--mod-bevel-light);
+  border-right: 1px solid var(--mod-bevel-dark);
+  border-bottom: 1px solid var(--mod-bevel-dark);
+  border-radius: 3px;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Recessed 1px hardware bevel well */
+.bench-module-surface .ws-well {
+  background-color: var(--mod-recessed-input);
+  border-top: 1px solid var(--mod-bevel-dark);
+  border-left: 1px solid var(--mod-bevel-dark);
+  border-right: 1px solid #303d4a;
+  border-bottom: 1px solid #303d4a;
+  border-radius: 2px;
+}
+
+/* Phosphor Slate primary analytical/evidence readout */
+.bench-module-surface .ws-phosphor {
+  background-color: var(--mod-readout-tint, var(--mod-phosphor-slate));
+  border: 1px solid var(--mod-phosphor-border);
+  border-radius: 2px;
+  color: var(--mod-ink-primary);
+}
+
+.bench-module-surface .ws-phosphor-label {
+  color: var(--mod-phosphor-ink);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Classic flat beveled buttons */
+.bench-module-surface .ws-btn {
+  background-color: var(--mod-panel-alt);
+  color: var(--mod-ink-primary);
+  border-top: 1px solid var(--mod-bevel-light);
+  border-left: 1px solid var(--mod-bevel-light);
+  border-right: 1px solid var(--mod-bevel-dark);
+  border-bottom: 1px solid var(--mod-bevel-dark);
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.bench-module-surface .ws-btn:hover:not(:disabled) {
+  background-color: #293645;
+  border-color: #4f6277 #0a0f14 #0a0f14 #4f6277;
+}
+
+.bench-module-surface .ws-btn:active:not(:disabled) {
+  border-top-color: var(--mod-bevel-dark);
+  border-left-color: var(--mod-bevel-dark);
+  border-right-color: var(--mod-bevel-light);
+  border-bottom-color: var(--mod-bevel-light);
+}
+
+.bench-module-surface .ws-btn-amber {
+  background-color: var(--mod-accent-amber);
+  color: var(--mod-accent-amber-ink);
+  border-top: 1px solid #ffd27d;
+  border-left: 1px solid #ffd27d;
+  border-right: 1px solid #8a5607;
+  border-bottom: 1px solid #8a5607;
+  border-radius: 2px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: none !important;
+  transition: background-color 120ms ease;
+}
+
+.bench-module-surface .ws-btn-amber:hover:not(:disabled) {
+  background-color: #ffb840;
+}
+
+.bench-module-surface .ws-btn-amber:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Flat high-contrast status tag */
+.bench-module-surface .ws-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  border: 1px solid var(--mod-border-hairline);
+  background-color: #161f28;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mod-ink-secondary);
+}
+
+/* Menu bar buttons */
+.bench-module-surface .ws-menu-item {
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--mod-ink-secondary);
+  border-radius: 2px;
+  border: 1px solid transparent;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+
+.bench-module-surface .ws-menu-item:hover {
+  background-color: var(--mod-panel-alt);
+  border-color: var(--mod-border-hairline);
+  color: var(--mod-ink-primary);
+}
+
+/* Classic hardware window chrome buttons (_ □ ×) */
+.bench-module-surface .ws-win-ctrl {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--mod-panel-alt);
+  color: var(--mod-ink-secondary);
+  border-top: 1px solid var(--mod-bevel-light);
+  border-left: 1px solid var(--mod-bevel-light);
+  border-right: 1px solid var(--mod-bevel-dark);
+  border-bottom: 1px solid var(--mod-bevel-dark);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  line-height: 1;
+}
+
+/* Normalize rounded glass cards & inputs across ALL 19 modules inside .bench-module-surface */
+.bench-module-surface .ws-content-slot .lab-glass-card,
+.bench-module-surface .ws-content-slot .rounded-2xl,
+.bench-module-surface .ws-content-slot .rounded-xl {
+  background-color: var(--mod-panel-surface);
+  border-top: 1px solid var(--mod-bevel-light);
+  border-left: 1px solid var(--mod-bevel-light);
+  border-right: 1px solid var(--mod-bevel-dark);
+  border-bottom: 1px solid var(--mod-bevel-dark);
+  border-radius: 3px !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+.bench-module-surface .ws-content-slot .bg-white,
+.bench-module-surface .ws-content-slot .bg-slate-50 {
+  background-color: var(--mod-panel-alt) !important;
+  color: var(--mod-ink-primary) !important;
+}
+
+.bench-module-surface .ws-content-slot input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]),
+.bench-module-surface .ws-content-slot select,
+.bench-module-surface .ws-content-slot textarea,
+.bench-module-surface select.ws-select {
+  background-color: var(--mod-recessed-input) !important;
+  color: var(--mod-ink-primary) !important;
+  border-top: 1px solid var(--mod-bevel-dark) !important;
+  border-left: 1px solid var(--mod-bevel-dark) !important;
+  border-right: 1px solid #303e4d !important;
+  border-bottom: 1px solid #303e4d !important;
+  border-radius: 2px !important;
+  font-family: 'IBM Plex Mono', monospace !important;
+  font-size: 12px;
+  box-shadow: none !important;
+}
+
+.bench-module-surface .ws-content-slot input:focus,
+.bench-module-surface .ws-content-slot select:focus,
+.bench-module-surface .ws-content-slot textarea:focus,
+.bench-module-surface select.ws-select:focus {
+  outline: none !important;
+  border-color: var(--mod-accent-amber) !important;
+  box-shadow: 0 0 0 1px rgba(245, 166, 35, 0.35) !important;
+}
+
+.bench-module-surface .ws-content-slot button {
+  box-shadow: none !important;
+}
+
+.bench-module-surface .ws-content-slot table {
+  border-collapse: collapse;
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-module-surface .ws-content-slot thead th {
+  background-color: #161f28;
+  border-bottom: 1px solid var(--mod-border-hairline);
+  color: var(--mod-ink-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* Classic subtle workstation scrollbar inside modules & nav drawer */
+.bench-module-surface ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.bench-module-surface ::-webkit-scrollbar-track {
+  background: #10161d;
+  border-left: 1px solid #26313d;
+}
+.bench-module-surface ::-webkit-scrollbar-thumb {
+  background: #2b3847;
+  border-top: 1px solid #485b70;
+  border-left: 1px solid #485b70;
+  border-right: 1px solid #0a0f14;
+  border-bottom: 1px solid #0a0f14;
+}
+.bench-module-surface ::-webkit-scrollbar-thumb:hover {
+  background: #374759;
+}
+
+/* Highlighted Phosphor summary panel inside Module 1 (and reusable in 2–19) */
+.bench-module-surface .ws-summary-phosphor {
+  background-color: var(--mod-readout-tint, var(--mod-phosphor-slate)) !important;
+  border: 1px solid var(--mod-phosphor-border) !important;
+  border-radius: 2px !important;
+}
+
+/* High-contrast amber primary CTAs inside modules */
+.bench-module-surface .ws-primary-action {
+  background: var(--mod-accent-amber) !important;
+  color: var(--mod-accent-amber-ink) !important;
+  border-top: 1px solid #ffd27d !important;
+  border-left: 1px solid #ffd27d !important;
+  border-right: 1px solid #8a5607 !important;
+  border-bottom: 1px solid #8a5607 !important;
+  border-radius: 2px !important;
+  font-family: 'IBM Plex Mono', monospace !important;
+  font-weight: 700 !important;
+  box-shadow: none !important;
+}
+
+.bench-module-surface .ws-primary-action:hover:not(:disabled) {
+  background: #ffb840 !important;
+}
+
+/* Slim bottom hardware status bar */
+.bench-module-surface .ws-statusbar {
+  background-color: #131b23;
+  border-top: 1px solid var(--mod-bevel-light);
+  color: var(--mod-ink-muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+}
+
+.bench-module-surface .ws-status-cell {
+  border-right: 1px solid var(--mod-border-hairline);
+  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Override any global text contrast issues inside Modules 2–19 */
+.bench-module-surface .ws-content-slot .text-slate-900,
+.bench-module-surface .ws-content-slot .text-slate-800 {
+  color: var(--mod-ink-primary) !important;
+}
+.bench-module-surface .ws-content-slot .text-slate-700,
+.bench-module-surface .ws-content-slot .text-slate-600 {
+  color: var(--mod-ink-secondary) !important;
+}

@@ -1,19 +1,7 @@
 import { useEffect, useState } from 'react';
-import {
-  BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  Database,
-  Download,
-  FileText,
-  FlaskConical,
-  FolderKanban,
-  Menu,
-  Printer,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { X } from 'lucide-react';
 import { MODULES_META } from './data/moduleMeta';
+import { getModuleThemeConfig } from './data/moduleThemeConfigs';
 import {
   createDefaultManuals,
   createEmptyLedger,
@@ -24,6 +12,7 @@ import { FormulaDrawer } from './components/FormulaDrawer';
 import { PricingModal } from './components/PricingModal';
 import { LandingHero } from './components/LandingHero';
 import { ManualsHub } from './components/ManualsHub';
+import { ModuleWorkstationFrame } from './components/ModuleWorkstationFrame';
 import {
   exportAcademicResultPDF,
   exportLedgerJSON,
@@ -348,119 +337,43 @@ export function App() {
     );
   }
 
+  const activeThemeConfig = getModuleThemeConfig(activeStep);
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#05080f] text-slate-50 relative">
-      {/* Animated color template background */}
-      <div className="template-bg-flow" />
-
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#070B14]/92 backdrop-blur-xl border-b border-white/10 shadow-[0_8px_28px_rgba(0,0,0,0.45)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-1.5 rounded-lg border border-white/10 text-slate-300 hover:border-amber-400/40 hover:text-amber-200 transition"
-            title="Toggle 19-Step Workflow Drawer"
-          >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-          <button
-            onClick={() => setView('landing')}
-            title="Back to 19Bench Intro"
-            className="flex items-center gap-2.5 text-left hover:opacity-90 transition"
-          >
-            <img
-              src="/logo-19bench.png"
-              alt="19Bench"
-              className="w-8 h-8 object-contain drop-shadow-[0_0_12px_rgba(245,158,11,0.45)]"
-            />
-            <div>
-              <div className="text-sm font-bold leading-tight tracking-tight text-[#e7d3b5]">
-                19Bench <span className="text-[#8b9bb4] font-normal">· {researcher?.name || 'Formulation AI'}</span>
-              </div>
-              <div className="text-[11px] text-[#8b9bb4] flex items-center gap-1.5">
-                <Database className="w-3 h-3 text-[#38bdf8]" />
-                <span className="font-mono text-[#cbd5e1]">{ledger.experiment_id}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded text-[10px] ${
-                    syncStatus === 'synced'
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                      : 'bg-[#0ea5e9]/15 text-[#bae6fd]'
-                  }`}
-                >
-                  {syncStatus === 'synced' ? 'SQLite Synced' : 'Local Ledger'}
-                </span>
-              </div>
-            </div>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setView('manuals')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 border border-white/15 text-xs font-semibold text-[#e7d3b5] hover:bg-white/10 transition"
-          >
-            <FolderKanban className="w-3.5 h-3.5 text-amber-400" /> Manuals Hub
-          </button>
-
-          {activeManual && activeManual.experiments.length > 0 && (
-            <select
-              value={ledger.experiment_id}
-              onChange={(e) => setActiveExpId(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-mono border max-w-[180px]"
-              title="Switch Active Experiment"
-            >
-              {activeManual.experiments.map((exp) => (
-                <option key={exp.experiment_id} value={exp.experiment_id}>
-                  {exp.experiment_id}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <button
-            onClick={() =>
-              updateLedger(() => ({
-                ...SAMPLE_CURCUMIN_LEDGER,
-                experiment_id: ledger.experiment_id,
-                manual_id: activeManual?.id,
-                title: ledger.title,
-                description: ledger.description,
-              }))
-            }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f97316]/20 text-[#fed7aa] border border-[#f97316]/40 text-xs font-semibold hover:bg-[#f97316]/35 transition"
-          >
-            <FlaskConical className="w-3.5 h-3.5 text-[#fb923c]" /> Load Sample
-          </button>
-
-          <button
-            onClick={() => exportAcademicResultPDF(ledger, activeManual, researcher)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-semibold hover:bg-sky-500/30 transition"
-          >
-            <Printer className="w-3.5 h-3.5" /> Result PDF
-          </button>
-
-          <button
-            onClick={() => exportLedgerJSON(ledger)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e7d3b5]/20 text-[#cbd5e1] text-xs font-medium hover:bg-white/5 transition"
-          >
-            <Download className="w-3.5 h-3.5" /> JSON
-          </button>
-
-          <button
-            onClick={() => exportWordHtmlReport(ledger)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e7d3b5]/20 text-[#cbd5e1] text-xs font-medium hover:bg-white/5 transition"
-          >
-            <FileText className="w-3.5 h-3.5" /> Word
-          </button>
-
-          <button
-            onClick={() => setPricingOpen(true)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#ea580c] to-[#f59e0b] text-white text-xs font-semibold hover:from-[#f97316] hover:to-[#fbbf24] shadow-[0_0_16px_rgba(249,115,22,0.4)] transition"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[#fef3c7]" /> Passes
-          </button>
-        </div>
-      </header>
+    <>
+      <ModuleWorkstationFrame
+        config={activeThemeConfig}
+        meta={currentMeta}
+        researcherName={researcher?.name || 'Formulation AI'}
+        manualId={activeManual?.id || 'MAN-2026-01'}
+        experimentId={ledger.experiment_id}
+        experimentsList={activeManual?.experiments || []}
+        syncStatus={syncStatus}
+        activeStep={activeStep}
+        menuOpen={mobileMenuOpen}
+        onToggleMenu={() => setMobileMenuOpen((v) => !v)}
+        onGoLanding={() => setView('landing')}
+        onGoManuals={() => setView('manuals')}
+        onSelectExperiment={(expId) => setActiveExpId(expId)}
+        onLoadSample={() =>
+          updateLedger(() => ({
+            ...SAMPLE_CURCUMIN_LEDGER,
+            experiment_id: ledger.experiment_id,
+            manual_id: activeManual?.id,
+            title: ledger.title,
+            description: ledger.description,
+          }))
+        }
+        onExportPDF={() => exportAcademicResultPDF(ledger, activeManual, researcher)}
+        onExportJSON={() => exportLedgerJSON(ledger)}
+        onExportWord={() => exportWordHtmlReport(ledger)}
+        onOpenPasses={() => setPricingOpen(true)}
+        onOpenGuide={() => setFormulaOpen(true)}
+        onPrevStep={() => setActiveStep((s) => Math.max(1, s - 1))}
+        onNextStep={() => setActiveStep((s) => Math.min(19, s + 1))}
+      >
+        {renderModule()}
+      </ModuleWorkstationFrame>
 
       {/* Glowing Dynamic Transparent 19Bench Floating Overlay Trigger (Left Edge) */}
       <button
@@ -468,47 +381,50 @@ export function App() {
         onClick={() => setMobileMenuOpen(true)}
         aria-label="Open 19-Step Workflow Overlay"
         title="Open 19-Step Workflow Overlay"
-        className={`hidden md:flex fixed left-3 top-1/2 -translate-y-1/2 z-40 flex-col items-center gap-1.5 px-2 py-3 rounded-2xl bg-[#070B14]/55 backdrop-blur-xl border border-amber-400/35 text-amber-200 shadow-[0_0_26px_rgba(245,158,11,0.28)] hover:border-amber-300/75 hover:bg-[#0D1424]/80 hover:shadow-[0_0_36px_rgba(245,158,11,0.5)] hover:translate-x-0.5 transition-all duration-300 group focus-orb-pulse ${
+        className={`hidden md:flex fixed left-2 top-1/2 -translate-y-1/2 z-40 flex-col items-center gap-1 px-1.5 py-2.5 rounded-sm bg-[#161f28]/90 border border-[#F5A623]/55 text-[#F5A623] hover:bg-[#1f2b37] hover:border-[#F5A623] transition-all duration-200 group focus-orb-pulse ${
           mobileMenuOpen ? 'opacity-0 pointer-events-none -translate-x-4' : 'opacity-100'
         }`}
       >
         <img
           src="/logo-19bench.png"
           alt="19Bench"
-          className="w-8 h-8 object-contain drop-shadow-[0_0_14px_rgba(245,158,11,0.65)] group-hover:scale-110 transition-transform duration-300"
+          className="w-7 h-7 object-contain drop-shadow-[0_0_12px_rgba(245,166,35,0.65)] group-hover:scale-105 transition-transform duration-200"
         />
-        <span className="text-[9px] font-mono font-bold tracking-wider text-amber-300/95">
+        <span className="text-[9px] font-mono font-bold tracking-wider text-[#F5A623]">
           {String(activeStep).padStart(2, '0')}/19
         </span>
-        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] animate-pulse" />
       </button>
 
       {/* Focus Mode Slide-In 19-Step Overlay Backdrop */}
       <div
         onClick={() => setMobileMenuOpen(false)}
-        className={`fixed inset-0 z-40 bg-black/55 backdrop-blur-[3px] transition-opacity duration-300 ${
+        className={`fixed inset-0 z-40 bg-black/60 transition-opacity duration-200 ${
           mobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       />
 
-      {/* Focus Mode Slide-In 19-Step Translucent Glass Overlay Drawer */}
+      {/* Focus Mode Slide-In 19-Step Workstation Overlay Drawer */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-[#070B14]/90 backdrop-blur-2xl border-r border-white/15 shadow-[12px_0_48px_rgba(0,0,0,0.65)] flex flex-col transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-[#172029] border-r border-[#3d4d5e] flex flex-col transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
+        style={{ fontFamily: "'IBM Plex Mono', ui-monospace, monospace" }}
       >
-        <div className="px-4 py-3.5 border-b border-white/10 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div
+          className="px-3 py-2.5 border-b border-[#0a0f14] flex items-center justify-between gap-2"
+          style={{ background: 'linear-gradient(90deg, #1b2d42 0%, #15202c 100%)' }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
             <img
               src="/logo-19bench.png"
               alt="19Bench"
-              className="w-7 h-7 object-contain drop-shadow-[0_0_12px_rgba(245,158,11,0.55)] shrink-0"
+              className="w-6 h-6 object-contain shrink-0"
             />
             <div className="min-w-0">
-              <div className="text-[10px] font-mono uppercase tracking-wider text-amber-400 truncate">
+              <div className="text-[9px] uppercase tracking-wider text-[#F5A623] truncate">
                 {activeManual?.title || 'Lab Manual'}
               </div>
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300 mt-0.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#e6ecf2]">
                 19-Step Workflow
               </div>
             </div>
@@ -516,14 +432,14 @@ export function App() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-white/10 hover:text-white transition"
+            className="p-1 text-[#9fb3c8] hover:text-white hover:bg-[#2a3847] border border-transparent hover:border-[#3d4d5e] transition"
             title="Close (Esc)"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto glass-scroll">
+        <nav className="flex-1 p-2 space-y-0.5 overflow-y-auto glass-scroll">
           {MODULES_META.map((m) => {
             const active = m.id === activeStep;
             const populated = isModulePopulated(ledger, m.id);
@@ -534,26 +450,28 @@ export function App() {
                   setActiveStep(m.id);
                   setMobileMenuOpen(false);
                 }}
-                className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
+                className={`w-full text-left px-2 py-1.5 text-[11px] flex items-center justify-between gap-2 border transition ${
                   active
-                    ? 'bg-gradient-to-r from-[#ea580c] to-[#f59e0b] text-white font-semibold shadow-[0_4px_16px_rgba(249,115,22,0.4)]'
-                    : 'text-[#cbd5e1] hover:bg-white/5 hover:text-[#e7d3b5]'
+                    ? 'bg-[#F5A623] text-[#121518] border-[#ffd27d] font-bold'
+                    : 'bg-transparent text-[#c8d4e0] border-transparent hover:bg-[#222e3b] hover:border-[#3d4d5e]'
                 }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
                   <span
-                    className={`w-5 h-5 rounded-md flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                      active ? 'bg-white/20 text-white' : 'bg-[#354B60]/60 text-[#B8D0DE]'
+                    className={`w-5 h-5 flex items-center justify-center text-[10px] font-bold shrink-0 border ${
+                      active
+                        ? 'bg-[#121518]/15 border-[#121518]/25 text-[#121518]'
+                        : 'bg-[#0f161d] border-[#2f3c4a] text-[#8ea4ba]'
                     }`}
                   >
-                    {m.id}
+                    {String(m.id).padStart(2, '0')}
                   </span>
                   <span className="truncate">{m.shortTitle}</span>
                 </div>
                 {populated && (
                   <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      active ? 'bg-white' : 'bg-emerald-400'
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      active ? 'bg-[#121518]' : 'bg-[#29c47f]'
                     }`}
                     title="Data recorded in active Experiment_ID"
                   />
@@ -563,71 +481,15 @@ export function App() {
           })}
         </nav>
 
-        <div className="px-4 py-2.5 border-t border-white/10 text-[10px] font-mono text-slate-500 flex items-center justify-between">
-          <span>Focus Mode Active</span>
-          <span>ESC to close</span>
+        <div className="px-3 py-1.5 bg-[#121920] border-t border-[#2f3c4a] text-[10px] text-[#7f91a3] flex items-center justify-between">
+          <span>FOCUS MODE</span>
+          <span>ESC: CLOSE</span>
         </div>
       </aside>
 
-      <div className="flex flex-1 w-full mx-auto relative z-10">
-        {/* Main Full-Width Focus Workspace */}
-        <main className="flex-1 p-4 sm:p-6 md:pl-20 overflow-x-hidden">
-          <div className="max-w-7xl mx-auto space-y-5">
-            {/* Module Header */}
-            <div className="lab-glass-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#1951fc]/25 text-[#cbe9fd] border border-[#3781fc]/40">
-                    {currentMeta.phase}
-                  </span>
-                  <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#354B60]/50 text-[#B8D0DE] border border-[#7394AC]/25">
-                    {currentMeta.computeBadge}
-                  </span>
-                </div>
-                <h1 className="text-lg sm:text-xl font-bold text-[#F0F5F7] mt-1.5 tracking-tight">
-                  {currentMeta.title}
-                </h1>
-              </div>
-
-              <button
-                onClick={() => setFormulaOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#7394AC]/35 bg-[#354B60]/40 hover:bg-[#354B60]/70 text-xs font-semibold text-[#F0F5F7] transition"
-              >
-                <BookOpen className="w-4 h-4 text-amber-400" />
-                {activeStep === 1 ? 'Module 1 Guidebook' : 'Show Formula & Guideline'}
-              </button>
-            </div>
-
-            {/* Active Module Content */}
-            <div className="lab-glass-card rounded-2xl p-4 sm:p-6">{renderModule()}</div>
-
-            {/* Stepper Footer */}
-            <div className="flex items-center justify-between pt-2">
-              <button
-                disabled={activeStep === 1}
-                onClick={() => setActiveStep((s) => Math.max(1, s - 1))}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#7394AC]/30 bg-[#101820]/70 text-xs font-semibold text-[#B8D0DE] disabled:opacity-40 hover:bg-[#354B60]/50 transition"
-              >
-                <ChevronLeft className="w-4 h-4" /> Previous Step
-              </button>
-              <span className="text-xs text-[#7394AC] font-medium">
-                Step {activeStep} of 19 · {ledger.experiment_id}
-              </span>
-              <button
-                disabled={activeStep === 19}
-                onClick={() => setActiveStep((s) => Math.min(19, s + 1))}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#ea580c] to-[#f59e0b] text-white text-xs font-semibold disabled:opacity-40 hover:from-[#f97316] hover:to-[#fbbf24] shadow-[0_0_16px_rgba(249,115,22,0.35)] transition"
-              >
-                Next Step <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </main>
-      </div>
-
       <FormulaDrawer open={formulaOpen} onClose={() => setFormulaOpen(false)} meta={currentMeta} />
       <PricingModal open={pricingOpen} onClose={() => setPricingOpen(false)} />
-    </div>
+    </>
   );
 }
 

@@ -539,10 +539,10 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
 
           <button
             onClick={handleLockPrimary}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition shrink-0 ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold transition shrink-0 ${
               scope.locked_primary_ps_id === activeCandidate.ps_id
-                ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/25'
-                : 'bg-gradient-to-r from-[#ea580c] to-[#f59e0b] text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.28)] hover:from-[#f97316] hover:to-[#fbbf24]'
+                ? 'bg-[#0B2A30] border border-[#1d5d67] text-[#7ae5ee] rounded-[2px]'
+                : 'ws-primary-action'
             }`}
           >
             <Lock className="w-3.5 h-3.5" />
@@ -1062,7 +1062,7 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
             <button
               disabled={validating}
               onClick={() => handleValidate(false)}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#ea580c] to-[#f59e0b] text-slate-950 text-xs font-bold shadow-[0_0_20px_rgba(245,158,11,0.35)] hover:from-[#f97316] hover:to-[#fbbf24] disabled:opacity-60 transition"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 ws-primary-action text-xs uppercase tracking-wide disabled:opacity-60 transition"
             >
               {validating ? (
                 <>
@@ -1156,9 +1156,9 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                 </div>
               )}
 
-              <div className="rounded-xl bg-[#070B14]/80 border border-white/10 p-3 space-y-2">
+              <div className="ws-summary-phosphor p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-amber-400">
+                  <span className="ws-phosphor-label">
                     Deterministic + Grounded Summary
                   </span>
                   {activeRevision.year_trend && (
