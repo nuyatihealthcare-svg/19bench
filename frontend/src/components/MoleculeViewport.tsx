@@ -15,6 +15,8 @@ type ViewMode = '2d' | 'ball_stick' | 'stick' | 'cpk';
 
 interface MoleculeViewportProps {
   molecule: Module2Molecule;
+  rdkitSvg?: string;
+  rdkitVersion?: string;
 }
 
 function downloadBlob(content: string, filename: string, mime = 'text/plain;charset=utf-8') {
@@ -29,7 +31,7 @@ function downloadBlob(content: string, filename: string, mime = 'text/plain;char
   URL.revokeObjectURL(url);
 }
 
-export const MoleculeViewport: React.FC<MoleculeViewportProps> = ({ molecule }) => {
+export const MoleculeViewport: React.FC<MoleculeViewportProps> = ({ molecule, rdkitSvg, rdkitVersion }) => {
   const [mode, setMode] = useState<ViewMode>('2d');
   const [rotX, setRotX] = useState(0.32);
   const [rotY, setRotY] = useState(0.45);
@@ -300,7 +302,19 @@ export const MoleculeViewport: React.FC<MoleculeViewportProps> = ({ molecule }) 
 
       {/* Viewport Surface */}
       <div className="relative border border-[#263340] bg-[#0b1016] overflow-hidden">
+        {mode === '2d' && rdkitSvg && (
+          <span className="absolute top-1.5 right-2 z-10 px-1.5 py-0.5 text-[9px] font-mono ws-chip-ok pointer-events-none">
+            RDKIT WASM {rdkitVersion ? `v${rdkitVersion}` : '2D'}
+          </span>
+        )}
         {mode === '2d' ? (
+          rdkitSvg ? (
+            <div
+              className="w-full h-[250px] flex items-center justify-center bg-[#0b1016] [&>svg]:max-w-full [&>svg]:max-h-[250px] [&>svg]:w-auto [&>svg]:h-auto"
+              style={{ transform: zoom !== 1 ? `scale(${zoom})` : undefined, transformOrigin: 'center' }}
+              dangerouslySetInnerHTML={{ __html: rdkitSvg }}
+            />
+          ) : (
           <svg viewBox={`0 0 ${svg2d.w} ${svg2d.h}`} className="w-full h-[250px] block">
             <defs>
               <pattern id="m2Grid" width="24" height="24" patternUnits="userSpaceOnUse">
@@ -362,6 +376,7 @@ export const MoleculeViewport: React.FC<MoleculeViewportProps> = ({ molecule }) 
               </>
             )}
           </svg>
+          )
         ) : (
           <canvas
             ref={canvasRef}

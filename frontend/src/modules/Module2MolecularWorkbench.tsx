@@ -34,6 +34,9 @@ import {
   type SaltOption,
 } from '../services/smilesEngine';
 import { MoleculeViewport } from '../components/MoleculeViewport';
+import { MoleculeSketcher } from '../components/MoleculeSketcher';
+import { loadRdkit, rdkitAnalyzeSmiles } from '../services/rdkitService';
+import { fetchChemblSummary, type ChemblBioactivitySummary } from '../services/chemblService';
 
 interface Module2MolecularWorkbenchProps {
   ledger: ExperimentLedger;
@@ -94,12 +97,45 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
   const [editorSmiles, setEditorSmiles] = useState(activeMol.identity.canonical_smiles);
   const [editorName, setEditorName] = useState(activeMol.identity.common_name);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('chem');
+  const [editorMode, setEditorMode] = useState<'text' | 'sketch'>('text');
+  const [rdkitState, setRdkitState] = useState<{ status: 'LOADING' | 'READY' | 'FALLBACK'; version?: string }>({ status: 'LOADING' });
+  const [chemblData, setChemblData] = useState<ChemblBioactivitySummary | null>(null);
+  const [chemblLoading, setChemblLoading] = useState(false);
   const [banner, setBanner] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     setEditorSmiles(activeMol.identity.canonical_smiles);
     setEditorName(activeMol.identity.common_name);
   }, [activeMol.mol_id, activeMol.identity.canonical_smiles, activeMol.identity.common_name]);
+
+  // Lazy-load real RDKit.js WASM only when Module 2 opens
+  useEffect(() => {
+    let active = true;
+    loadRdkit().then((res) => {
+      if (!active) return;
+      setRdkitState(res.ready ? { status: 'READY', version: res.version } : { status: 'FALLBACK' });
+    });
+    return () => { active = false; };
+  }, []);
+
+  // Live ChEMBL bioactivity summary for active entity
+  useEffect(() => {
+    let active = true;
+    setChemblLoading(true);
+    fetchChemblSummary(activeMol.identity.common_name, activeMol.identity.canonical_smiles)
+      .then((res) => {
+        if (active) setChemblData(res);
+      })
+      .finally(() => {
+        if (active) setChemblLoading(false);
+      });
+    return () => { active = false; };
+  }, [activeMol.mol_id, activeMol.identity.common_name, activeMol.identity.canonical_smiles]);
+
+  const rdkitAnalysis = useMemo(() => {
+    if (rdkitState.status !== 'READY') return null;
+    return rdkitAnalyzeSmiles(activeMol.identity.canonical_smiles);
+  }, [rdkitState.status, activeMol.identity.canonical_smiles]);
 
   const commitEntities = (
     nextList: Module2Molecule[],
@@ -249,8 +285,10 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
   };
 
   const handleSaveNewEntity = (saltOverride?: SaltOption) => {
-    const smi = editorSmiles.trim();
-    if (!smi) return;
+    const rawSmi = editorSmiles.trim();
+    if (!rawSmi) return;
+    const rd = rdkitState.status === 'READY' ? rdkitAnalyzeSmiles(rawSmi) : null;
+    const smi = rd?.canonicalSmiles || rawSmi;
     const newId = nextMolId(entities);
     const hasSalt = smi.includes('.') || Boolean(saltOverride);
     const forked = buildMoleculeEntity({
@@ -263,6 +301,9 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
       smiles: smi,
       commonName: editorName.trim() || `${activeMol.identity.common_name} Analog`,
       iupacName: `Estimated analog of ${activeMol.identity.common_name}`,
+      inchi: rd?.inchi,
+      inchikey: rd?.inchikey,
+      propOverrides: rd?.descriptors,
       saltForm: saltOverride?.saltLabel || (hasSalt ? 'Salt / Multi-component' : 'Free base / Neutral'),
       counterion: saltOverride?.counterionName || (hasSalt ? smi.split('.').slice(1).join(', ') : 'None'),
       matchStatus: 'NOVEL / UNLISTED',
@@ -273,7 +314,7 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
     commitEntities([...entities, forked], newId);
     setBanner({
       kind: 'ok',
-      text: `Forked ${newId} (parent: ${activeMol.mol_id}) as DE_NOVO_USER_DESIGN.`,
+      text: `Forked ${newId} (parent: ${activeMol.mol_id}) as DE_NOVO_USER_DESIGN${rd ? ` · RDKit WASM v${rd.version} canonicalized` : ''}.`,
     });
   };
 
@@ -348,8 +389,12 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
           <span className="ws-tag text-[#6ee0b0] border-[#266b51] bg-[#102a21]">
             PubChem {pubchemStatus === 'LIVE' ? 'Live' : 'Ready'}
           </span>
-          <span className="ws-tag">RDKit Engine</span>
-          <span className="ws-tag">ChEMBL Ref</span>
+          <span className={`ws-tag ${rdkitState.status === 'READY' ? 'text-[#6ee0b0] border-[#266b51] bg-[#102a21]' : ''}`}>
+            RDKit {rdkitState.status === 'READY' ? `WASM v${rdkitState.version}` : rdkitState.status === 'LOADING' ? 'Loading…' : 'JS Fallback'}
+          </span>
+          <span className={`ws-tag ${chemblData ? 'text-[#72dce5] border-[#19515a] bg-[#0B2A30]' : ''}`}>
+            {chemblLoading ? 'ChEMBL…' : chemblData ? `ChEMBL ${chemblData.chemblId} (${chemblData.totalActivities})` : 'ChEMBL Ready'}
+          </span>
         </div>
 
         <button
@@ -558,19 +603,41 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
           </div>
 
           {/* Interactive 2D / 3D Structure Viewport */}
-          <MoleculeViewport molecule={activeMol} />
+          <MoleculeViewport
+            molecule={activeMol}
+            rdkitSvg={rdkitAnalysis?.svg2d}
+            rdkitVersion={rdkitState.version}
+          />
 
           {/* SMILES Editor & Salt Builder */}
           <div className="ws-panel p-2.5 space-y-2">
-            <div className="flex items-center justify-between border-b border-[#263340] pb-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#263340] pb-1.5">
               <span className="ws-title-font text-[11px] uppercase tracking-wider text-[#e4ebf2] inline-flex items-center gap-1.5">
                 <FlaskConical className="w-3.5 h-3.5 text-[#F5A623]" /> SMILES Editor &amp; Salt Builder
               </span>
-              {activeMol.parent_mol_id && (
-                <span className="ws-tag text-[#F5A623] border-[#6b4d16] bg-[#241a09]">
-                  PARENT: {activeMol.parent_mol_id}
-                </span>
-              )}
+              <div className="flex items-center gap-1.5">
+                <div className="inline-flex border border-[#263340] bg-[#0b1016]">
+                  <button
+                    type="button"
+                    onClick={() => setEditorMode('text')}
+                    className={`px-2 py-0.5 text-[9.5px] font-mono ${editorMode === 'text' ? 'bg-[#F5A623] text-[#101316] font-bold' : 'text-[#788b9e] hover:text-white'}`}
+                  >
+                    Text SMILES
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditorMode('sketch')}
+                    className={`px-2 py-0.5 text-[9.5px] font-mono ${editorMode === 'sketch' ? 'bg-[#F5A623] text-[#101316] font-bold' : 'text-[#788b9e] hover:text-white'}`}
+                  >
+                    Visual Sketcher
+                  </button>
+                </div>
+                {activeMol.parent_mol_id && (
+                  <span className="ws-tag text-[#F5A623] border-[#6b4d16] bg-[#241a09]">
+                    PARENT: {activeMol.parent_mol_id}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
@@ -591,6 +658,10 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
                 />
               </div>
             </div>
+
+            {editorMode === 'sketch' && (
+              <MoleculeSketcher smiles={editorSmiles} onChangeSmiles={(s) => setEditorSmiles(s)} />
+            )}
 
             {/* Quick Functional Groups */}
             <div className="flex flex-wrap items-center gap-1">
@@ -644,6 +715,7 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
               <button
                 type="button"
                 onClick={() => {
+                  const rd = rdkitState.status === 'READY' ? rdkitAnalyzeSmiles(editorSmiles.trim()) : null;
                   const updated = buildMoleculeEntity({
                     molId: activeMol.mol_id,
                     version: activeMol.version + 1,
@@ -651,15 +723,21 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
                     sourceType: 'DE_NOVO_USER_DESIGN',
                     role: activeMol.role_classification,
                     linkedPsId: lockedScope.psId,
-                    smiles: editorSmiles.trim(),
+                    smiles: rd?.canonicalSmiles || editorSmiles.trim(),
                     commonName: editorName.trim() || activeMol.identity.common_name,
+                    inchi: rd?.inchi || undefined,
+                    inchikey: rd?.inchikey || undefined,
+                    propOverrides: rd?.descriptors || undefined,
                     matchStatus: 'NOVEL / UNLISTED',
                     nameProvenance: 'ESTIMATED',
                     linkedPmids: activeMol.linked_pmids,
                     indicationNotes: activeMol.indication_notes,
                   });
                   commitEntities(entities.map((e) => (e.mol_id === activeMol.mol_id ? updated : e)), activeMol.mol_id);
-                  setBanner({ kind: 'ok', text: `Updated ${activeMol.mol_id} to v${updated.version} (canonicalized & re-scored).` });
+                  setBanner({
+                    kind: 'ok',
+                    text: `Updated ${activeMol.mol_id} to v${updated.version} (${rd ? `RDKit WASM v${rd.version} canonicalized` : 'JS fallback canonicalized'}).`,
+                  });
                 }}
                 className="ws-btn px-3 py-1.5"
               >
@@ -897,6 +975,80 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
                   <span className="font-mono text-[#F5A623]">{activeMol.identity.match_status}</span>.
                   {activeMol.parent_mol_id ? ` Forked from ${activeMol.parent_mol_id} — compare physicochemical deltas in the Compare tab.` : ' Verify exact stereochemistry and salt patents before filing.'}
                 </div>
+
+                {/* Live ChEMBL Assayed Bioactivity Summary */}
+                <div className="ws-well p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase text-[#72dce5]">
+                      ChEMBL Assayed Bioactivity
+                    </span>
+                    <span className={`px-1.5 py-0.5 text-[9px] font-mono ${
+                      chemblLoading ? 'ws-chip-warn' : chemblData ? 'ws-chip-ok' : 'border border-[#263340] text-[#788b9e]'
+                    }`}>
+                      {chemblLoading ? 'QUERYING…' : chemblData ? 'CHEMBL LIVE' : 'NO HIT / OFFLINE'}
+                    </span>
+                  </div>
+
+                  {chemblLoading ? (
+                    <div className="text-[10.5px] font-mono text-[#788b9e]">
+                      Fetching assayed IC50 / Ki / EC50 counts and target families from EBI ChEMBL…
+                    </div>
+                  ) : chemblData ? (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[10px] font-mono">
+                        <a
+                          href={chemblData.chemblUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="bg-[#0B2A30] border border-[#19515a] px-2 py-1.5 hover:border-[#F5A623]"
+                        >
+                          <div className="text-[8.5px] text-[#788b9e]">CHEMBL ID</div>
+                          <strong className="text-[#72dce5] inline-flex items-center gap-0.5">
+                            {chemblData.chemblId} <ArrowUpRight className="w-2.5 h-2.5" />
+                          </strong>
+                        </a>
+                        <div className="bg-[#0d141b] border border-[#263340] px-2 py-1.5">
+                          <div className="text-[8.5px] text-[#788b9e]">MAX PHASE</div>
+                          <strong className="text-[#F5A623]">
+                            {chemblData.maxPhase !== null ? `Phase ${chemblData.maxPhase}` : 'Preclinical'}
+                          </strong>
+                        </div>
+                        <div className="bg-[#0d141b] border border-[#263340] px-2 py-1.5">
+                          <div className="text-[8.5px] text-[#788b9e]">IC50</div>
+                          <strong className="text-[#6ee0b0]">{chemblData.ic50Count.toLocaleString()}</strong>
+                        </div>
+                        <div className="bg-[#0d141b] border border-[#263340] px-2 py-1.5">
+                          <div className="text-[8.5px] text-[#788b9e]">Ki / EC50</div>
+                          <strong className="text-[#e4ebf2]">{chemblData.kiCount.toLocaleString()} / {chemblData.ec50Count.toLocaleString()}</strong>
+                        </div>
+                        <div className="bg-[#0d141b] border border-[#263340] px-2 py-1.5">
+                          <div className="text-[8.5px] text-[#788b9e]">TOTAL ASSAYS</div>
+                          <strong className="text-[#e4ebf2]">{chemblData.totalActivities.toLocaleString()}</strong>
+                        </div>
+                      </div>
+
+                      {chemblData.topTargets.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[9px] font-mono uppercase text-[#788b9e]">Top Assayed Target Families</div>
+                          <div className="flex flex-wrap gap-1">
+                            {chemblData.topTargets.map((t) => (
+                              <span
+                                key={t.name}
+                                className="px-1.5 py-0.5 text-[9.5px] font-mono bg-[#10171f] border border-[#263340] text-[#b5c3d1]"
+                              >
+                                {t.name} <strong className="text-[#F5A623]">({t.count})</strong>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-[10px] font-mono text-[#788b9e]">
+                      No exact ChEMBL bioactivity record matched <span className="text-[#b5c3d1]">{activeMol.identity.common_name}</span>. Expected for novel de-novo edits, salts, or unlisted botanical markers.
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -998,8 +1150,18 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
       {/* 4. Slim Module 2 Status Bar */}
       <div className="bg-[#10171f] border border-[#263340] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[#788b9e]">
         <div className="flex flex-wrap items-center gap-3">
-          <span>RDKit Engine: <strong className="text-[#2ea873]">READY</strong></span>
+          <span>
+            RDKit Engine:{' '}
+            <strong className={rdkitState.status === 'READY' ? 'text-[#2ea873]' : rdkitState.status === 'LOADING' ? 'text-[#F5A623]' : 'text-[#f6c465]'}>
+              {rdkitState.status === 'READY'
+                ? `READY v${rdkitState.version}`
+                : rdkitState.status === 'LOADING'
+                  ? 'LOADING'
+                  : 'JS FALLBACK'}
+            </strong>
+          </span>
           <span>PubChem: <strong className={pubchemStatus === 'LIVE' ? 'text-[#2ea873]' : 'text-[#F5A623]'}>{pubchemStatus}</strong></span>
+          <span>ChEMBL: <strong className={chemblData ? 'text-[#2ea873]' : 'text-[#F5A623]'}>{chemblLoading ? 'QUERYING' : chemblData ? 'LIVE' : 'READY'}</strong></span>
           <span>Active Entity: <strong className="text-[#e4ebf2]">{activeMol.mol_id}</strong></span>
           <span>Provenance: <strong className="text-[#f6c465]">Mixed (Computed/Estimated)</strong></span>
         </div>
