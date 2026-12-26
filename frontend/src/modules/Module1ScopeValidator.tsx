@@ -191,6 +191,7 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
     );
   }, [activeCandidate]);
 
+  const [stage, setStage] = useState<'frame' | 'compare' | 'decision' | 'all'>('frame');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('summary');
   const [validating, setValidating] = useState(false);
   const [parsingRef, setParsingRef] = useState(false);
@@ -599,16 +600,10 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
         </div>
       </div>
 
-      {/* 1b. Guided 4-Step Module 1 Interactive Mini-Workflow */}
+      {/* 1b. Compact 3-Stage Focused Switcher + Inline KPI Ribbon */}
       {(() => {
-        const hasFrame = Boolean(
-          activeCandidate.fields.target_indication.trim() &&
-            activeCandidate.fields.api_or_extract.trim() &&
-            activeCandidate.fields.dosage_form_carrier.trim()
-        );
         const hasValidated = Boolean(activeRevision);
         const validatedCount = scope.candidates.filter((c) => c.revisions.length > 0).length;
-        const hasCompared = validatedCount >= 2;
         const hasLocked = Boolean(scope.locked_primary_ps_id);
         const closedLoops = activeRevision
           ? activeRevision.web_map.edges.filter((e) => e.loop_state === 'present').length
@@ -622,146 +617,94 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
             ).toFixed(1)
           : null;
 
-        const steps = [
-          {
-            num: 1,
-            title: 'Frame Scope',
-            desc: hasFrame ? 'Core inputs ready' : 'Enter API, carrier & disease',
-            done: hasFrame,
-            active: !hasFrame,
-            onClick: () => document.getElementById('m1-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-          },
-          {
-            num: 2,
-            title: 'Validate & Inspect',
-            desc: hasValidated ? `${activeRevision!.papers.length} papers scored` : 'Run 3-API check',
-            done: hasValidated,
-            active: hasFrame && !hasValidated,
-            onClick: () => document.getElementById('m1-inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-          },
-          {
-            num: 3,
-            title: 'Compare & Rank',
-            desc: `${validatedCount} validated candidate(s)`,
-            done: hasCompared,
-            active: hasValidated && !hasCompared,
-            onClick: () => document.getElementById('ps-comparison-stack')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-          },
-          {
-            num: 4,
-            title: 'Lock & Handoff',
-            desc: hasLocked ? `Locked: ${scope.locked_primary_ps_id}` : 'Push to Modules 2–19',
-            done: hasLocked,
-            active: hasValidated && !hasLocked,
-            onClick: () => document.getElementById('m1-decision-bar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-          },
+        const stageTabs: Array<{
+          id: 'frame' | 'compare' | 'decision' | 'all';
+          label: string;
+          step?: string;
+          done?: boolean;
+        }> = [
+          { id: 'frame', step: '1', label: 'Frame & Validate', done: hasValidated },
+          { id: 'compare', step: '2', label: `Compare & Rank (${validatedCount})`, done: validatedCount >= 2 },
+          { id: 'decision', step: '3', label: 'Decision & Verify', done: hasLocked },
+          { id: 'all', label: 'All View' },
         ];
 
         return (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-              {steps.map((st) => (
-                <button
-                  key={st.num}
-                  type="button"
-                  onClick={st.onClick}
-                  className={`text-left rounded-xl px-3 py-2 border transition flex items-center gap-2.5 ${
-                    st.done
-                      ? 'bg-emerald-500/10 border-emerald-400/35 hover:border-emerald-400/60'
-                      : st.active
-                      ? 'bg-amber-500/12 border-amber-400/45 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                      : 'bg-[#0D1424]/70 border-white/10 hover:border-white/25'
-                  }`}
-                >
-                  <span
-                    className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-mono font-bold ${
-                      st.done
-                        ? 'bg-emerald-500 text-slate-950'
-                        : st.active
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-white/10 text-slate-300'
+          <div className="rounded-xl bg-[#0D1424]/75 border border-white/10 p-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-lg bg-[#070B14]/80 border border-white/10">
+              {stageTabs.map((t) => {
+                const active = stage === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setStage(t.id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition ${
+                      active
+                        ? 'bg-gradient-to-r from-[#ea580c] to-[#f59e0b] text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.3)]'
+                        : 'text-slate-300 hover:text-white hover:bg-white/5'
                     }`}
                   >
-                    {st.done ? '✓' : st.num}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white truncate">{st.title}</div>
-                    <div className="text-[10px] text-slate-400 truncate">{st.desc}</div>
-                  </div>
-                </button>
-              ))}
+                    {t.step && (
+                      <span
+                        className={`w-4 h-4 rounded-full text-[9px] font-mono font-bold flex items-center justify-center ${
+                          active
+                            ? 'bg-slate-950/20 text-slate-950'
+                            : t.done
+                            ? 'bg-emerald-500/25 text-emerald-300'
+                            : 'bg-white/10 text-slate-400'
+                        }`}
+                      >
+                        {t.done && !active ? '✓' : t.step}
+                      </span>
+                    )}
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {activeRevision && (
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
                 <button
                   type="button"
                   onClick={() => {
+                    setStage('frame');
                     setInspectorTab('scores');
-                    document.getElementById('m1-inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }}
-                  className="text-left rounded-xl bg-[#0D1424]/75 border border-white/10 hover:border-amber-400/40 px-3 py-2.5 transition"
+                  className="px-2 py-1 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-300 hover:bg-amber-500/20 transition"
                 >
-                  <div className="text-[10px] font-mono uppercase text-slate-400">Active Composite</div>
-                  <div className="text-lg font-display font-extrabold text-amber-400">
-                    {activeComp}
-                    <span className="text-[11px] font-mono text-slate-400 font-normal"> /100</span>
-                  </div>
-                  <div className="text-[10px] text-slate-400">Click to inspect gauges</div>
+                  Composite <strong>{activeComp}</strong>
                 </button>
-
                 <button
                   type="button"
-                  onClick={() =>
-                    document.getElementById('ps-comparison-stack')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                  }
-                  className="text-left rounded-xl bg-[#0D1424]/75 border border-white/10 hover:border-emerald-400/40 px-3 py-2.5 transition"
+                  onClick={() => setStage('compare')}
+                  className="px-2 py-1 rounded-md bg-emerald-500/12 border border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/20 transition"
                 >
-                  <div className="text-[10px] font-mono uppercase text-slate-400">Best Probable</div>
-                  <div className="text-lg font-display font-extrabold text-emerald-400 truncate">
-                    {bestProbable?.ps_id || activeCandidate.ps_id}
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    {bestProbable?.composite_score || activeComp}/100 · {scope.candidates.length} option(s)
-                  </div>
+                  Best <strong>{bestProbable?.ps_id || activeCandidate.ps_id}</strong>
                 </button>
-
                 <button
                   type="button"
                   onClick={() => {
+                    setStage('frame');
                     setInspectorTab('webmap');
-                    document.getElementById('m1-inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }}
-                  className="text-left rounded-xl bg-[#0D1424]/75 border border-white/10 hover:border-sky-400/40 px-3 py-2.5 transition"
+                  className="px-2 py-1 rounded-md bg-sky-500/12 border border-sky-400/30 text-sky-300 hover:bg-sky-500/20 transition"
                 >
-                  <div className="text-[10px] font-mono uppercase text-slate-400">Evidence Loops</div>
-                  <div className="text-lg font-display font-extrabold text-sky-400">
-                    {closedLoops}
-                    <span className="text-[11px] font-mono text-slate-400 font-normal"> / {totalLoops} strong</span>
-                  </div>
-                  <div className="text-[10px] text-rose-300">
-                    {activeRevision.web_map.absent_loops.length} absent gap(s)
-                  </div>
+                  Loops <strong>{closedLoops}/{totalLoops}</strong>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInspectorTab('scores');
-                    document.getElementById('m1-inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }}
-                  className="text-left rounded-xl bg-[#0D1424]/75 border border-white/10 hover:border-amber-400/40 px-3 py-2.5 transition"
-                >
-                  <div className="text-[10px] font-mono uppercase text-slate-400">10Y Research Trend</div>
-                  <div className="text-sm font-display font-extrabold text-white leading-tight mt-0.5 truncate">
-                    {activeRevision.year_trend?.trend_label || 'Pending'}
-                  </div>
-                  <div className="text-[10px] text-slate-400 font-mono">
-                    {activeRevision.year_trend
-                      ? `${activeRevision.year_trend.growth_ratio}x · ${activeRevision.year_trend.source}`
-                      : 'Re-validate to fetch'}
-                  </div>
-                </button>
+                {activeRevision.year_trend && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStage('frame');
+                      setInspectorTab('scores');
+                    }}
+                    className="px-2 py-1 rounded-md bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition"
+                  >
+                    10Y: <strong>{activeRevision.year_trend.trend_label}</strong>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -769,14 +712,14 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
       })()}
 
       {statusBanner && (
-        <div className="rounded-lg bg-emerald-500/15 border border-emerald-400/30 px-3 py-2 text-xs text-emerald-200 flex items-center gap-2">
+        <div className="rounded-lg bg-emerald-500/15 border border-emerald-400/30 px-3 py-1.5 text-xs text-emerald-200 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{statusBanner}</span>
         </div>
       )}
 
-      {/* 2. Candidate Switcher Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      {/* 2. Single-Line Candidate & Preset Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {scope.candidates.map((c, idx) => {
             const isAct = c.ps_id === activeCandidate.ps_id;
@@ -796,7 +739,7 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
                   color: col.text,
                   boxShadow: isAct ? col.glow : undefined,
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-mono border inline-flex items-center gap-1.5 transition hover:brightness-110 ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-mono border inline-flex items-center gap-1.5 transition hover:brightness-110 ${
                   isAct ? 'font-bold' : 'opacity-90 hover:opacity-100'
                 }`}
               >
@@ -812,53 +755,57 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
           })}
           <button
             onClick={() => handleCreateCandidate(false)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-dashed border-white/25 text-xs text-slate-300 hover:border-amber-400/50 hover:text-amber-200 transition"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-dashed border-white/25 text-[11px] text-slate-300 hover:border-amber-400/50 hover:text-amber-200 transition"
+            title="Create New Problem Statement"
           >
-            <Plus className="w-3.5 h-3.5" /> Create Problem Statement
+            <Plus className="w-3 h-3" /> New PS
           </button>
           <button
             onClick={() => handleCreateCandidate(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 transition"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] text-slate-300 hover:bg-white/10 transition"
+            title="Clone & Edit Active Candidate"
           >
-            <Copy className="w-3.5 h-3.5" /> Clone &amp; Edit
+            <Copy className="w-3 h-3" /> Clone
           </button>
           {scope.candidates.length > 1 && (
             <button
               onClick={() => handleDeleteCandidate(activeCandidate.ps_id)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs hover:bg-rose-500/20 transition"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-[11px] hover:bg-rose-500/20 transition"
               title={`Delete ${activeCandidate.ps_id}`}
             >
-              <Trash2 className="w-3.5 h-3.5" /> Delete
+              <Trash2 className="w-3 h-3" />
             </button>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <select
             defaultValue=""
             onChange={(e) => {
               if (e.target.value) handleLoadPreset(e.target.value);
               e.target.value = '';
             }}
-            className="px-2.5 py-1.5 rounded-lg text-xs border"
+            className="px-2 py-1 rounded-lg text-[11px] border"
           >
-            <option value="">Load Pharmacy Benchmark Preset...</option>
+            <option value="">Benchmark Preset...</option>
             {SCOPE_SEED_PRESETS.map((p) => (
               <option key={p.preset_id} value={p.preset_id}>
                 {p.label}
               </option>
             ))}
           </select>
-          <a
-            href="#ps-comparison-stack"
-            className="px-3 py-1.5 rounded-lg border border-sky-400/35 bg-sky-500/10 text-sky-300 text-xs font-semibold hover:bg-sky-500/20 transition"
+          <button
+            type="button"
+            onClick={() => setStage('compare')}
+            className="px-2.5 py-1 rounded-lg border border-sky-400/35 bg-sky-500/10 text-sky-300 text-[11px] font-semibold hover:bg-sky-500/20 transition"
           >
-            Compare All ({scope.candidates.length})
-          </a>
+            Compare ({scope.candidates.length})
+          </button>
         </div>
       </div>
 
       {/* 3. Main 2-Column Workbench */}
+      {(stage === 'frame' || stage === 'all') && (
       <div id="m1-editor" className="grid grid-cols-1 lg:grid-cols-12 gap-5 scroll-mt-20">
         {/* Left: Primary Structured Editor */}
         <div className="lg:col-span-6 rounded-2xl bg-[#0D1424]/85 border border-white/10 p-4 space-y-3.5">
@@ -1790,7 +1737,10 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
         </div>
       </div>
 
+      )}
+
       {/* 4. Below-the-Fold Revision & Comparison Stack */}
+      {(stage === 'compare' || stage === 'all') && (
       <div id="ps-comparison-stack" className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2 scroll-mt-20">
         {/* Revision & Delta Ledger */}
         <div className="lg:col-span-6 rounded-2xl bg-[#0D1424]/85 border border-white/10 p-4 space-y-3">
@@ -2137,15 +2087,18 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
         </div>
       </div>
 
+      )}
+
       {/* 5. Conclusive Decision & Scholar Handoff Bar */}
-      <div id="m1-decision-bar" className="rounded-2xl bg-[#070B14]/92 border border-amber-400/25 p-4 flex flex-wrap items-center justify-between gap-3 scroll-mt-20">
+      {(stage === 'decision' || stage === 'all') && (
+      <div id="m1-decision-bar" className="rounded-2xl bg-[#070B14]/92 border border-amber-400/25 p-5 flex flex-wrap items-center justify-between gap-4 scroll-mt-20">
         <div className="space-y-1 max-w-xl">
           <div className="text-[10px] font-mono uppercase tracking-wider text-amber-400">
-            Conclusive Decision &amp; Scholar Verification Handoff
+            Conclusive Decision &amp; Verification Handoff
           </div>
-          <p className="text-xs text-slate-200">
+          <p className="text-xs text-slate-200 leading-relaxed">
             {bestProbable && bestProbable.composite_score > 0
-              ? `Recommended candidate: ${bestProbable.ps_id} (${bestProbable.composite_score}/100 composite, ${bestProbable.coverage_tier} coverage, ${bestProbable.absent_loops_count} absent loop(s)). Verify novelty externally on Google Scholar before freezing your thesis synopsis.`
+              ? `Recommended candidate: ${bestProbable.ps_id} (${bestProbable.composite_score}/100 composite, ${bestProbable.coverage_tier} coverage, ${bestProbable.absent_loops_count} absent loop(s)). Verify novelty externally on Google Scholar, Google Patents, and ClinicalTrials.gov before freezing your synopsis.`
               : 'Validate at least one Problem Statement candidate to compute ranking and hand off to Module 2+.'}
           </p>
         </div>
@@ -2192,6 +2145,7 @@ export const Module1ScopeValidator: React.FC<Module1ScopeValidatorProps> = ({
           </button>
         </div>
       </div>
+      )}
     </div>
   );
 };
