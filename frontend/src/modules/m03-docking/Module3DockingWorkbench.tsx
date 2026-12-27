@@ -329,7 +329,7 @@ export const Module3DockingWorkbench: React.FC<Module3DockingWorkbenchProps> = (
           <span className="text-[#788b9e]">EXP_ID: <strong className="text-[#F5A623]">{ledger.experiment_id}</strong></span>
           <span className="ws-tag text-[#72dce5] border-[#19515a] bg-[#0B2A30]">LOCKED {activeRun.linked_ps_id}</span>
           <span className="ws-tag text-[#F5A623] border-[#6b4d16] bg-[#241a09]">LIGAND {activeLigand.ligand_id}</span>
-          <span className="ws-tag text-[#e4ebf2] border-[#2d3a48] bg-[#141c24]">RUN {activeRun.run_id}</span>
+          <span className="ws-tag text-[#e4ebf2] border-[#2d3a48] bg-[#141c24]">{activeRun.run_id}</span>
           <span className={`ws-tag ${targetSource === 'UNIPROT_PDB_LIVE' ? 'text-[#6ee0b0] border-[#266b51] bg-[#102a21]' : ''}`}>
             {activeTarget.structure_source === 'ALPHAFOLD_DB' ? 'ALPHAFOLD' : 'PDB'}
           </span>
@@ -812,17 +812,17 @@ export const Module3DockingWorkbench: React.FC<Module3DockingWorkbenchProps> = (
           <div className="ws-panel p-2.5 space-y-2.5">
             <div className="flex flex-wrap gap-1 border-b border-[#263340] pb-2">
               {([
-                { id: 'matrix', label: 'Multi-Taxon Matrix' },
+                { id: 'matrix', label: 'Taxon Matrix' },
                 { id: 'contacts', label: 'Pose & Contacts' },
-                { id: 'mechanism', label: 'Mechanism & Assays' },
-                { id: 'vina', label: 'Vina Export & Log' },
+                { id: 'mechanism', label: 'Mechanism' },
+                { id: 'vina', label: 'Vina & Log' },
                 { id: 'queue', label: 'Queue & Runs' },
               ] as Array<{ id: InspectorTab; label: string }>).map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setInspectorTab(t.id)}
-                  className={`px-2 py-1 text-[10px] font-mono border rounded-[2px] ${
+                  className={`px-2 py-1 text-[9.5px] font-mono border rounded-[2px] whitespace-nowrap ${
                     inspectorTab === t.id
                       ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
                       : 'bg-[#10171f] text-[#b5c3d1] border-[#263340] hover:border-[#F5A623]/60'

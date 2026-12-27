@@ -152,12 +152,12 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
     }
     ctx.setLineDash([]);
 
-    // 3. Key pocket residue anchors
+    // 3. Key pocket residue anchors (wider radius so labels never crowd ligand)
     const residuePts = result.contacts.map((c, idx) => {
-      const ang = (idx * Math.PI * 2) / Math.max(1, result.contacts.length) + 0.4;
-      const rx = Math.cos(ang) * 2.55;
-      const ry = Math.sin(ang * 1.3) * 1.45;
-      const rz = Math.sin(ang) * 2.55;
+      const ang = (idx * Math.PI * 2) / Math.max(1, result.contacts.length) + 0.35;
+      const rx = Math.cos(ang) * 3.55;
+      const ry = Math.sin(ang) * 2.15;
+      const rz = Math.sin(ang * 1.1) * 1.8;
       return { contact: c, ...project(rx, ry, rz) };
     });
 
@@ -199,17 +199,30 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
       });
     }
 
-    // 6. Draw residue anchors & labels
+    // 6. Draw residue anchors & radially-offset pill labels (zero overlap)
     residuePts.forEach((rp) => {
       const col = INTERACTION_COLORS[rp.contact.interaction] || '#72dce5';
       ctx.beginPath();
       ctx.arc(rp.sx, rp.sy, 4.2, 0, Math.PI * 2);
       ctx.fillStyle = col;
       ctx.fill();
+
+      const dx = rp.sx - w / 2;
+      const dy = rp.sy - h / 2;
+      const dLen = Math.hypot(dx, dy) || 1;
+      const lx = Math.max(36, Math.min(w - 36, rp.sx + (dx / dLen) * 26));
+      const ly = Math.max(28, Math.min(h - 24, rp.sy + (dy / dLen) * 18));
+
       ctx.font = 'bold 9.5px IBM Plex Mono, monospace';
+      const tw = ctx.measureText(rp.contact.residue).width;
+      ctx.fillStyle = 'rgba(9, 14, 20, 0.88)';
+      ctx.fillRect(lx - tw / 2 - 4, ly - 8, tw + 8, 13);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 0.7;
+      ctx.strokeRect(lx - tw / 2 - 4, ly - 8, tw + 8, 13);
       ctx.fillStyle = '#e4ebf2';
       ctx.textAlign = 'center';
-      ctx.fillText(rp.contact.residue, rp.sx, rp.sy - 8);
+      ctx.fillText(rp.contact.residue, lx, ly + 1.5);
     });
 
     // 7. Draw ligand backbone & glowing atoms
@@ -376,7 +389,10 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
           step="0.01"
           value={phaseT}
           onChange={(e) => { setPlaying(false); setPhaseT(Number(e.target.value)); }}
-          className="flex-1 min-w-[120px] accent-[#F5A623]"
+          className="flex-1 min-w-[120px] h-1.5 appearance-none rounded-none cursor-pointer accent-[#F5A623]"
+          style={{
+            background: `linear-gradient(to right, #F5A623 ${Math.round(phaseT * 100)}%, #1b2633 ${Math.round(phaseT * 100)}%)`,
+          }}
         />
         <span className="shrink-0 text-[9px]">CLIENT FALLBACK VIDEO</span>
       </div>
