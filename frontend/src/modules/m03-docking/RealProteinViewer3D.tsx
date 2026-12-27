@@ -3,6 +3,7 @@ import { Camera, Download, Focus, Layers, Pause, Play, RotateCcw, Zap } from 'lu
 import type { BindingSiteConfig, LigandRefRecord, TargetPanelRecord } from '../../types/module3';
 import { fetchReceptorPdb, load3Dmol } from './threeDmolLoader';
 import {
+  probeNativeVinaBackend,
   runRealVinaPhysicsDocking,
   type VinaDockingRunResult,
 } from './vinaPhysicsEngine';
@@ -19,7 +20,7 @@ type RibbonColorScheme = 'residue' | 'spectrum' | 'chain';
 
 /**
  * Real WebGL protein-ligand visualization via lazy-loaded 3Dmol.js paired with
- * the in-browser AutoDock Vina (Trott & Olson 2010) 3D atomic-physics docking engine.
+ * the in-browser Flexible-Torsion AutoDock Vina (Trott & Olson 2010) 3D physics engine.
  */
 export const RealProteinViewer3D: React.FC<RealProteinViewer3DProps> = ({
   target,
@@ -40,8 +41,14 @@ export const RealProteinViewer3D: React.FC<RealProteinViewer3DProps> = ({
 
   // Real Vina-Physics docking state
   const [docking, setDocking] = useState(false);
+  const [flexible, setFlexible] = useState(true);
+  const [nativeVinaReady, setNativeVinaReady] = useState(false);
   const [vinaResult, setVinaResult] = useState<VinaDockingRunResult | null>(null);
   const [activePoseIdx, setActivePoseIdx] = useState(0);
+
+  useEffect(() => {
+    probeNativeVinaBackend().then(setNativeVinaReady);
+  }, []);
 
   // Reset docking poses when target or ligand changes
   useEffect(() => {
@@ -212,6 +219,7 @@ export const RealProteinViewer3D: React.FC<RealProteinViewer3DProps> = ({
         boxSize,
         seed: 42,
         exhaustiveness: 8,
+        flexible,
       });
       setVinaResult(res);
       setActivePoseIdx(0);
@@ -276,6 +284,23 @@ export const RealProteinViewer3D: React.FC<RealProteinViewer3DProps> = ({
           >
             <Zap className="w-3 h-3" /> {docking ? 'Docking…' : 'Run Vina Physics'}
           </button>
+          <button
+            type="button"
+            onClick={() => setFlexible((f) => !f)}
+            className={`px-1.5 py-0.5 border rounded-[2px] ${
+              flexible
+                ? 'bg-[#102a21] text-[#6ee0b0] border-[#266b51] font-bold'
+                : 'bg-[#141c24] text-[#788b9e] border-[#263340]'
+            }`}
+            title="Toggle flexible-torsion Rodrigues bond rotation vs rigid-body docking"
+          >
+            {flexible ? 'Flex Bonds: ON' : 'Rigid Body'}
+          </button>
+          {nativeVinaReady && (
+            <span className="px-1.5 py-0.5 text-[8px] font-mono bg-[#0B2A30] border border-[#19515a] text-[#6ee0b0]">
+              NATIVE VINA READY
+            </span>
+          )}
           {([
             { id: 'residue', label: 'Multi-Color' },
             { id: 'spectrum', label: 'Rainbow' },
@@ -459,7 +484,10 @@ export const RealProteinViewer3D: React.FC<RealProteinViewer3DProps> = ({
             </div>
           </div>
           <div className="text-[8px] text-[#788b9e]">
-            Rigid-body Trott &amp; Olson (2010) scoring on real 3D atomic coordinates · HYPOTHESIS_ONLY — confirm with flexible-torsion Vina &amp; wet-lab assay.
+            {vinaResult.flexible_torsions
+              ? `Clash-checked flexible-torsion Rodrigues bond sampling (${vinaResult.rotatable_bonds_sampled} rotatable bonds)`
+              : 'Rigid-body conformer scoring'}
+            {' '}· Trott &amp; Olson (2010) on real 3D atomic coordinates · HYPOTHESIS_ONLY — verify with wet-lab SPR/ITC/IC₅₀.
           </div>
         </div>
       )}

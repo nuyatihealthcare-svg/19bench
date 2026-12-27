@@ -58,9 +58,17 @@ export interface VinaDockedPose {
   coords: Array<[number, number, number]>;
 }
 
+export interface RotatableBond {
+  a1: number; // 0-based index into heavy ligAtoms
+  a2: number;
+  rotatingAtoms: number[]; // smaller connected component on a2 side
+}
+
 export interface VinaDockingRunResult {
   engine_label: string;
   mode_used: 'REAL_PDB_SDF' | 'REAL_PDB_EST_LIGAND';
+  flexible_torsions: boolean;
+  rotatable_bonds_sampled: number;
   receptor_pocket_atoms: number;
   ligand_heavy_atoms: number;
   center_xyz: [number, number, number];
@@ -68,6 +76,17 @@ export interface VinaDockingRunResult {
   poses: VinaDockedPose[];
   elapsed_ms: number;
   seed: number;
+}
+
+export async function probeNativeVinaBackend(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/docking/engine-status', { signal: AbortSignal.timeout(1500) });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Boolean(data?.native_vina_ready);
+  } catch {
+    return false;
+  }
 }
 
 // AutoDock Vina vdW radii (Trott & Olson 2010, Table 2)
@@ -213,18 +232,24 @@ export async function fetchPubChem3dLigandSdf(smiles: string): Promise<string | 
   }
 }
 
-/** Parse heavy atoms + estimated rotatable bonds from SDF V2000 block */
-export function parseLigandAtomsFromSdf(sdfText: string): { atoms: Atom3D[]; nRot: number } {
+/** Parse heavy atoms + exact acyclic rotatable bonds from SDF V2000 bond graph */
+export function parseLigandAtomsFromSdf(sdfText: string): {
+  atoms: Atom3D[];
+  nRot: number;
+  rotatableBonds: RotatableBond[];
+  bondedPairs: Set<string>;
+} {
   const lines = sdfText.split(/\r?\n/);
   const atoms: Atom3D[] = [];
-  if (lines.length < 5) return { atoms, nRot: 4 };
+  const bondedPairs = new Set<string>();
+  if (lines.length < 5) return { atoms, nRot: 4, rotatableBonds: [], bondedPairs };
 
   const counts = lines[3];
   const nAtoms = parseInt(counts.slice(0, 3).trim(), 10) || 0;
   const nBonds = parseInt(counts.slice(3, 6).trim(), 10) || 0;
 
   let sx = 0, sy = 0, sz = 0;
-  const heavyIdx: number[] = [];
+  const origToHeavy = new Map<number, number>();
 
   for (let i = 0; i < nAtoms; i++) {
     const line = lines[4 + i];
@@ -234,7 +259,7 @@ export function parseLigandAtomsFromSdf(sdfText: string): { atoms: Atom3D[]; nRo
     const z = parseFloat(line.slice(20, 30));
     const el = normalizeEl(line.slice(31, 34).trim());
     if (el === 'H' || !Number.isFinite(x)) continue;
-    heavyIdx.push(i + 1);
+    origToHeavy.set(i + 1, atoms.length);
     sx += x; sy += y; sz += z;
     atoms.push({
       x,
@@ -249,7 +274,7 @@ export function parseLigandAtomsFromSdf(sdfText: string): { atoms: Atom3D[]; nRo
     });
   }
 
-  // Center ligand at origin for clean rigid-body rotations
+  // Center ligand at origin
   if (atoms.length > 0) {
     const cx = sx / atoms.length;
     const cy = sy / atoms.length;
@@ -257,21 +282,115 @@ export function parseLigandAtomsFromSdf(sdfText: string): { atoms: Atom3D[]; nRo
     atoms.forEach((a) => { a.x -= cx; a.y -= cy; a.z -= cz; });
   }
 
-  // Estimate rotatable single bonds (heavy-heavy single bonds)
-  const heavySet = new Set(heavyIdx);
-  let singleHeavyBonds = 0;
+  // Build heavy-atom adjacency list & record single bonds
+  const adj: number[][] = Array.from({ length: atoms.length }, () => []);
+  const singleBonds: Array<[number, number]> = [];
   for (let b = 0; b < nBonds; b++) {
     const line = lines[4 + nAtoms + b];
     if (!line) continue;
-    const a1 = parseInt(line.slice(0, 3).trim(), 10);
-    const a2 = parseInt(line.slice(3, 6).trim(), 10);
+    const h1 = origToHeavy.get(parseInt(line.slice(0, 3).trim(), 10));
+    const h2 = origToHeavy.get(parseInt(line.slice(3, 6).trim(), 10));
     const order = parseInt(line.slice(6, 9).trim(), 10);
-    if (order === 1 && heavySet.has(a1) && heavySet.has(a2)) {
-      singleHeavyBonds += 1;
+    if (h1 === undefined || h2 === undefined || h1 === h2) continue;
+    adj[h1].push(h2);
+    adj[h2].push(h1);
+    const key = h1 < h2 ? `${h1}-${h2}` : `${h2}-${h1}`;
+    bondedPairs.add(key);
+    if (order === 1) singleBonds.push([h1, h2]);
+  }
+
+  // Identify true acyclic non-terminal rotatable single bonds via BFS
+  const rotatableBonds: RotatableBond[] = [];
+  for (const [u, v] of singleBonds) {
+    if (adj[u].length < 2 || adj[v].length < 2) continue; // skip terminal
+    // BFS from v without crossing edge (u,v)
+    const visited = new Set<number>([v]);
+    const queue: number[] = [v];
+    let inRing = false;
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const nxt of adj[cur]) {
+        if ((cur === v && nxt === u) || (cur === u && nxt === v)) continue;
+        if (nxt === u) { inRing = true; break; }
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          queue.push(nxt);
+        }
+      }
+      if (inRing) break;
+    }
+    if (inRing) continue; // ring bond is not freely rotatable
+
+    // Choose smaller side to rotate for efficiency
+    if (visited.size <= atoms.length - visited.size) {
+      rotatableBonds.push({ a1: u, a2: v, rotatingAtoms: Array.from(visited) });
+    } else {
+      const other: number[] = [];
+      for (let i = 0; i < atoms.length; i++) {
+        if (!visited.has(i)) other.push(i);
+      }
+      rotatableBonds.push({ a1: v, a2: u, rotatingAtoms: other });
+    }
+    if (rotatableBonds.length >= 16) break;
+  }
+
+  const nRot = rotatableBonds.length > 0 ? rotatableBonds.length : Math.max(1, Math.min(18, Math.round(singleBonds.length * 0.4)));
+  return { atoms, nRot, rotatableBonds, bondedPairs };
+}
+
+/** Rodrigues' rotation formula around bond axis (a1 -> a2) for flexible torsion sampling */
+function applyTorsions(
+  baseAtoms: Atom3D[],
+  rotBonds: RotatableBond[],
+  angles: number[]
+): Atom3D[] {
+  const cloned = baseAtoms.map((a) => ({ ...a }));
+  for (let b = 0; b < rotBonds.length; b++) {
+    const theta = angles[b];
+    if (!theta || Math.abs(theta) < 1e-4) continue;
+    const bond = rotBonds[b];
+    const p1 = cloned[bond.a1];
+    const p2 = cloned[bond.a2];
+    const ax = p2.x - p1.x;
+    const ay = p2.y - p1.y;
+    const az = p2.z - p1.z;
+    const len = Math.hypot(ax, ay, az);
+    if (len < 1e-5) continue;
+    const kx = ax / len, ky = ay / len, kz = az / len;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+
+    for (const idx of bond.rotatingAtoms) {
+      if (idx === bond.a1 || idx === bond.a2) continue;
+      const pt = cloned[idx];
+      const vx = pt.x - p2.x;
+      const vy = pt.y - p2.y;
+      const vz = pt.z - p2.z;
+      const dot = kx * vx + ky * vy + kz * vz;
+      const cx = ky * vz - kz * vy;
+      const cy = kz * vx - kx * vz;
+      const cz = kx * vy - ky * vx;
+      pt.x = p2.x + vx * cosT + cx * sinT + kx * dot * (1 - cosT);
+      pt.y = p2.y + vy * cosT + cy * sinT + ky * dot * (1 - cosT);
+      pt.z = p2.z + vz * cosT + cz * sinT + kz * dot * (1 - cosT);
     }
   }
-  const nRot = Math.max(1, Math.min(18, Math.round(singleHeavyBonds * 0.4)));
-  return { atoms, nRot };
+  return cloned;
+}
+
+/** Fast steric clash rejection so flexible conformers never self-intersect */
+function hasInternalClash(atoms: Atom3D[], bondedPairs: Set<string>): boolean {
+  const minDistSq = 1.56; // (1.25 Å)^2
+  for (let i = 0; i < atoms.length; i++) {
+    for (let j = i + 1; j < atoms.length; j++) {
+      if (bondedPairs.has(`${i}-${j}`)) continue;
+      const dx = atoms[i].x - atoms[j].x;
+      const dy = atoms[i].y - atoms[j].y;
+      const dz = atoms[i].z - atoms[j].z;
+      if (dx * dx + dy * dy + dz * dz < minDistSq) return true;
+    }
+  }
+  return false;
 }
 
 /** Fallback compact 3D conformer generated directly from heavy-atom count & SMILES */
@@ -489,10 +608,12 @@ export async function runRealVinaPhysicsDocking(params: {
   boxSize: [number, number, number];
   seed?: number;
   exhaustiveness?: number;
+  flexible?: boolean;
 }): Promise<VinaDockingRunResult> {
   const t0 = performance.now();
   const seed = params.seed ?? 42;
   const rand = mulberry32(seed);
+  const useFlexible = params.flexible !== false;
 
   // If receptor has a co-crystal ligand and default center looks far from protein, auto-recenter
   let center = params.center;
@@ -508,18 +629,22 @@ export async function runRealVinaPhysicsDocking(params: {
   // Fetch live 3D MMFF94s ligand conformer from PubChem
   const sdf = await fetchPubChem3dLigandSdf(params.smiles);
   const modeUsed: VinaDockingRunResult['mode_used'] = sdf ? 'REAL_PDB_SDF' : 'REAL_PDB_EST_LIGAND';
-  const { atoms: ligAtoms, nRot } = sdf
+  const parsed = sdf
     ? parseLigandAtomsFromSdf(sdf)
-    : buildFallbackLigand(params.smiles, params.heavyAtomsHint);
+    : { ...buildFallbackLigand(params.smiles, params.heavyAtomsHint), rotatableBonds: [] as RotatableBond[], bondedPairs: new Set<string>() };
+
+  const baseAtoms = parsed.atoms;
+  const nRot = parsed.nRot;
+  const rotBonds = useFlexible ? parsed.rotatableBonds : [];
+  const bondedPairs = parsed.bondedPairs;
 
   const nStarts = Math.max(24, Math.min(120, (params.exhaustiveness ?? 8) * 10));
   const halfBox = params.boxSize.map((b) => Math.max(4, b * 0.45)) as [number, number, number];
 
   interface Candidate {
-    tx: number; ty: number; tz: number;
-    rx: number; ry: number; rz: number;
     terms: VinaEnergyTerms;
     coords: Array<[number, number, number]>;
+    atoms: Atom3D[];
   }
 
   const candidates: Candidate[] = [];
@@ -531,13 +656,20 @@ export async function runRealVinaPhysicsDocking(params: {
     let rx = rand() * Math.PI * 2;
     let ry = rand() * Math.PI * 2;
     let rz = rand() * Math.PI * 2;
+    let torsions = rotBonds.map(() => (s === 0 ? 0 : (rand() - 0.5) * Math.PI * 2));
 
-    let coords = transformCoords(ligAtoms, tx, ty, tz, rx, ry, rz);
-    let terms = scorePose(ligAtoms, coords, pocketAtoms, nRot);
+    let localAtoms = rotBonds.length > 0 ? applyTorsions(baseAtoms, rotBonds, torsions) : baseAtoms;
+    if (rotBonds.length > 0 && hasInternalClash(localAtoms, bondedPairs)) {
+      torsions = rotBonds.map(() => 0);
+      localAtoms = baseAtoms;
+    }
 
-    // Local simulated-annealing / random-walk refinement (28 micro-steps per start)
-    for (let step = 0; step < 28; step++) {
-      const decay = 1 - step / 28;
+    let coords = transformCoords(localAtoms, tx, ty, tz, rx, ry, rz);
+    let terms = scorePose(localAtoms, coords, pocketAtoms, nRot);
+
+    // Local simulated-annealing / random-walk refinement (32 micro-steps per start)
+    for (let step = 0; step < 32; step++) {
+      const decay = 1 - step / 32;
       const ntx = tx + (rand() - 0.5) * 2.2 * decay;
       const nty = ty + (rand() - 0.5) * 2.2 * decay;
       const ntz = tz + (rand() - 0.5) * 2.2 * decay;
@@ -545,16 +677,28 @@ export async function runRealVinaPhysicsDocking(params: {
       const nry = ry + (rand() - 0.5) * 0.9 * decay;
       const nrz = rz + (rand() - 0.5) * 0.9 * decay;
 
-      const nCoords = transformCoords(ligAtoms, ntx, nty, ntz, nrx, nry, nrz);
-      const nTerms = scorePose(ligAtoms, nCoords, pocketAtoms, nRot);
+      let nTorsions = torsions;
+      let nAtoms = localAtoms;
+      if (rotBonds.length > 0) {
+        nTorsions = torsions.slice();
+        const bIdx = Math.floor(rand() * rotBonds.length);
+        nTorsions[bIdx] = torsions[bIdx] + (rand() - 0.5) * 1.4 * decay;
+        nAtoms = applyTorsions(baseAtoms, rotBonds, nTorsions);
+        if (hasInternalClash(nAtoms, bondedPairs)) continue;
+      }
+
+      const nCoords = transformCoords(nAtoms, ntx, nty, ntz, nrx, nry, nrz);
+      const nTerms = scorePose(nAtoms, nCoords, pocketAtoms, nRot);
       if (nTerms.affinity_kcal_mol < terms.affinity_kcal_mol) {
         tx = ntx; ty = nty; tz = ntz; rx = nrx; ry = nry; rz = nrz;
+        torsions = nTorsions;
+        localAtoms = nAtoms;
         coords = nCoords;
         terms = nTerms;
       }
     }
 
-    candidates.push({ tx, ty, tz, rx, ry, rz, terms, coords });
+    candidates.push({ terms, coords, atoms: localAtoms });
   }
 
   candidates.sort((a, b) => a.terms.affinity_kcal_mol - b.terms.affinity_kcal_mol);
@@ -579,17 +723,22 @@ export async function runRealVinaPhysicsDocking(params: {
       rmsd_lb_a: rmsd,
       rmsd_ub_a: Number((rmsd * 1.18).toFixed(2)),
       terms: s.terms,
-      contacts: extractRealContacts(ligAtoms, s.coords, pocketAtoms),
-      pdb_block: formatPoseAsPdb(ligAtoms, s.coords, idx + 1, s.terms.affinity_kcal_mol),
+      contacts: extractRealContacts(s.atoms, s.coords, pocketAtoms),
+      pdb_block: formatPoseAsPdb(s.atoms, s.coords, idx + 1, s.terms.affinity_kcal_mol),
       coords: s.coords,
     };
   });
 
   return {
-    engine_label: 'Vina-Physics (Trott & Olson 2010 · Real 3D Atomic Scoring)',
+    engine_label:
+      rotBonds.length > 0
+        ? `Flex-Torsion Vina-Physics (${rotBonds.length} rotatable bonds · Trott & Olson 2010)`
+        : 'Rigid-Body Vina-Physics (Trott & Olson 2010)',
     mode_used: modeUsed,
+    flexible_torsions: rotBonds.length > 0,
+    rotatable_bonds_sampled: rotBonds.length,
     receptor_pocket_atoms: pocketAtoms.length,
-    ligand_heavy_atoms: ligAtoms.length,
+    ligand_heavy_atoms: baseAtoms.length,
     center_xyz: [Number(center[0].toFixed(2)), Number(center[1].toFixed(2)), Number(center[2].toFixed(2))],
     box_size_xyz: params.boxSize,
     poses,
