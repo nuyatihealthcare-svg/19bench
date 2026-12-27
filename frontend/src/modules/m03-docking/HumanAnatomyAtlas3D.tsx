@@ -1,7 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Pause, Play, RotateCcw, Search, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  Activity,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Pause,
+  Play,
+  RotateCcw,
+  Search,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import type { TargetPanelRecord } from '../../types/module3';
-import { atlasReceptorToTargetPanel, HUMAN_ATLAS_NODES, type HumanAtlasNode } from './humanAtlasData';
+import { atlasReceptorToTargetPanel, HUMAN_ATLAS_NODES } from './humanAtlasData';
 
 interface HumanAnatomyAtlas3DProps {
   onSelectReceptor: (target: TargetPanelRecord) => void;
@@ -9,6 +20,83 @@ interface HumanAnatomyAtlas3DProps {
 
 type AtlasTab = 'receptors' | 'umap' | 'pathways';
 type NodeFilter = 'ALL' | 'ORGAN' | 'CELL';
+type AnatomyLayer = 'cutaway' | 'organs' | 'vascular' | 'posterior';
+
+interface LayerDef {
+  id: AnatomyLayer;
+  label: string;
+  src: string;
+  desc: string;
+}
+
+const ANATOMY_LAYERS: LayerDef[] = [
+  { id: 'cutaway', label: 'Cutaway', src: '/atlas/human-anterior.webp', desc: 'Striated muscle + skeleton + organs + vessels' },
+  { id: 'organs', label: 'Organs', src: '/atlas/human-organs.webp', desc: 'Translucent glass shell + internal viscera' },
+  { id: 'vascular', label: 'Vascular', src: '/atlas/human-vascular.webp', desc: 'Arterial, venous, neural & lymphatic tree' },
+  { id: 'posterior', label: 'Posterior', src: '/atlas/human-posterior.webp', desc: 'Dorsal muscles, spine, cerebellum & kidneys' },
+];
+
+// Normalized (0..100%) pin coordinates aligned precisely to the 864x1152 renders
+const ANATOMICAL_PIN_MAP: Record<string, { x: number; y: number; side: 'anterior' | 'posterior' | 'both' }> = {
+  brain: { x: 50, y: 11, side: 'both' },
+  eye: { x: 46, y: 15.5, side: 'anterior' },
+  thyroid: { x: 50, y: 24, side: 'anterior' },
+  heart: { x: 52.5, y: 34, side: 'anterior' },
+  lungs: { x: 43, y: 33, side: 'both' },
+  liver: { x: 45, y: 42.5, side: 'anterior' },
+  stomach: { x: 54, y: 44.5, side: 'anterior' },
+  spleen: { x: 58, y: 42, side: 'both' },
+  pancreas: { x: 50, y: 46.8, side: 'anterior' },
+  kidney: { x: 54.5, y: 49, side: 'posterior' },
+  adrenal: { x: 45.5, y: 47.5, side: 'posterior' },
+  intestine: { x: 49, y: 54, side: 'anterior' },
+  colon: { x: 43, y: 52, side: 'anterior' },
+  bladder: { x: 50, y: 61.5, side: 'anterior' },
+  skin: { x: 35, y: 46, side: 'both' },
+  muscle: { x: 63, y: 37, side: 'both' },
+  bone_marrow: { x: 42.5, y: 74, side: 'both' },
+  lymph: { x: 41.5, y: 29, side: 'both' },
+  // Blood & immune cells (19-26) arranged neatly along the right-side cellular callout lane
+  t_cell: { x: 84, y: 24, side: 'both' },
+  b_cell: { x: 84, y: 31, side: 'both' },
+  macrophage: { x: 84, y: 38, side: 'both' },
+  nk_cell: { x: 84, y: 45, side: 'both' },
+  neutrophil: { x: 84, y: 52, side: 'both' },
+  dendritic: { x: 84, y: 59, side: 'both' },
+  rbc: { x: 84, y: 66, side: 'both' },
+  platelet: { x: 84, y: 73, side: 'both' },
+};
+
+// Arterial, venous, and neural flow paths in normalized (0..100) coordinates for live animation
+const ARTERIAL_PATHS: Array<Array<[number, number]>> = [
+  [[51.5, 33], [50.5, 25], [49, 17], [48.5, 11]], // Left carotid
+  [[51.5, 33], [49.5, 42], [49.5, 58], [43, 74], [42, 92]], // Desc aorta -> R femoral
+  [[49.5, 58], [56, 74], [57, 92]], // Desc aorta -> L femoral
+  [[50.5, 27], [38, 30], [28, 49], [22, 63]], // R arm arterial
+];
+const VENOUS_PATHS: Array<Array<[number, number]>> = [
+  [[49, 13], [49.5, 24], [48.5, 33]], // Jugular -> SVC
+  [[58, 92], [56.5, 72], [51, 57], [49, 34]], // L femoral -> IVC
+  [[41, 92], [42.5, 72], [51, 57]], // R femoral -> IVC
+  [[78, 63], [70, 49], [61, 31], [50.5, 29]], // L arm venous
+];
+const NEURAL_PATHS: Array<Array<[number, number]>> = [
+  [[50, 12], [50, 26], [50, 44], [50, 60]], // Spinal cord
+  [[50, 56], [54, 68], [55.5, 86]], // Sciatic L
+  [[50, 56], [44.5, 68], [43, 86]], // Sciatic R
+  [[50, 25], [37, 32], [29, 48]], // Brachial plexus R
+];
+
+function samplePolyline(path: Array<[number, number]>, t: number): [number, number] {
+  const clamped = ((t % 1) + 1) % 1;
+  const totalSegs = path.length - 1;
+  const scaled = clamped * totalSegs;
+  const idx = Math.min(totalSegs - 1, Math.floor(scaled));
+  const localT = scaled - idx;
+  const [x0, y0] = path[idx];
+  const [x1, y1] = path[idx + 1];
+  return [x0 + (x1 - x0) * localT, y0 + (y1 - y0) * localT];
+}
 
 function pseudoRand(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
@@ -16,18 +104,20 @@ function pseudoRand(seed: number): number {
 }
 
 export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSelectReceptor }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const physioCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
-  const projectedRef = useRef<Array<{ node: HumanAtlasNode; sx: number; sy: number; r: number }>>([]);
 
   const [selectedId, setSelectedId] = useState<string>('liver');
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<NodeFilter>('ALL');
   const [rightTab, setRightTab] = useState<AtlasTab>('receptors');
-  const [rotY, setRotY] = useState(0.22);
-  const [rotX, setRotX] = useState(0.08);
+  const [layer, setLayer] = useState<AnatomyLayer>('cutaway');
+  const [showPins, setShowPins] = useState(true);
+  const [livePhysio, setLivePhysio] = useState(true);
+  const [autoSway, setAutoSway] = useState(true);
+  const [yaw, setYaw] = useState(0); // -180..180 deg visual tilt / flip
+  const [pitch, setPitch] = useState(0);
   const [zoom, setZoom] = useState(1.0);
-  const [autoSpin, setAutoSpin] = useState(true);
 
   const selectedNode = useMemo(
     () => HUMAN_ATLAS_NODES.find((n) => n.id === selectedId) || HUMAN_ATLAS_NODES[0],
@@ -44,7 +134,12 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
         n.system.toLowerCase().includes(q) ||
         n.pathway.toLowerCase().includes(q) ||
         n.diseases.some((d) => d.toLowerCase().includes(q)) ||
-        n.receptors.some((r) => r.gene.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || r.pdb_or_af_id.toLowerCase().includes(q))
+        n.receptors.some(
+          (r) =>
+            r.gene.toLowerCase().includes(q) ||
+            r.name.toLowerCase().includes(q) ||
+            r.pdb_or_af_id.toLowerCase().includes(q)
+        )
       );
     });
   }, [query, kindFilter]);
@@ -57,19 +152,130 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     }
   }, [query, filteredNodes, selectedId]);
 
-  // Smooth auto-spin (gentle, pauses while dragging)
+  // Determine effective anterior/posterior render when dragging past 90°
+  const isShowingPosterior = layer === 'posterior' || Math.abs(yaw) > 90;
+  const activeLayerObj = useMemo(() => {
+    if (isShowingPosterior) {
+      return ANATOMY_LAYERS.find((l) => l.id === 'posterior')!;
+    }
+    return ANATOMY_LAYERS.find((l) => l.id === layer) || ANATOMY_LAYERS[0];
+  }, [layer, isShowingPosterior]);
+
+  // Gentle 3D breathing sway when idle
   useEffect(() => {
-    if (!autoSpin) return;
+    if (!autoSway) return;
     let raf = 0;
-    const tick = () => {
+    const start = performance.now();
+    const tick = (now: number) => {
       if (!dragRef.current.active) {
-        setRotY((y) => y + 0.0045);
+        const elapsed = (now - start) / 1000;
+        setYaw((prev) => {
+          // Gently oscillate ±14° around front or posterior view
+          const base = Math.abs(prev) > 90 ? (prev > 0 ? 180 : -180) : 0;
+          return base + Math.sin(elapsed * 0.55) * 14;
+        });
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [autoSpin]);
+  }, [autoSway]);
+
+  // Live animated hemodynamic blood flow, neural action potentials & heartbeat pulse
+  useEffect(() => {
+    const canvas = physioCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    if (!livePhysio) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+
+    let raf = 0;
+    const start = performance.now();
+
+    const draw = (now: number) => {
+      const t = (now - start) / 1000;
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // 1. Cardiac heartbeat pulse (~72 BPM) at left thorax
+      const beatPhase = (t * 1.2) % 1;
+      const lub = Math.exp(-Math.pow((beatPhase - 0.14) / 0.055, 2));
+      const dub = 0.65 * Math.exp(-Math.pow((beatPhase - 0.28) / 0.045, 2));
+      const pulse = Math.min(1, lub + dub);
+      if (!isShowingPosterior) {
+        const hx = w * 0.525;
+        const hy = h * 0.34;
+        const hr = 14 + pulse * 26;
+        const hg = ctx.createRadialGradient(hx, hy, 2, hx, hy, hr);
+        hg.addColorStop(0, `rgba(255, 75, 75, ${0.42 * pulse})`);
+        hg.addColorStop(0.6, `rgba(255, 60, 60, ${0.14 * pulse})`);
+        hg.addColorStop(1, 'rgba(255, 60, 60, 0)');
+        ctx.fillStyle = hg;
+        ctx.beginPath();
+        ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2. Arterial red blood-flow particles
+      ARTERIAL_PATHS.forEach((path, pIdx) => {
+        for (let k = 0; k < 3; k++) {
+          const [px, py] = samplePolyline(path, t * (0.28 + pIdx * 0.03) + k / 3);
+          const x = (px / 100) * w;
+          const y = (py / 100) * h;
+          ctx.beginPath();
+          ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 92, 92, 0.9)';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(x, y, 5.2, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
+          ctx.fill();
+        }
+      });
+
+      // 3. Venous blue return particles
+      VENOUS_PATHS.forEach((path, pIdx) => {
+        for (let k = 0; k < 2; k++) {
+          const [px, py] = samplePolyline(path, t * (0.22 + pIdx * 0.025) + k / 2);
+          const x = (px / 100) * w;
+          const y = (py / 100) * h;
+          ctx.beginPath();
+          ctx.arc(x, y, 2.0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(96, 165, 250, 0.9)';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(x, y, 4.8, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(59, 130, 246, 0.22)';
+          ctx.fill();
+        }
+      });
+
+      // 4. Golden neural action-potential sparks
+      NEURAL_PATHS.forEach((path, pIdx) => {
+        const [px, py] = samplePolyline(path, t * (0.48 + pIdx * 0.07));
+        const x = (px / 100) * w;
+        const y = (py / 100) * h;
+        ctx.beginPath();
+        ctx.arc(x, y, 2.0, 0, Math.PI * 2);
+        ctx.fillStyle = '#fde68a';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(x, y, 6.0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(245, 166, 35, 0.28)';
+        ctx.fill();
+      });
+
+      raf = requestAnimationFrame(draw);
+    };
+
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [livePhysio, isShowingPosterior]);
 
   // Deterministic UMAP scatter points (Panel D style)
   const umapPoints = useMemo(() => {
@@ -78,7 +284,7 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
       const count = node.kind === 'ORGAN' ? 18 : 10;
       for (let i = 0; i < count; i++) {
         const ang = pseudoRand(nIdx * 100 + i) * Math.PI * 2;
-        const dist = (0.015 + pseudoRand(nIdx * 100 + i + 50) * 0.055);
+        const dist = 0.015 + pseudoRand(nIdx * 100 + i + 50) * 0.055;
         pts.push({
           x: Math.max(0.05, Math.min(0.95, node.umapCenter[0] + Math.cos(ang) * dist)),
           y: Math.max(0.06, Math.min(0.94, node.umapCenter[1] + Math.sin(ang) * dist)),
@@ -90,194 +296,20 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     return pts;
   }, []);
 
-  // Draw 3D rotating translucent human body + vasculature + clickable organs/cells
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  const matchSet = useMemo(() => new Set(filteredNodes.map((n) => n.id)), [filteredNodes]);
 
-    const w = canvas.width;
-    const h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
-
-    // Subtle radial dark bioluminescent studio backdrop
-    const bg = ctx.createRadialGradient(w * 0.5, h * 0.44, 18, w * 0.5, h * 0.5, w * 0.65);
-    bg.addColorStop(0, '#10313a');
-    bg.addColorStop(0.55, '#0b1821');
-    bg.addColorStop(1, '#070c12');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
-    const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
-    const scale = 88 * zoom;
-
-    const project = (x: number, y: number, z: number) => {
-      const x1 = x * cosY - z * sinY;
-      const z1 = x * sinY + z * cosY;
-      const y2 = y * cosX - z1 * sinX;
-      const z2 = y * sinX + z1 * cosX;
-      const persp = 1 / (1 - z2 * 0.14);
-      return { sx: w * 0.47 + x1 * scale * persp, sy: h * 0.54 - y2 * scale * persp, z: z2, p: persp };
-    };
-
-    // Draw translucent 3D body contour rings (head, torso, hips, legs)
-    const drawEllipsoidRings = (cy: number, rx: number, rz: number, ryHalf: number, rings: number, color: string) => {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 0.85;
-      for (let r = 0; r < rings; r++) {
-        const t = rings === 1 ? 0 : (r / (rings - 1)) * 2 - 1;
-        const y = cy + t * ryHalf;
-        const scaleR = Math.sqrt(Math.max(0.08, 1 - t * t * 0.85));
-        ctx.beginPath();
-        for (let i = 0; i <= 24; i++) {
-          const a = (i / 24) * Math.PI * 2;
-          const pt = project(Math.cos(a) * rx * scaleR, y, Math.sin(a) * rz * scaleR);
-          if (i === 0) ctx.moveTo(pt.sx, pt.sy);
-          else ctx.lineTo(pt.sx, pt.sy);
-        }
-        ctx.stroke();
-      }
-    };
-
-    // Translucent cyan anatomical shell
-    drawEllipsoidRings(1.56, 0.24, 0.26, 0.28, 6, 'rgba(114, 220, 229, 0.25)'); // Head
-    drawEllipsoidRings(1.18, 0.12, 0.12, 0.14, 3, 'rgba(114, 220, 229, 0.2)');  // Neck
-    drawEllipsoidRings(0.60, 0.46, 0.28, 0.54, 10, 'rgba(114, 220, 229, 0.22)'); // Torso
-    drawEllipsoidRings(-0.08, 0.40, 0.26, 0.22, 4, 'rgba(114, 220, 229, 0.18)'); // Pelvis
-
-    // Limbs (arms + legs)
-    const limbs: Array<Array<[number, number, number]>> = [
-      [[-0.46, 0.96, 0], [-0.58, 0.52, 0.04], [-0.66, 0.08, 0.1]], // Right arm
-      [[0.46, 0.96, 0], [0.58, 0.52, 0.04], [0.66, 0.08, 0.1]],   // Left arm
-      [[-0.22, -0.22, 0], [-0.24, -0.82, 0.04], [-0.26, -1.42, 0.06]], // Right leg
-      [[0.22, -0.22, 0], [0.24, -0.82, 0.04], [0.26, -1.42, 0.06]],   // Left leg
-    ];
-    limbs.forEach((chain) => {
-      ctx.beginPath();
-      chain.forEach(([x, y, z], i) => {
-        const pt = project(x, y, z);
-        if (i === 0) ctx.moveTo(pt.sx, pt.sy);
-        else ctx.lineTo(pt.sx, pt.sy);
-      });
-      ctx.strokeStyle = 'rgba(114, 220, 229, 0.28)';
-      ctx.lineWidth = 10 * zoom;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.stroke();
-    });
-
-    // Major vascular networks (Arterial Red / Venous Blue) echoing reference Panel A
-    const drawVessel = (pts: Array<[number, number, number]>, color: string, lw: number) => {
-      ctx.beginPath();
-      pts.forEach(([x, y, z], i) => {
-        const pt = project(x, y, z);
-        if (i === 0) ctx.moveTo(pt.sx, pt.sy);
-        else ctx.lineTo(pt.sx, pt.sy);
-      });
-      ctx.strokeStyle = color;
-      ctx.lineWidth = lw;
-      ctx.stroke();
-    };
-    drawVessel([[0.04, 1.48, 0.08], [0.04, 0.88, 0.12], [0.02, 0.02, 0.10], [-0.20, -1.18, 0.06]], 'rgba(239, 68, 68, 0.55)', 2.1);
-    drawVessel([[0.02, 0.02, 0.10], [0.20, -1.18, 0.06]], 'rgba(239, 68, 68, 0.55)', 1.8);
-    drawVessel([[-0.04, 1.44, 0.05], [-0.04, 0.84, 0.08], [-0.02, 0.02, 0.06], [-0.16, -1.15, 0.02]], 'rgba(59, 130, 246, 0.5)', 2.0);
-    drawVessel([[-0.02, 0.02, 0.06], [0.16, -1.15, 0.02]], 'rgba(59, 130, 246, 0.5)', 1.7);
-    drawVessel([[0.08, 0.90, 0.12], [0.46, 0.90, 0.04], [0.64, 0.12, 0.10]], 'rgba(239, 68, 68, 0.42)', 1.4);
-    drawVessel([[-0.08, 0.90, 0.08], [-0.46, 0.90, 0.04], [-0.64, 0.12, 0.10]], 'rgba(59, 130, 246, 0.42)', 1.4);
-    // Subtle spinal neural trunk
-    drawVessel([[0.0, 1.50, -0.10], [0.0, 0.0, -0.14], [0.42, -0.35, -0.02]], 'rgba(245, 166, 35, 0.35)', 1.2);
-
-    // Depth-sorted clickable organs (1–18) & cells (19–26)
-    const matchSet = new Set(filteredNodes.map((n) => n.id));
-    const sorted = HUMAN_ATLAS_NODES.map((node) => {
-      const pt = project(node.pos3d[0], node.pos3d[1], node.pos3d[2]);
-      return { node, ...pt };
-    }).sort((a, b) => a.z - b.z);
-
-    projectedRef.current = sorted.map((s) => ({ node: s.node, sx: s.sx, sy: s.sy, r: s.node.radius * s.p + 5 }));
-
-    sorted.forEach(({ node, sx, sy, p }) => {
-      const isSelected = node.id === selectedId;
-      const isMatch = matchSet.has(node.id);
-      const r = Math.max(3.5, node.radius * p * (isSelected ? 1.28 : 1) * zoom);
-
-      if (isSelected) {
-        ctx.beginPath();
-        ctx.arc(sx, sy, r + 6, 0, Math.PI * 2);
-        ctx.fillStyle = `${node.color}40`;
-        ctx.fill();
-        ctx.strokeStyle = '#F5A623';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-      }
-
-      ctx.beginPath();
-      ctx.arc(sx, sy, r, 0, Math.PI * 2);
-      ctx.fillStyle = node.color;
-      ctx.globalAlpha = isMatch || isSelected ? 0.92 : 0.22;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#070c12';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      // Number badge inside/beside organ
-      ctx.font = 'bold 7.5px IBM Plex Mono, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#070c12';
-      if (isMatch || isSelected) {
-        ctx.fillText(String(node.index), sx, sy + 2.5);
-      }
-
-      // Callout label for active selection
-      if (isSelected) {
-        const lbl = `#${node.index} ${node.name}`;
-        ctx.font = 'bold 9.5px IBM Plex Mono, monospace';
-        const tw = ctx.measureText(lbl).width;
-        const lx = Math.min(w - tw - 14, Math.max(10, sx + r + 8));
-        const ly = Math.max(22, Math.min(h - 14, sy - 4));
-        ctx.fillStyle = 'rgba(7, 12, 18, 0.92)';
-        ctx.fillRect(lx - 4, ly - 10, tw + 8, 15);
-        ctx.strokeStyle = '#F5A623';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(lx - 4, ly - 10, tw + 8, 15);
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#fde68a';
-        ctx.fillText(lbl, lx, ly + 1);
-      }
-    });
-
-    // Floating legend badge for cell atlas zone
-    ctx.font = '8.5px IBM Plex Mono, monospace';
-    ctx.fillStyle = 'rgba(114, 220, 229, 0.85)';
-    ctx.textAlign = 'right';
-    ctx.fillText('CELL ATLAS (19–26) ↻', w - 10, 16);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(228, 235, 242, 0.8)';
-    ctx.fillText('360° HUMAN ORGAN & CELL ATLAS', 10, 16);
-  }, [rotY, rotX, zoom, selectedId, filteredNodes]);
-
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = ((e.clientX - rect.left) / rect.width) * canvas.width;
-    const my = ((e.clientY - rect.top) / rect.height) * canvas.height;
-    let best: { node: HumanAtlasNode; dist: number } | null = null;
-    for (const p of projectedRef.current) {
-      const d = Math.hypot(mx - p.sx, my - p.sy);
-      if (d <= p.r + 6 && (!best || d < best.dist)) {
-        best = { node: p.node, dist: d };
-      }
+  // Convert yaw to visual 3D perspective angle (capped so the specimen never flattens sideways)
+  const clampedTiltY = useMemo(() => {
+    if (isShowingPosterior) {
+      const rel = yaw > 0 ? yaw - 180 : yaw + 180;
+      return Math.max(-28, Math.min(28, rel));
     }
-    if (best) setSelectedId(best.node.id);
-  };
+    return Math.max(-28, Math.min(28, yaw));
+  }, [yaw, isShowingPosterior]);
 
   return (
     <div className="space-y-2">
-      {/* Search & Filter Toolbar */}
+      {/* Search & Controls Toolbar */}
       <div className="flex flex-wrap items-center gap-1.5">
         <div className="relative flex-1 min-w-[180px]">
           <Search className="w-3 h-3 text-[#788b9e] absolute left-2 top-1/2 -translate-y-1/2" />
@@ -304,38 +336,231 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
             </button>
           ))}
         </div>
-        <button type="button" onClick={() => setAutoSpin((s) => !s)} className="ws-btn p-1" title="Toggle 360° Auto-Rotate">
-          {autoSpin ? <Pause className="w-3 h-3 text-[#F5A623]" /> : <Play className="w-3 h-3 text-[#6ee0b0]" />}
+        <button
+          type="button"
+          onClick={() => setLivePhysio((v) => !v)}
+          className={`ws-btn px-1.5 py-0.5 text-[9px] font-mono inline-flex items-center gap-1 ${livePhysio ? 'border-[#F5A623]/70 text-[#F5A623]' : ''}`}
+          title="Toggle live blood flow, heartbeat & neural impulse animation"
+        >
+          <Activity className="w-3 h-3" /> Physio
         </button>
-        <button type="button" onClick={() => setZoom((z) => Math.min(1.8, z + 0.15))} className="ws-btn p-1"><ZoomIn className="w-3 h-3" /></button>
-        <button type="button" onClick={() => setZoom((z) => Math.max(0.7, z - 0.15))} className="ws-btn p-1"><ZoomOut className="w-3 h-3" /></button>
-        <button type="button" onClick={() => { setRotY(0.22); setRotX(0.08); setZoom(1); }} className="ws-btn p-1"><RotateCcw className="w-3 h-3" /></button>
+        <button
+          type="button"
+          onClick={() => setShowPins((v) => !v)}
+          className="ws-btn p-1"
+          title={showPins ? 'Hide organ/cell pins to view pure anatomy' : 'Show interactive pins'}
+        >
+          {showPins ? <Eye className="w-3 h-3 text-[#72dce5]" /> : <EyeOff className="w-3 h-3 text-[#788b9e]" />}
+        </button>
+        <button type="button" onClick={() => setAutoSway((s) => !s)} className="ws-btn p-1" title="Toggle 3D sway">
+          {autoSway ? <Pause className="w-3 h-3 text-[#F5A623]" /> : <Play className="w-3 h-3 text-[#6ee0b0]" />}
+        </button>
+        <button type="button" onClick={() => setZoom((z) => Math.min(1.65, z + 0.15))} className="ws-btn p-1"><ZoomIn className="w-3 h-3" /></button>
+        <button type="button" onClick={() => setZoom((z) => Math.max(0.85, z - 0.15))} className="ws-btn p-1"><ZoomOut className="w-3 h-3" /></button>
+        <button type="button" onClick={() => { setYaw(0); setPitch(0); setZoom(1); setLayer('cutaway'); }} className="ws-btn p-1" title="Reset view">
+          <RotateCcw className="w-3 h-3" />
+        </button>
       </div>
 
-      {/* Main Split: 3D Rotating Human Body | Extracted Receptors + UMAP + Bubble Plot */}
+      {/* Main Split: Ultra-Real 3D Anatomy Atlas | Extracted Receptors + UMAP + Bubble Plot */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
         <div className="md:col-span-6 space-y-1.5">
-          <div className="relative border border-[#263340] bg-[#070c12]">
-            <canvas
-              ref={canvasRef}
-              width={360}
-              height={325}
-              onClick={handleCanvasClick}
-              onPointerDown={(e) => { dragRef.current = { active: true, x: e.clientX, y: e.clientY }; }}
-              onPointerMove={(e) => {
-                if (!dragRef.current.active) return;
-                const dx = e.clientX - dragRef.current.x;
-                const dy = e.clientY - dragRef.current.y;
-                dragRef.current.x = e.clientX;
-                dragRef.current.y = e.clientY;
-                setRotY((y) => y + dx * 0.012);
-                setRotX((x) => Math.max(-0.55, Math.min(0.55, x + dy * 0.008)));
-              }}
-              onPointerUp={() => { dragRef.current.active = false; }}
-              onPointerLeave={() => { dragRef.current.active = false; }}
-              className="w-full h-[290px] block cursor-grab active:cursor-grabbing"
-            />
+          {/* Anatomical Layer Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <div className="inline-flex border border-[#263340] bg-[#0b1016] text-[9px] font-mono">
+              {ANATOMY_LAYERS.map((l) => {
+                const active = layer === l.id;
+                return (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onClick={() => {
+                      setLayer(l.id);
+                      setYaw(l.id === 'posterior' ? 180 : 0);
+                    }}
+                    title={l.desc}
+                    className={`px-2 py-0.5 transition-colors ${
+                      active
+                        ? 'bg-[#F5A623] text-[#101316] font-bold'
+                        : 'text-[#b5c3d1] hover:text-white'
+                    }`}
+                  >
+                    {l.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[8.5px] font-mono text-[#72dce5]">
+              {isShowingPosterior ? 'DORSAL 180°' : 'ANTERIOR 0°'} · DRAG TO ORBIT
+            </span>
           </div>
+
+          {/* Photorealistic 3D Viewport */}
+          <div
+            onPointerDown={(e) => {
+              dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+            }}
+            onPointerMove={(e) => {
+              if (!dragRef.current.active) return;
+              const dx = e.clientX - dragRef.current.x;
+              const dy = e.clientY - dragRef.current.y;
+              dragRef.current.x = e.clientX;
+              dragRef.current.y = e.clientY;
+              setAutoSway(false);
+              setYaw((prev) => {
+                let next = prev + dx * 0.7;
+                if (next > 180) next -= 360;
+                if (next < -180) next += 360;
+                return next;
+              });
+              setPitch((prev) => Math.max(-16, Math.min(16, prev - dy * 0.25)));
+            }}
+            onPointerUp={() => { dragRef.current.active = false; }}
+            onPointerLeave={() => { dragRef.current.active = false; }}
+            className="relative h-[370px] w-full overflow-hidden border border-[#19515a] select-none cursor-grab active:cursor-grabbing"
+            style={{
+              background: 'radial-gradient(ellipse at 50% 42%, #0d464f 0%, #072a30 58%, #04181c 100%)',
+              perspective: '1100px',
+            }}
+          >
+            {/* Subtle scientific grid backdrop */}
+            <div
+              className="absolute inset-0 pointer-events-none opacity-15"
+              style={{
+                backgroundImage:
+                  'linear-gradient(rgba(114,220,229,0.28) 1px, transparent 1px), linear-gradient(90deg, rgba(114,220,229,0.28) 1px, transparent 1px)',
+                backgroundSize: '28px 28px',
+              }}
+            />
+
+            {/* Top HUD telemetry */}
+            <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-none z-20">
+              <div className="px-1.5 py-0.5 bg-[#04181c]/85 border border-[#19515a] text-[8.5px] font-mono text-[#e4ebf2]">
+                ULTRA-REAL 3D HUMAN ATLAS · <span className="text-[#F5A623]">{activeLayerObj.label.toUpperCase()}</span>
+              </div>
+              <div className="px-1.5 py-0.5 bg-[#04181c]/85 border border-[#19515a] text-[8.5px] font-mono text-[#72dce5]">
+                {livePhysio ? '● 72 BPM LIVE FLOW' : '○ STATIC SPECIMEN'}
+              </div>
+            </div>
+
+            {/* Rotating 3D Specimen Container */}
+            <div
+              className="absolute inset-0 flex items-center justify-center transition-transform duration-150 ease-out"
+              style={{
+                transform: `scale(${zoom}) rotateY(${clampedTiltY}deg) rotateX(${pitch}deg)`,
+                transformStyle: 'preserve-3d',
+              }}
+            >
+              <div className="relative h-[96%] aspect-[3/4]">
+                {/* Stacked cross-faded photorealistic renders */}
+                {ANATOMY_LAYERS.map((l) => {
+                  const visible = activeLayerObj.id === l.id;
+                  return (
+                    <img
+                      key={l.id}
+                      src={l.src}
+                      alt={`Human 3D anatomy ${l.label} view`}
+                      draggable={false}
+                      className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-500 ${
+                        visible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                      }`}
+                      style={{
+                        filter: 'drop-shadow(0 12px 26px rgba(0, 0, 0, 0.55))',
+                      }}
+                    />
+                  );
+                })}
+
+                {/* Live Physiological Hemodynamic + Neural Canvas Overlay */}
+                <canvas
+                  ref={physioCanvasRef}
+                  width={300}
+                  height={400}
+                  className="absolute inset-0 w-full h-full pointer-events-none z-10 mix-blend-screen"
+                />
+
+                {/* Interactive Organ & Cell Hotspots (#1–#26) */}
+                {showPins && (
+                  <div className="absolute inset-0 z-20">
+                    {/* Right-side cell atlas lane header */}
+                    <div className="absolute left-[74%] top-[18%] text-[6.5px] font-mono text-[#72dce5]/90 tracking-wider bg-[#04181c]/75 px-1 border border-[#19515a]/70 whitespace-nowrap">
+                      CELLS 19–26
+                    </div>
+
+                    {HUMAN_ATLAS_NODES.map((node) => {
+                      const coords = ANATOMICAL_PIN_MAP[node.id];
+                      if (!coords) return null;
+                      const isSel = node.id === selectedId;
+                      const isMatch = matchSet.has(node.id);
+                      const dimmed = !isMatch && !isSel;
+
+                      return (
+                        <button
+                          key={node.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedId(node.id);
+                          }}
+                          title={`#${node.index} ${node.name} — ${node.system}`}
+                          className="absolute -translate-x-1/2 -translate-y-1/2 group focus:outline-none"
+                          style={{
+                            left: `${coords.x}%`,
+                            top: `${coords.y}%`,
+                            opacity: dimmed ? 0.2 : 1,
+                          }}
+                        >
+                          {/* Active selection ping ring */}
+                          {isSel && (
+                            <span
+                              className="absolute inset-0 -m-2 rounded-full border-2 border-[#F5A623] animate-ping pointer-events-none"
+                              style={{ animationDuration: '1.8s' }}
+                            />
+                          )}
+                          {/* Node badge */}
+                          <span
+                            className={`flex items-center justify-center rounded-full font-mono font-bold text-[7px] leading-none transition-transform ${
+                              isSel
+                                ? 'w-4.5 h-4.5 scale-125 ring-2 ring-[#F5A623] text-[#071016]'
+                                : 'w-3.5 h-3.5 hover:scale-125 text-[#071016] border border-[#04181c]'
+                            }`}
+                            style={{
+                              backgroundColor: node.color,
+                              boxShadow: isSel
+                                ? `0 0 12px ${node.color}, 0 0 4px #F5A623`
+                                : `0 0 5px ${node.color}99`,
+                            }}
+                          >
+                            {node.index}
+                          </span>
+                          {/* Floating active callout */}
+                          {isSel && (
+                            <span className="absolute left-full ml-1.5 top-1/2 -translate-y-1/2 whitespace-nowrap px-1.5 py-0.5 bg-[#04181c]/95 border border-[#F5A623] text-[#fde68a] font-mono text-[8px] font-bold shadow-lg pointer-events-none">
+                              #{node.index} {node.name}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Bottom Legend Overlay */}
+            <div className="absolute bottom-1.5 left-2 right-2 flex flex-wrap items-center justify-between gap-1 pointer-events-none z-20">
+              <div className="flex items-center gap-2 px-1.5 py-0.5 bg-[#04181c]/85 border border-[#19515a] text-[7.5px] font-mono text-[#b5c3d1]">
+                <span className="inline-flex items-center gap-1"><i className="w-1.5 h-1.5 rounded-full bg-[#ef4444]" /> Artery</span>
+                <span className="inline-flex items-center gap-1"><i className="w-1.5 h-1.5 rounded-full bg-[#3b82f6]" /> Vein</span>
+                <span className="inline-flex items-center gap-1"><i className="w-1.5 h-1.5 rounded-full bg-[#F5A623]" /> Nerve</span>
+                <span className="inline-flex items-center gap-1"><i className="w-1.5 h-1.5 rounded-full bg-[#22c55e]" /> Lymph</span>
+              </div>
+              <span className="px-1.5 py-0.5 bg-[#04181c]/85 border border-[#19515a] text-[7.5px] font-mono text-[#788b9e]">
+                Yaw {Math.round(yaw)}° · Zoom {Math.round(zoom * 100)}%
+              </span>
+            </div>
+          </div>
+
           {/* Quick Clickable Organ/Cell Atlas Pills */}
           <div className="flex flex-wrap gap-1 max-h-[68px] overflow-y-auto pr-0.5">
             {filteredNodes.map((n) => (
