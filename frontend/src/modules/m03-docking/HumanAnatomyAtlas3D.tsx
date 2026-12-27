@@ -1,21 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowRight,
   Crosshair,
-  Eye,
-  EyeOff,
   Maximize2,
   Minimize2,
   Pause,
   Play,
   RotateCcw,
   Search,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import type { TargetPanelRecord } from '../../types/module3';
 import { atlasReceptorToTargetPanel, HUMAN_ATLAS_NODES, type HumanAtlasNode } from './humanAtlasData';
+import { ThreeHumanAtlas3D, type ThreeAtlasLayer } from './ThreeHumanAtlas3D';
 
 interface HumanAnatomyAtlas3DProps {
   onSelectReceptor: (target: TargetPanelRecord) => void;
@@ -23,87 +20,13 @@ interface HumanAnatomyAtlas3DProps {
 
 type AtlasTab = 'receptors' | 'umap' | 'pathways';
 type NodeFilter = 'ALL' | 'ORGAN' | 'CELL';
-type AnatomyLayer = 'cutaway' | 'organs' | 'vascular' | 'posterior';
 
-interface LayerDef {
-  id: AnatomyLayer;
-  label: string;
-  src: string;
-  desc: string;
-}
-
-const ANATOMY_LAYERS: LayerDef[] = [
-  { id: 'cutaway', label: 'Cutaway', src: '/atlas/human-anterior.webp', desc: 'Striated muscle + ivory skeleton + organs + vessels' },
-  { id: 'organs', label: 'Organs', src: '/atlas/human-organs.webp', desc: 'Translucent glass shell + internal viscera' },
-  { id: 'vascular', label: 'Vascular', src: '/atlas/human-vascular.webp', desc: 'Arterial, venous, neural & lymphatic tree' },
-  { id: 'posterior', label: 'Posterior', src: '/atlas/human-posterior.webp', desc: 'Dorsal muscles, spine, cerebellum & kidneys' },
+const LAYERS: Array<{ id: ThreeAtlasLayer; label: string; desc: string }> = [
+  { id: 'cutaway', label: 'Cutaway', desc: 'Translucent shell + skeleton + muscle + organs + vessels' },
+  { id: 'organs', label: 'Organs', desc: 'Internal viscera + translucent bone & vessels' },
+  { id: 'vascular', label: 'Vascular', desc: 'Arterial, venous, neural & lymphatic 3D trees' },
+  { id: 'skeletal', label: 'Skeletal', desc: 'Full 3D cranium, spine, ribcage, pelvis & long bones' },
 ];
-
-/**
- * Exact normalized coordinates (0..100% of the 3:4 anatomy render) for ALL 26 IDs
- * in humanAtlasData.ts (18 organs + 8 blood/immune cell types).
- */
-const ANATOMICAL_PIN_MAP: Record<string, { x: number; y: number; side: 'anterior' | 'posterior' | 'both' }> = {
-  // Organs 1–18 (exact IDs from humanAtlasData.ts)
-  adipose: { x: 60.5, y: 49.5, side: 'both' },
-  aorta: { x: 49.5, y: 29.0, side: 'anterior' },
-  bonemarrow: { x: 42.2, y: 74.0, side: 'both' },
-  brain: { x: 50.0, y: 10.6, side: 'both' },
-  colon: { x: 42.5, y: 50.0, side: 'anterior' },
-  heart: { x: 52.8, y: 33.8, side: 'anterior' },
-  kidney: { x: 55.2, y: 47.0, side: 'posterior' },
-  liver: { x: 45.2, y: 41.2, side: 'anterior' },
-  lung: { x: 42.0, y: 32.0, side: 'both' },
-  muscle: { x: 64.5, y: 35.5, side: 'both' },
-  nerve: { x: 54.0, y: 69.5, side: 'posterior' },
-  ovary: { x: 55.0, y: 57.5, side: 'anterior' },
-  pancreas: { x: 49.8, y: 45.4, side: 'anterior' },
-  prostate: { x: 50.0, y: 62.6, side: 'anterior' },
-  skin: { x: 34.0, y: 45.0, side: 'both' },
-  spleen: { x: 57.5, y: 41.5, side: 'both' },
-  stomach: { x: 54.5, y: 43.2, side: 'anterior' },
-  bladder: { x: 50.0, y: 59.0, side: 'anterior' },
-  // Blood & immune cells 19–26 (exact IDs from humanAtlasData.ts)
-  bcells: { x: 86.5, y: 22.0, side: 'both' },
-  erythrocytes: { x: 86.5, y: 30.0, side: 'both' },
-  macrophages: { x: 86.5, y: 38.0, side: 'both' },
-  monocytes: { x: 86.5, y: 46.0, side: 'both' },
-  neutrophils: { x: 86.5, y: 54.0, side: 'both' },
-  platelets: { x: 86.5, y: 62.0, side: 'both' },
-  tcell_cd4: { x: 86.5, y: 70.0, side: 'both' },
-  tcell_cd8: { x: 86.5, y: 78.0, side: 'both' },
-};
-
-// Arterial, venous, and neural flow paths (normalized 0..100%)
-const ARTERIAL_PATHS: Array<Array<[number, number]>> = [
-  [[51.5, 33], [50.5, 25], [49, 17], [48.5, 11]],
-  [[51.5, 33], [49.5, 42], [49.5, 58], [43, 74], [42, 92]],
-  [[49.5, 58], [56, 74], [57, 92]],
-  [[50.5, 27], [38, 30], [28, 49], [22, 63]],
-];
-const VENOUS_PATHS: Array<Array<[number, number]>> = [
-  [[49, 13], [49.5, 24], [48.5, 33]],
-  [[58, 92], [56.5, 72], [51, 57], [49, 34]],
-  [[41, 92], [42.5, 72], [51, 57]],
-  [[78, 63], [70, 49], [61, 31], [50.5, 29]],
-];
-const NEURAL_PATHS: Array<Array<[number, number]>> = [
-  [[50, 12], [50, 26], [50, 44], [50, 60]],
-  [[50, 56], [54, 68], [55.5, 86]],
-  [[50, 56], [44.5, 68], [43, 86]],
-  [[50, 25], [37, 32], [29, 48]],
-];
-
-function samplePolyline(path: Array<[number, number]>, t: number): [number, number] {
-  const clamped = ((t % 1) + 1) % 1;
-  const totalSegs = path.length - 1;
-  const scaled = clamped * totalSegs;
-  const idx = Math.min(totalSegs - 1, Math.floor(scaled));
-  const localT = scaled - idx;
-  const [x0, y0] = path[idx];
-  const [x1, y1] = path[idx + 1];
-  return [x0 + (x1 - x0) * localT, y0 + (y1 - y0) * localT];
-}
 
 function pseudoRand(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
@@ -111,23 +34,18 @@ function pseudoRand(seed: number): number {
 }
 
 export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSelectReceptor }) => {
-  const physioCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
-
   const [selectedId, setSelectedId] = useState<string>('liver');
   const [hoveredNode, setHoveredNode] = useState<HumanAtlasNode | null>(null);
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<NodeFilter>('ALL');
   const [rightTab, setRightTab] = useState<AtlasTab>('receptors');
-  const [layer, setLayer] = useState<AnatomyLayer>('cutaway');
-  const [showPins, setShowPins] = useState(true);
+  const [layer, setLayer] = useState<ThreeAtlasLayer>('cutaway');
   const [livePhysio, setLivePhysio] = useState(true);
-  const [autoSway, setAutoSway] = useState(false);
+  const [autoRotate, setAutoRotate] = useState(true);
   const [expanded, setExpanded] = useState(false);
-  const [yaw, setYaw] = useState(0);
-  const [pitch, setPitch] = useState(0);
-  const [zoom, setZoom] = useState(1.0);
-  const [focusTarget, setFocusTarget] = useState<{ x: number; y: number } | null>(null);
+  const [focusTrigger, setFocusTrigger] = useState(0);
+  const [resetTrigger, setResetTrigger] = useState(0);
+  const [telemetry, setTelemetry] = useState({ yawDeg: 0, dist: 4.9 });
 
   const selectedNode = useMemo(
     () => HUMAN_ATLAS_NODES.find((n) => n.id === selectedId) || HUMAN_ATLAS_NODES[0],
@@ -154,6 +72,8 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     });
   }, [query, kindFilter]);
 
+  const filteredIds = useMemo(() => new Set(filteredNodes.map((n) => n.id)), [filteredNodes]);
+
   useEffect(() => {
     if (!query.trim()) return;
     if (filteredNodes.length > 0 && !filteredNodes.some((n) => n.id === selectedId)) {
@@ -161,7 +81,6 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     }
   }, [query, filteredNodes, selectedId]);
 
-  // Close theater mode on Escape
   useEffect(() => {
     if (!expanded) return;
     const onKey = (e: KeyboardEvent) => {
@@ -171,130 +90,6 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     return () => window.removeEventListener('keydown', onKey);
   }, [expanded]);
 
-  const isShowingPosterior = layer === 'posterior' || Math.abs(yaw) > 90;
-  const activeLayerObj = useMemo(() => {
-    if (isShowingPosterior) {
-      return ANATOMY_LAYERS.find((l) => l.id === 'posterior')!;
-    }
-    return ANATOMY_LAYERS.find((l) => l.id === layer) || ANATOMY_LAYERS[0];
-  }, [layer, isShowingPosterior]);
-
-  // Smooth optional sway
-  useEffect(() => {
-    if (!autoSway) return;
-    let raf = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      if (!dragRef.current.active) {
-        const elapsed = (now - start) / 1000;
-        setYaw((prev) => {
-          const base = Math.abs(prev) > 90 ? (prev > 0 ? 180 : -180) : 0;
-          return base + Math.sin(elapsed * 0.5) * 12;
-        });
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [autoSway]);
-
-  // Live physiological canvas overlay (72 BPM heartbeat, arterial/venous blood flow, neural sparks)
-  useEffect(() => {
-    const canvas = physioCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    if (!livePhysio) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      return;
-    }
-
-    let raf = 0;
-    const start = performance.now();
-
-    const draw = (now: number) => {
-      const t = (now - start) / 1000;
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-
-      // Heartbeat pulse (~72 BPM)
-      const beatPhase = (t * 1.2) % 1;
-      const lub = Math.exp(-Math.pow((beatPhase - 0.14) / 0.055, 2));
-      const dub = 0.65 * Math.exp(-Math.pow((beatPhase - 0.28) / 0.045, 2));
-      const pulse = Math.min(1, lub + dub);
-      if (!isShowingPosterior) {
-        const hx = w * 0.528;
-        const hy = h * 0.338;
-        const hr = 14 + pulse * 28;
-        const hg = ctx.createRadialGradient(hx, hy, 2, hx, hy, hr);
-        hg.addColorStop(0, `rgba(255, 78, 78, ${0.46 * pulse})`);
-        hg.addColorStop(0.55, `rgba(255, 58, 58, ${0.15 * pulse})`);
-        hg.addColorStop(1, 'rgba(255, 58, 58, 0)');
-        ctx.fillStyle = hg;
-        ctx.beginPath();
-        ctx.arc(hx, hy, hr, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Arterial blood particles
-      ARTERIAL_PATHS.forEach((path, pIdx) => {
-        for (let k = 0; k < 3; k++) {
-          const [px, py] = samplePolyline(path, t * (0.28 + pIdx * 0.03) + k / 3);
-          const x = (px / 100) * w;
-          const y = (py / 100) * h;
-          ctx.beginPath();
-          ctx.arc(x, y, 2.2, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(255, 92, 92, 0.95)';
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(x, y, 5.2, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(239, 68, 68, 0.26)';
-          ctx.fill();
-        }
-      });
-
-      // Venous blood particles
-      VENOUS_PATHS.forEach((path, pIdx) => {
-        for (let k = 0; k < 2; k++) {
-          const [px, py] = samplePolyline(path, t * (0.22 + pIdx * 0.025) + k / 2);
-          const x = (px / 100) * w;
-          const y = (py / 100) * h;
-          ctx.beginPath();
-          ctx.arc(x, y, 2.0, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(96, 165, 250, 0.92)';
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(x, y, 4.8, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(59, 130, 246, 0.24)';
-          ctx.fill();
-        }
-      });
-
-      // Golden neural impulses
-      NEURAL_PATHS.forEach((path, pIdx) => {
-        const [px, py] = samplePolyline(path, t * (0.48 + pIdx * 0.07));
-        const x = (px / 100) * w;
-        const y = (py / 100) * h;
-        ctx.beginPath();
-        ctx.arc(x, y, 2.0, 0, Math.PI * 2);
-        ctx.fillStyle = '#fde68a';
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(x, y, 6.0, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(245, 166, 35, 0.28)';
-        ctx.fill();
-      });
-
-      raf = requestAnimationFrame(draw);
-    };
-
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, [livePhysio, isShowingPosterior, expanded]);
-
-  // Deterministic UMAP scatter points
   const umapPoints = useMemo(() => {
     const pts: Array<{ x: number; y: number; color: string; nodeId: string }> = [];
     HUMAN_ATLAS_NODES.forEach((node, nIdx) => {
@@ -313,71 +108,21 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     return pts;
   }, []);
 
-  const matchSet = useMemo(() => new Set(filteredNodes.map((n) => n.id)), [filteredNodes]);
-
-  const clampedTiltY = useMemo(() => {
-    if (isShowingPosterior) {
-      const rel = yaw > 0 ? yaw - 180 : yaw + 180;
-      return Math.max(-28, Math.min(28, rel));
-    }
-    return Math.max(-28, Math.min(28, yaw));
-  }, [yaw, isShowingPosterior]);
-
-  const handleFocusSelected = () => {
-    const coords = ANATOMICAL_PIN_MAP[selectedNode.id];
-    if (!coords) return;
-    if (selectedNode.kind === 'CELL') {
-      setFocusTarget(null);
-      setZoom(1.0);
-      return;
-    }
-    setFocusTarget({ x: coords.x, y: coords.y });
-    setZoom(1.95);
-    setAutoSway(false);
-    if (coords.side === 'posterior') {
-      setLayer('posterior');
-      setYaw(180);
-    } else if (layer === 'posterior') {
-      setLayer('cutaway');
-      setYaw(0);
-    }
-  };
-
-  const handleResetView = () => {
-    setYaw(0);
-    setPitch(0);
-    setZoom(1.0);
-    setFocusTarget(null);
-    setLayer('cutaway');
-  };
-
   const handleSelectReceptorAndClose = (target: TargetPanelRecord) => {
     setExpanded(false);
     onSelectReceptor(target);
   };
 
-  // Compute CSS translate to center on focused organ when zoomed in
-  const panOffset = useMemo(() => {
-    if (!focusTarget || zoom <= 1.05) return { tx: 0, ty: 0 };
-    return {
-      tx: (50 - focusTarget.x) * 0.72,
-      ty: (50 - focusTarget.y) * 0.72,
-    };
-  }, [focusTarget, zoom]);
-
   const renderViewport = (heightClass: string) => (
-    <div className="flex flex-col border border-[#19515a] bg-[#04181c] overflow-hidden">
-      {/* Clean top bar ABOVE the specimen (never covers skull/shoulders) */}
+    <div className="flex flex-col border border-[#19515a] bg-[#052126] overflow-hidden">
+      {/* Top Controls (never overlaps 3D anatomy) */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 bg-[#061d22] border-b border-[#19515a]">
         <div className="inline-flex border border-[#263340] bg-[#0b1016] text-[9px] font-mono">
-          {ANATOMY_LAYERS.map((l) => (
+          {LAYERS.map((l) => (
             <button
               key={l.id}
               type="button"
-              onClick={() => {
-                setLayer(l.id);
-                setYaw(l.id === 'posterior' ? 180 : 0);
-              }}
+              onClick={() => setLayer(l.id)}
               title={l.desc}
               className={`px-2 py-0.5 transition-colors ${
                 layer === l.id
@@ -393,9 +138,12 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={handleFocusSelected}
+            onClick={() => {
+              setAutoRotate(false);
+              setFocusTrigger((n) => n + 1);
+            }}
             className="ws-btn px-1.5 py-0.5 text-[9px] font-mono inline-flex items-center gap-1"
-            title={`Zoom straight onto #${selectedNode.index} ${selectedNode.name}`}
+            title={`Fly camera directly to #${selectedNode.index} ${selectedNode.name}`}
           >
             <Crosshair className="w-3 h-3 text-[#F5A623]" /> Focus
           </button>
@@ -403,30 +151,31 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
             type="button"
             onClick={() => setLivePhysio((v) => !v)}
             className={`ws-btn px-1.5 py-0.5 text-[9px] font-mono inline-flex items-center gap-1 ${livePhysio ? 'border-[#F5A623]/70 text-[#F5A623]' : ''}`}
-            title="Toggle 72 BPM heartbeat, arterial/venous flow & neural impulses"
+            title="Toggle beating heart, breathing lungs & live blood/neural flow"
           >
             <Activity className="w-3 h-3" /> {livePhysio ? '72 BPM' : 'Static'}
           </button>
-          <button type="button" onClick={() => setShowPins((v) => !v)} className="ws-btn p-1" title={showPins ? 'Hide pins' : 'Show pins'}>
-            {showPins ? <Eye className="w-3 h-3 text-[#72dce5]" /> : <EyeOff className="w-3 h-3 text-[#788b9e]" />}
+          <button
+            type="button"
+            onClick={() => setAutoRotate((s) => !s)}
+            className="ws-btn p-1"
+            title={autoRotate ? 'Pause 360° auto-orbit' : 'Resume 360° auto-orbit'}
+          >
+            {autoRotate ? <Pause className="w-3 h-3 text-[#F5A623]" /> : <Play className="w-3 h-3 text-[#6ee0b0]" />}
           </button>
-          <button type="button" onClick={() => setAutoSway((s) => !s)} className="ws-btn p-1" title="Toggle gentle 3D sway">
-            {autoSway ? <Pause className="w-3 h-3 text-[#F5A623]" /> : <Play className="w-3 h-3 text-[#6ee0b0]" />}
-          </button>
-          <button type="button" onClick={() => setZoom((z) => Math.min(2.4, z + 0.25))} className="ws-btn p-1" title="Zoom in">
-            <ZoomIn className="w-3 h-3" />
-          </button>
-          <button type="button" onClick={() => setZoom((z) => Math.max(0.85, z - 0.25))} className="ws-btn p-1" title="Zoom out">
-            <ZoomOut className="w-3 h-3" />
-          </button>
-          <button type="button" onClick={handleResetView} className="ws-btn p-1" title="Reset full body view">
+          <button
+            type="button"
+            onClick={() => setResetTrigger((n) => n + 1)}
+            className="ws-btn p-1"
+            title="Reset 3D camera"
+          >
             <RotateCcw className="w-3 h-3" />
           </button>
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
             className="ws-btn-amber px-2 py-0.5 text-[9px] font-bold inline-flex items-center gap-1"
-            title={expanded ? 'Exit Full-Screen Theater (Esc)' : 'Expand Full-Screen 3D Atlas Theater'}
+            title={expanded ? 'Exit Full-Screen Theater (Esc)' : 'Expand Full-Screen Three.js 3D Atlas Theater'}
           >
             {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
             {expanded ? 'Exit' : 'Expand'}
@@ -434,145 +183,24 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
         </div>
       </div>
 
-      {/* Main spacious 3D specimen canvas */}
-      <div
-        onPointerDown={(e) => {
-          dragRef.current = { active: true, x: e.clientX, y: e.clientY };
-        }}
-        onPointerMove={(e) => {
-          if (!dragRef.current.active) return;
-          const dx = e.clientX - dragRef.current.x;
-          const dy = e.clientY - dragRef.current.y;
-          dragRef.current.x = e.clientX;
-          dragRef.current.y = e.clientY;
-          setAutoSway(false);
-          setYaw((prev) => {
-            let next = prev + dx * 0.7;
-            if (next > 180) next -= 360;
-            if (next < -180) next += 360;
-            return next;
-          });
-          setPitch((prev) => Math.max(-16, Math.min(16, prev - dy * 0.25)));
-        }}
-        onPointerUp={() => { dragRef.current.active = false; }}
-        onPointerLeave={() => { dragRef.current.active = false; }}
-        onWheel={(e) => {
-          e.preventDefault();
-          setZoom((z) => Math.max(0.85, Math.min(2.4, z + (e.deltaY < 0 ? 0.14 : -0.14))));
-        }}
-        className={`relative w-full ${heightClass} overflow-hidden select-none cursor-grab active:cursor-grabbing`}
-        style={{
-          background: 'radial-gradient(ellipse at 50% 42%, #0e4a54 0%, #072a30 58%, #04181c 100%)',
-          perspective: '1200px',
-        }}
-      >
-        {/* Subtle scientific grid backdrop */}
-        <div
-          className="absolute inset-0 pointer-events-none opacity-12"
-          style={{
-            backgroundImage:
-              'linear-gradient(rgba(114,220,229,0.28) 1px, transparent 1px), linear-gradient(90deg, rgba(114,220,229,0.28) 1px, transparent 1px)',
-            backgroundSize: '32px 32px',
-          }}
+      {/* True WebGL Three.js 360° Anatomy Stage */}
+      <div className="relative">
+        <ThreeHumanAtlas3D
+          selectedId={selectedId}
+          onSelectNode={(n) => setSelectedId(n.id)}
+          onHoverNode={setHoveredNode}
+          layer={layer}
+          livePhysio={livePhysio}
+          autoRotate={autoRotate}
+          focusTrigger={focusTrigger}
+          resetTrigger={resetTrigger}
+          filteredIds={filteredIds}
+          heightClass={heightClass}
+          onTelemetry={setTelemetry}
         />
 
-        {/* Rotating 3D Specimen Container */}
-        <div
-          className="absolute inset-0 flex items-center justify-center transition-transform duration-300 ease-out"
-          style={{
-            transform: `scale(${zoom}) translate(${panOffset.tx}%, ${panOffset.ty}%) rotateY(${clampedTiltY}deg) rotateX(${pitch}deg)`,
-            transformStyle: 'preserve-3d',
-          }}
-        >
-          <div className="relative h-[96%] aspect-[3/4] max-w-full">
-            {ANATOMY_LAYERS.map((l) => (
-              <img
-                key={l.id}
-                src={l.src}
-                alt={`Human 3D anatomy ${l.label} view`}
-                draggable={false}
-                className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-500 ${
-                  activeLayerObj.id === l.id ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                }`}
-                style={{ filter: 'drop-shadow(0 16px 32px rgba(0, 0, 0, 0.6))' }}
-              />
-            ))}
-
-            {/* Live physiological overlay */}
-            <canvas
-              ref={physioCanvasRef}
-              width={360}
-              height={480}
-              className="absolute inset-0 w-full h-full pointer-events-none z-10 mix-blend-screen"
-            />
-
-            {/* Interactive Organ & Cell Hotspots (all 26 mapped accurately!) */}
-            {showPins && (
-              <div className="absolute inset-0 z-20">
-                <div
-                  className="absolute -translate-x-1/2 text-[7px] font-mono text-[#72dce5] tracking-wider bg-[#04181c]/85 px-1.5 py-0.5 border border-[#19515a] whitespace-nowrap"
-                  style={{ left: '86.5%', top: '14%' }}
-                >
-                  CELLS 19–26
-                </div>
-
-                {HUMAN_ATLAS_NODES.map((node) => {
-                  const coords = ANATOMICAL_PIN_MAP[node.id];
-                  if (!coords) return null;
-                  const isSel = node.id === selectedId;
-                  const isMatch = matchSet.has(node.id);
-                  const dimmed = !isMatch && !isSel;
-
-                  return (
-                    <button
-                      key={node.id}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedId(node.id);
-                      }}
-                      onMouseEnter={() => setHoveredNode(node)}
-                      onMouseLeave={() => setHoveredNode((prev) => (prev?.id === node.id ? null : prev))}
-                      aria-label={`#${node.index} ${node.name}`}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 focus:outline-none"
-                      style={{
-                        left: `${coords.x}%`,
-                        top: `${coords.y}%`,
-                        opacity: dimmed ? 0.18 : 1,
-                        zIndex: isSel ? 30 : 20,
-                      }}
-                    >
-                      {isSel && (
-                        <span
-                          className="absolute inset-0 -m-2 rounded-full border-2 border-[#F5A623] animate-ping pointer-events-none"
-                          style={{ animationDuration: '1.8s' }}
-                        />
-                      )}
-                      <span
-                        className={`flex items-center justify-center rounded-full font-mono font-bold text-[7.5px] leading-none transition-transform ${
-                          isSel
-                            ? 'w-5 h-5 scale-125 ring-2 ring-[#F5A623] text-[#071016]'
-                            : 'w-4 h-4 hover:scale-125 text-[#071016] border border-[#04181c]'
-                        }`}
-                        style={{
-                          backgroundColor: node.color,
-                          boxShadow: isSel
-                            ? `0 0 14px ${node.color}, 0 0 5px #F5A623`
-                            : `0 0 6px ${node.color}aa`,
-                        }}
-                      >
-                        {node.index}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Crisp hover/active tooltip docked in top-left corner (never blocks organs) */}
-        <div className="absolute bottom-2 left-2 px-2 py-1 bg-[#04181c]/90 border border-[#19515a] pointer-events-none z-20 max-w-[240px]">
+        {/* Crisp corner hover/selection readout */}
+        <div className="absolute bottom-2 left-2 px-2 py-1 bg-[#04181c]/90 border border-[#19515a] pointer-events-none z-10 max-w-[260px]">
           <div className="font-mono text-[9.5px] font-bold text-[#fde68a]">
             #{(hoveredNode || selectedNode).index} {(hoveredNode || selectedNode).name}
           </div>
@@ -580,18 +208,22 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
             {(hoveredNode || selectedNode).system} · {(hoveredNode || selectedNode).receptors[0]?.gene} ({(hoveredNode || selectedNode).receptors[0]?.pdb_or_af_id})
           </div>
         </div>
+        <div className="absolute top-2 right-2 px-1.5 py-0.5 bg-[#04181c]/80 border border-[#19515a] text-[7.5px] font-mono text-[#72dce5] pointer-events-none">
+          THREE.JS WEBGL · 360° ORBIT
+        </div>
       </div>
 
-      {/* Clean legend bar BELOW the specimen (never covers the shins!) */}
+      {/* Clean legend bar BELOW the specimen */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 bg-[#061d22] border-t border-[#19515a] text-[8.5px] font-mono text-[#b5c3d1]">
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-[#ef4444]" /> Artery</span>
           <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-[#3b82f6]" /> Vein</span>
           <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-[#F5A623]" /> Nerve</span>
           <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-[#22c55e]" /> Lymph</span>
+          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-[#dccbb0]" /> Skeleton</span>
         </div>
         <div className="text-[#788b9e]">
-          {isShowingPosterior ? 'DORSAL 180°' : 'ANTERIOR 0°'} · Yaw {Math.round(yaw)}° · Zoom {Math.round(zoom * 100)}% · Drag or Scroll
+          Orbit {telemetry.yawDeg}° · Dist {telemetry.dist}m · Drag / Scroll / Click Organ
         </div>
       </div>
     </div>
@@ -764,7 +396,9 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
         <button
           key={n.id}
           type="button"
-          onClick={() => setSelectedId(n.id)}
+          onClick={() => {
+            setSelectedId(n.id);
+          }}
           className={`px-2 py-1 text-[9px] font-mono border rounded-[2px] text-left flex items-center justify-between gap-1 ${
             n.id === selectedId
               ? 'bg-[#241a09] border-[#F5A623] text-[#fde68a] font-bold'
@@ -781,24 +415,22 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     </div>
   );
 
-  // Full-Screen BioDigital-Style 3D Anatomy Theater Modal
   if (expanded) {
     return (
       <div className="fixed inset-0 z-50 bg-[#041216]/98 p-3 flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#19515a]">
           <div>
             <div className="font-mono text-[12px] font-bold text-[#F5A623]">
-              19BENCH · ULTRA-REAL 3D HUMAN ANATOMY &amp; RECEPTOR ATLAS THEATER
+              19BENCH · THREE.JS 3D HUMAN ANATOMY &amp; RECEPTOR ATLAS THEATER
             </div>
             <div className="font-mono text-[9px] text-[#72dce5]">
-              Full-screen BioDigital-grade view · Click any organ/cell (1–26), orbit 360°, Focus zoom, and send receptors straight to 3Dmol.js
+              True 360° WebGL sculpted anatomy · Click any organ/cell (1–26), orbit freely, Focus zoom, and send receptors straight to 3Dmol.js
             </div>
           </div>
           {searchAndFilterBar}
         </div>
 
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5">
-          {/* Left: System & Organ Tree */}
           <div className="lg:col-span-2 ws-well p-2 flex flex-col min-h-0">
             <div className="font-mono text-[9px] text-[#72dce5] uppercase tracking-wider pb-1.5 border-b border-[#263340] mb-1.5">
               Anatomical Index ({filteredNodes.length})
@@ -806,12 +438,10 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
             {quickPills(true)}
           </div>
 
-          {/* Center: Massive full-height 3D human viewport */}
           <div className="lg:col-span-7 flex flex-col min-h-0">
             {renderViewport('h-[calc(100vh-148px)]')}
           </div>
 
-          {/* Right: Receptors / UMAP / Pathways */}
           <div className="lg:col-span-3 min-h-0">
             {renderInspector(true)}
           </div>
@@ -820,7 +450,6 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     );
   }
 
-  // Spacious stacked inline view inside Module 3 (eliminates narrow squishing!)
   return (
     <div className="space-y-2">
       {searchAndFilterBar}
