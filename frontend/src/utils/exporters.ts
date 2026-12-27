@@ -87,6 +87,27 @@ export function exportWordHtmlReport(ledger: ExperimentLedger) {
   <h2>2. Calibration & Regression Diagnostics</h2>
   <p>Slope: ${fit.slope.toFixed(5)} | Intercept: ${fit.intercept.toFixed(5)} | R²: ${fit.r2.toFixed(5)} | LOD: ${fit.lod.toFixed(3)} | LOQ: ${fit.loq.toFixed(3)}</p>
 
+  ${(() => {
+    const m3Runs = ledger.module3_runs;
+    if (!m3Runs || m3Runs.length === 0) return '';
+    const run = m3Runs.find((r) => r.run_id === ledger.locked_m3_run_id) || m3Runs[0];
+    return `
+      <h2>2B. Multi-Taxon Molecular Docking (Module 3 — ${esc(run.run_id)})</h2>
+      <p><strong>Lineage:</strong> ${esc(run.linked_ps_id)} &rarr; ${esc(run.active_ligand_id)} | <strong>Site:</strong> ${esc(run.binding_site.mode)}${run.binding_site.is_user_defined_site ? ' [USER_DEFINED_SITE]' : ''} | <strong>Seed:</strong> ${run.docking_engine.seed} | <strong>Gate:</strong> HYPOTHESIS_ONLY (WET_LAB_REQUIRED)</p>
+      <table>
+        <tr><th>Taxon</th><th>Target / PDB-AF</th><th>&Delta;G Proxy (kcal/mol)</th><th>Est. K<sub>i</sub> (nM)</th><th>LE</th><th>RMSD (&Aring;)</th><th>Convergence</th></tr>
+        ${run.results_summary.per_target_results
+          .map((res) => {
+            const t = run.target_panels.find((x) => x.target_id === res.target_id);
+            return `<tr><td>${esc(t?.taxon_kingdom || '—')}</td><td>${esc(t?.gene_or_enzyme || res.target_id)} (${esc(t?.pdb_or_af_id || '—')})</td><td>${res.affinity_proxy_kcal_mol}</td><td>${res.estimated_ki_nm.toLocaleString()}</td><td>${res.ligand_efficiency}</td><td>${res.cluster_rmsd_a}</td><td>${res.pose_convergence_score}%</td></tr>`;
+          })
+          .join('')}
+      </table>
+      <p><strong>Hypothesis Summary:</strong> ${esc(run.results_summary.mechanism_hypothesis)}</p>
+      <p><strong>Formulation Context:</strong> ${esc(run.formulation_context_note)}</p>
+    `;
+  })()}
+
   <h2>3. Particle Size Summary</h2>
   <p>Mean: ${pStats.mean.toFixed(1)} nm | D10: ${pStats.d10.toFixed(1)} nm | D50: ${pStats.d50.toFixed(1)} nm | D90: ${pStats.d90.toFixed(1)} nm | PDI: ${pStats.pdi.toFixed(3)}</p>
 

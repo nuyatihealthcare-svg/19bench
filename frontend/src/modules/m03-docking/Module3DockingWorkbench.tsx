@@ -391,6 +391,96 @@ export const Module3DockingWorkbench: React.FC<Module3DockingWorkbenchProps> = (
         </div>
       </div>
 
+      {/* 2B. Slim Top Pre-Dock & Site-Selection Strip */}
+      <div className="bg-[#0d141b] border border-[#263340] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-1 text-[#788b9e]">
+            <span>LIGAND:</span>
+            <select
+              value={activeLigand.ligand_id}
+              onChange={(e) => recomputeAndCommit({ active_ligand_id: e.target.value })}
+              className="px-1.5 py-0.5 text-[9.5px] font-mono"
+            >
+              {activeRun.ligand_refs.map((l) => (
+                <option key={l.ligand_id} value={l.ligand_id}>
+                  {l.ligand_id} · {l.name.slice(0, 18)}{!l.inherited_from_m2 ? ' [EXT]' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-1 text-[#788b9e]">
+            <span>pH:</span>
+            <input
+              type="number"
+              step="0.1"
+              value={activeLigand.prep.protonation_ph}
+              onChange={(e) => {
+                const ph = Number(e.target.value) || 7.4;
+                recomputeAndCommit({
+                  ligand_refs: activeRun.ligand_refs.map((l) =>
+                    l.ligand_id === activeLigand.ligand_id ? { ...l, prep: { ...l.prep, protonation_ph: ph } } : l
+                  ),
+                });
+              }}
+              className="w-14 px-1 py-0.5 text-[9.5px]"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1 text-[#788b9e]">
+            <span>SALT:</span>
+            <select
+              value={activeLigand.prep.salt_policy}
+              onChange={(e) => {
+                const salt_policy = e.target.value as SaltCounterionPolicy;
+                recomputeAndCommit({
+                  ligand_refs: activeRun.ligand_refs.map((l) =>
+                    l.ligand_id === activeLigand.ligand_id ? { ...l, prep: { ...l.prep, salt_policy } } : l
+                  ),
+                });
+              }}
+              className="px-1.5 py-0.5 text-[9.5px]"
+            >
+              <option value="STRIP_SALT_FOR_POCKET">Strip Salt</option>
+              <option value="KEEP_COFORMER_NOTE">Keep Co-former</option>
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-1 text-[#788b9e]">
+            <span>SITE:</span>
+            <select
+              value={activeRun.binding_site.mode}
+              onChange={(e) => {
+                const mode = e.target.value as BindingSiteMode;
+                recomputeAndCommit({
+                  binding_site: { ...activeRun.binding_site, mode, is_user_defined_site: mode === 'CUSTOM_RESIDUES_XYZ' },
+                });
+              }}
+              className="px-1.5 py-0.5 text-[9.5px]"
+            >
+              <option value="COCRYSTAL_SITE">Co-Crystal Pocket</option>
+              <option value="DETECTED_POCKET">Auto-Detected Cavity</option>
+              <option value="CUSTOM_RESIDUES_XYZ">Custom XYZ / Residues</option>
+            </select>
+          </label>
+          {activeRun.binding_site.is_user_defined_site && (
+            <span className="px-1.5 py-0.5 text-[8.5px] font-mono ws-chip-warn">USER_DEFINED_SITE</span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            recomputeAndCommit({
+              docking_engine: { ...activeRun.docking_engine, queued_status: 'VERIFIED' },
+            });
+            setBanner({
+              kind: 'ok',
+              text: `Prepared & docked ${activeLigand.ligand_id} across ${activeRun.target_panels.length} receptor(s) (${activeRun.run_id}, seed ${activeRun.docking_engine.seed}).`,
+            });
+          }}
+          className="ws-btn-amber px-2.5 py-0.5 text-[9.5px] font-bold"
+        >
+          Prepare &amp; Dock
+        </button>
+      </div>
+
       {/* 3. Main 2-Column Instrument Workbench */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-2">
         {/* LEFT COLUMN */}

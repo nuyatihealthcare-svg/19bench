@@ -523,6 +523,95 @@ const Module2Guidebook: React.FC = () => (
   </div>
 );
 
+const M3_STEPS = [
+  {
+    num: 1,
+    title: 'Confirm Ligand & Prep Gate',
+    desc: 'Select an inherited L-k ligand from Module 2 (or add an external SMILES / CID / literature-only PMID) in the slim top strip. Set protonation pH and salt policy (Strip Salt vs Keep Co-former).',
+  },
+  {
+    num: 2,
+    title: 'Discover Multi-Taxon Targets',
+    desc: 'Search UniProt, RCSB PDB, and AlphaFold DB by organism, disease, gene, or 4-letter PDB ID. Filter by Human, Animal, Plant, or Microbe/AMR and inspect the 3D Source-Organism Badge for translational gaps.',
+  },
+  {
+    num: 3,
+    title: 'Pick Binding Site & Run',
+    desc: 'Choose Co-Crystal Pocket, Auto-Detected Cavity, or Custom XYZ / Residues (flagged USER_DEFINED_SITE). Click Prepare & Dock to update all receptor scores.',
+  },
+  {
+    num: 4,
+    title: 'Inspect 3D Playback & Keyframes',
+    desc: 'Watch Approach → Pocket Entry → Conformer Lock → Contact Pulses. Save camera keyframes, export a watermarked WebM video, or opt into Web Audio sonification (muted by default).',
+  },
+  {
+    num: 5,
+    title: 'Compare Selectivity & Contacts',
+    desc: 'Check the Multi-Taxon Matrix for ΔΔG selectivity margins, Ki, LE, RMSD, and convergence. Use Pose & Contacts to diff shared vs lost contacts between L-1 and L-2.',
+  },
+  {
+    num: 6,
+    title: 'Export Vina Config & Lock Run',
+    desc: 'Download vina_config.txt or parse real AutoDock Vina .log output. Click Lock Run for Modules 4–19 to sync the run into Result PDF, Word, and JSON exports.',
+  },
+];
+
+const Module3Guidebook: React.FC = () => (
+  <div className="space-y-4">
+    <div className="rounded-xl bg-[#070B14]/90 border border-white/10 p-3.5 space-y-2">
+      <div className="flex items-center gap-2 text-xs font-semibold text-amber-300 uppercase tracking-wider">
+        <GitBranch className="w-4 h-4" />
+        <span>How to Move Through Module 3</span>
+      </div>
+      <svg viewBox="0 0 460 112" className="w-full h-auto">
+        <defs>
+          <marker id="m3Arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+            <polygon points="0 0, 7 3.5, 0 7" fill="#f59e0b" />
+          </marker>
+        </defs>
+        {[
+          { x: 6, t: '1. PREP LIGAND', s: 'L-k · pH · Salt', c: '#f59e0b' },
+          { x: 119, t: '2. TARGETS', s: 'PDB / AlphaFold', c: '#38bdf8' },
+          { x: 232, t: '3. DOCK & DIFF', s: 'ΔG · RMSD · ΔΔG', c: '#10b981' },
+          { x: 345, t: '4. LOCK & PDF', s: 'M4–19 · Video', c: '#f59e0b' },
+        ].map((b, i) => (
+          <g key={b.t}>
+            <rect x={b.x} y={16} width={108} height={50} rx={8} fill="#0D1424" stroke={b.c} strokeWidth="1.4" />
+            <text x={b.x + 54} y={37} textAnchor="middle" fontSize="8.5" fontWeight="bold" fill="#e2e8f0">{b.t}</text>
+            <text x={b.x + 54} y={52} textAnchor="middle" fontSize="7.2" fill="#94a3b8">{b.s}</text>
+            {i < 3 && <line x1={b.x + 108} y1={41} x2={b.x + 119} y2={41} stroke="#f59e0b" strokeWidth="1.4" markerEnd="url(#m3Arrow)" />}
+          </g>
+        ))}
+        <rect x="6" y="76" width="447" height="28" rx="6" fill="rgba(245,158,11,0.12)" stroke="#f59e0b" strokeWidth="1" />
+        <text x="230" y="94" textAnchor="middle" fontSize="8.2" fontWeight="bold" fill="#fde68a">
+          GATE: HYPOTHESIS_ONLY — Always Validate High-Priority Hits With Wet-Lab Assays
+        </text>
+      </svg>
+    </div>
+
+    <div className="space-y-2">
+      {M3_STEPS.map((st) => (
+        <div key={st.num} className="rounded-xl bg-[#0D1424]/85 border border-white/10 p-2.5 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+            {st.num}
+          </span>
+          <div>
+            <div className="text-xs font-semibold text-white">{st.title}</div>
+            <div className="text-[11px] text-slate-300 leading-relaxed mt-0.5">{st.desc}</div>
+          </div>
+        </div>
+      ))}
+    </div>
+
+    <div className="rounded-xl bg-[#070B14]/85 border border-white/10 p-3 space-y-1 text-[11px] text-slate-300">
+      <div className="font-semibold text-white">Interpreting Module 3 Readouts</div>
+      <div><strong className="text-amber-300">ΔG Proxy (kcal/mol):</strong> More negative values indicate stronger predicted binding — compare relative deltas (ΔΔG) across isoforms rather than treating raw numbers as exact experimental Kd.</div>
+      <div><strong className="text-emerald-300">Cluster RMSD &amp; Convergence:</strong> Lower RMSD (&lt;2.0 Å) and higher convergence indicate consistent pose clustering.</div>
+      <div><strong className="text-sky-300">Confidence Tier:</strong> Experimental PDB/co-crystal structures rate higher than AlphaFold/homology models. Always inspect active-site pLDDT scores on predicted models.</div>
+    </div>
+  </div>
+);
+
 export const FormulaDrawer: React.FC<FormulaDrawerProps> = ({ open, onClose, meta }) => {
   useEffect(() => {
     if (!open) return;
@@ -537,7 +626,8 @@ export const FormulaDrawer: React.FC<FormulaDrawerProps> = ({ open, onClose, met
 
   const isModule1 = meta.id === 1;
   const isModule2 = meta.id === 2;
-  const hasGuidebook = isModule1 || isModule2;
+  const isModule3 = meta.id === 3;
+  const hasGuidebook = isModule1 || isModule2 || isModule3;
 
   return (
     <div
@@ -556,7 +646,9 @@ export const FormulaDrawer: React.FC<FormulaDrawerProps> = ({ open, onClose, met
                 ? 'Module 1 Guidebook'
                 : isModule2
                   ? 'Module 2 Guidebook'
-                  : 'Formula & Guideline'}
+                  : isModule3
+                    ? 'Module 3 Guidebook'
+                    : 'Formula & Guideline'}
             </span>
           </div>
           <button
@@ -597,6 +689,7 @@ export const FormulaDrawer: React.FC<FormulaDrawerProps> = ({ open, onClose, met
 
           {isModule1 && <Module1Guidebook />}
           {isModule2 && <Module2Guidebook />}
+          {isModule3 && <Module3Guidebook />}
 
           <div className="bg-amber-500/10 border border-amber-400/30 rounded-xl p-3.5 flex gap-3">
             <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
