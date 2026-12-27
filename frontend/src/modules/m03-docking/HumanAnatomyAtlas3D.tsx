@@ -1,18 +1,26 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowRight,
+  Camera,
   Crosshair,
+  Layers,
   Maximize2,
   Minimize2,
   Pause,
   Play,
   RotateCcw,
   Search,
+  Upload,
+  X,
 } from 'lucide-react';
 import type { TargetPanelRecord } from '../../types/module3';
 import { atlasReceptorToTargetPanel, HUMAN_ATLAS_NODES, type HumanAtlasNode } from './humanAtlasData';
-import { ThreeHumanAtlas3D, type ThreeAtlasLayer } from './ThreeHumanAtlas3D';
+import {
+  ThreeHumanAtlas3D,
+  type AtlasSystemKey,
+  type CameraPresetKey,
+} from './ThreeHumanAtlas3D';
 
 interface HumanAnatomyAtlas3DProps {
   onSelectReceptor: (target: TargetPanelRecord) => void;
@@ -21,11 +29,25 @@ interface HumanAnatomyAtlas3DProps {
 type AtlasTab = 'receptors' | 'umap' | 'pathways';
 type NodeFilter = 'ALL' | 'ORGAN' | 'CELL';
 
-const LAYERS: Array<{ id: ThreeAtlasLayer; label: string; desc: string }> = [
-  { id: 'cutaway', label: 'Cutaway', desc: 'Translucent shell + skeleton + muscle + organs + vessels' },
-  { id: 'organs', label: 'Organs', desc: 'Internal viscera + translucent bone & vessels' },
-  { id: 'vascular', label: 'Vascular', desc: 'Arterial, venous, neural & lymphatic 3D trees' },
-  { id: 'skeletal', label: 'Skeletal', desc: 'Full 3D cranium, spine, ribcage, pelvis & long bones' },
+const SYSTEM_TOGGLES: Array<{ key: AtlasSystemKey; label: string; color: string }> = [
+  { key: 'shell', label: 'Shell', color: '#5ed7e6' },
+  { key: 'muscle', label: 'Muscle', color: '#b94a38' },
+  { key: 'skeleton', label: 'Bone', color: '#dccbb0' },
+  { key: 'cartilage', label: 'Cartilage', color: '#c8dfe3' },
+  { key: 'organs', label: 'Organs', color: '#d88c9a' },
+  { key: 'arteries', label: 'Arteries', color: '#ef4444' },
+  { key: 'veins', label: 'Veins', color: '#3b82f6' },
+  { key: 'nerves', label: 'Nerves', color: '#F5A623' },
+  { key: 'lymph', label: 'Lymph', color: '#22c55e' },
+  { key: 'cells', label: 'Cells', color: '#c084fc' },
+];
+
+const CAMERA_PRESET_BUTTONS: Array<{ key: CameraPresetKey; label: string }> = [
+  { key: 'full', label: 'Full' },
+  { key: 'head', label: 'Head' },
+  { key: 'thorax', label: 'Thorax' },
+  { key: 'abdomen', label: 'Abdomen' },
+  { key: 'posterior', label: 'Back' },
 ];
 
 function pseudoRand(seed: number): number {
@@ -33,18 +55,39 @@ function pseudoRand(seed: number): number {
   return x - Math.floor(x);
 }
 
+const DEFAULT_VISIBLE: Record<AtlasSystemKey, boolean> = {
+  shell: true,
+  muscle: true,
+  skeleton: true,
+  cartilage: true,
+  organs: true,
+  arteries: true,
+  veins: true,
+  nerves: true,
+  lymph: true,
+  cells: true,
+};
+
 export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSelectReceptor }) => {
+  const glbInputRef = useRef<HTMLInputElement | null>(null);
+
   const [selectedId, setSelectedId] = useState<string>('liver');
   const [hoveredNode, setHoveredNode] = useState<HumanAtlasNode | null>(null);
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<NodeFilter>('ALL');
   const [rightTab, setRightTab] = useState<AtlasTab>('receptors');
-  const [layer, setLayer] = useState<ThreeAtlasLayer>('cutaway');
+  const [visibleLayers, setVisibleLayers] = useState<Record<AtlasSystemKey, boolean>>(DEFAULT_VISIBLE);
+  const [peelAmount, setPeelAmount] = useState(0); // 0..1
+  const [clipDepth, setClipDepth] = useState(1.0); // 1.0 intact -> -0.3 deep coronal slice
   const [livePhysio, setLivePhysio] = useState(true);
-  const [autoRotate, setAutoRotate] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [resetTrigger, setResetTrigger] = useState(0);
+  const [cameraPreset, setCameraPreset] = useState<{ key: CameraPresetKey; seq: number }>({ key: 'full', seq: 0 });
+  const [snapshotSeq, setSnapshotSeq] = useState(0);
+  const [customGlbUrl, setCustomGlbUrl] = useState<string | null>(null);
+  const [glbStatus, setGlbStatus] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState({ yawDeg: 0, dist: 4.9 });
 
   const selectedNode = useMemo(
@@ -90,6 +133,13 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     return () => window.removeEventListener('keydown', onKey);
   }, [expanded]);
 
+  // Revoke object URL on change/unmount
+  useEffect(() => {
+    return () => {
+      if (customGlbUrl) URL.revokeObjectURL(customGlbUrl);
+    };
+  }, [customGlbUrl]);
+
   const umapPoints = useMemo(() => {
     const pts: Array<{ x: number; y: number; color: string; nodeId: string }> = [];
     HUMAN_ATLAS_NODES.forEach((node, nIdx) => {
@@ -108,34 +158,55 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     return pts;
   }, []);
 
+  const toggleLayer = (key: AtlasSystemKey) => {
+    setVisibleLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleGlbUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (customGlbUrl) URL.revokeObjectURL(customGlbUrl);
+    setCustomGlbUrl(URL.createObjectURL(file));
+    e.target.value = '';
+  };
+
+  const handleResetAll = () => {
+    setVisibleLayers(DEFAULT_VISIBLE);
+    setPeelAmount(0);
+    setClipDepth(1.0);
+    setResetTrigger((n) => n + 1);
+  };
+
   const handleSelectReceptorAndClose = (target: TargetPanelRecord) => {
     setExpanded(false);
     onSelectReceptor(target);
   };
 
   const renderViewport = (heightClass: string) => (
-    <div className="flex flex-col border border-[#19515a] bg-[#052126] overflow-hidden">
-      {/* Top Controls (never overlaps 3D anatomy) */}
+    <div className="flex flex-col border border-[#19515a] bg-[#041d22] overflow-hidden">
+      {/* Row 1: Camera Presets + Utility Actions */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 bg-[#061d22] border-b border-[#19515a]">
         <div className="inline-flex border border-[#263340] bg-[#0b1016] text-[9px] font-mono">
-          {LAYERS.map((l) => (
+          {CAMERA_PRESET_BUTTONS.map((p) => (
             <button
-              key={l.id}
+              key={p.key}
               type="button"
-              onClick={() => setLayer(l.id)}
-              title={l.desc}
+              onClick={() => {
+                setAutoRotate(false);
+                setCameraPreset((prev) => ({ key: p.key, seq: prev.seq + 1 }));
+              }}
               className={`px-2 py-0.5 transition-colors ${
-                layer === l.id
+                cameraPreset.key === p.key && cameraPreset.seq > 0
                   ? 'bg-[#F5A623] text-[#101316] font-bold'
                   : 'text-[#b5c3d1] hover:text-white'
               }`}
             >
-              {l.label}
+              {p.label}
             </button>
           ))}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => {
@@ -143,7 +214,7 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
               setFocusTrigger((n) => n + 1);
             }}
             className="ws-btn px-1.5 py-0.5 text-[9px] font-mono inline-flex items-center gap-1"
-            title={`Fly camera directly to #${selectedNode.index} ${selectedNode.name}`}
+            title={`Fly camera to #${selectedNode.index} ${selectedNode.name}`}
           >
             <Crosshair className="w-3 h-3 text-[#F5A623]" /> Focus
           </button>
@@ -151,7 +222,7 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
             type="button"
             onClick={() => setLivePhysio((v) => !v)}
             className={`ws-btn px-1.5 py-0.5 text-[9px] font-mono inline-flex items-center gap-1 ${livePhysio ? 'border-[#F5A623]/70 text-[#F5A623]' : ''}`}
-            title="Toggle beating heart, breathing lungs & live blood/neural flow"
+            title="Toggle 72 BPM heartbeat, breathing & flow particles"
           >
             <Activity className="w-3 h-3" /> {livePhysio ? '72 BPM' : 'Static'}
           </button>
@@ -159,23 +230,54 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
             type="button"
             onClick={() => setAutoRotate((s) => !s)}
             className="ws-btn p-1"
-            title={autoRotate ? 'Pause 360° auto-orbit' : 'Resume 360° auto-orbit'}
+            title={autoRotate ? 'Pause orbit' : 'Auto-orbit'}
           >
             {autoRotate ? <Pause className="w-3 h-3 text-[#F5A623]" /> : <Play className="w-3 h-3 text-[#6ee0b0]" />}
           </button>
           <button
             type="button"
-            onClick={() => setResetTrigger((n) => n + 1)}
-            className="ws-btn p-1"
-            title="Reset 3D camera"
+            onClick={() => setSnapshotSeq((n) => n + 1)}
+            className="ws-btn px-1.5 py-0.5 text-[9px] font-mono inline-flex items-center gap-1"
+            title="Save PNG snapshot of current 3D view"
           >
+            <Camera className="w-3 h-3 text-[#72dce5]" /> PNG
+          </button>
+          <input
+            ref={glbInputRef}
+            type="file"
+            accept=".glb,.gltf"
+            onChange={handleGlbUpload}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => glbInputRef.current?.click()}
+            className="ws-btn px-1.5 py-0.5 text-[9px] font-mono inline-flex items-center gap-1"
+            title="Load a custom Blender / Z-Anatomy / BodyParts3D .glb rig into this PBR scene"
+          >
+            <Upload className="w-3 h-3 text-[#6ee0b0]" /> .GLB
+          </button>
+          {customGlbUrl && (
+            <button
+              type="button"
+              onClick={() => {
+                setCustomGlbUrl(null);
+                setVisibleLayers(DEFAULT_VISIBLE);
+              }}
+              className="ws-btn p-1 text-[#fca5a5]"
+              title="Unload custom .GLB rig"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+          <button type="button" onClick={handleResetAll} className="ws-btn p-1" title="Reset camera, layers, peel & slice">
             <RotateCcw className="w-3 h-3" />
           </button>
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
             className="ws-btn-amber px-2 py-0.5 text-[9px] font-bold inline-flex items-center gap-1"
-            title={expanded ? 'Exit Full-Screen Theater (Esc)' : 'Expand Full-Screen Three.js 3D Atlas Theater'}
+            title={expanded ? 'Exit Full-Screen Theater (Esc)' : 'Expand Full-Screen Three.js PBR Theater'}
           >
             {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
             {expanded ? 'Exit' : 'Expand'}
@@ -183,24 +285,85 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
         </div>
       </div>
 
-      {/* True WebGL Three.js 360° Anatomy Stage */}
+      {/* Row 2: Independent Layer Visibility Toggles + Peel / Cutaway Sliders */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 bg-[#07191e] border-b border-[#19515a]">
+        <div className="flex flex-wrap items-center gap-1">
+          <Layers className="w-3 h-3 text-[#72dce5] mr-0.5" />
+          {SYSTEM_TOGGLES.map((sys) => {
+            const on = visibleLayers[sys.key];
+            return (
+              <button
+                key={sys.key}
+                type="button"
+                onClick={() => toggleLayer(sys.key)}
+                className={`px-1.5 py-0.5 text-[8px] font-mono border rounded-[2px] transition-opacity ${
+                  on
+                    ? 'bg-[#0b272e] border-[#265f6b] text-[#e4ebf2]'
+                    : 'bg-[#061114] border-[#1f2933] text-[#52606d] opacity-60'
+                }`}
+              >
+                <span
+                  className="inline-block w-1.5 h-1.5 rounded-full mr-1"
+                  style={{ backgroundColor: on ? sys.color : '#3e4c59' }}
+                />
+                {sys.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-3 text-[8.5px] font-mono text-[#b5c3d1]">
+          <label className="inline-flex items-center gap-1">
+            <span>Peel</span>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.02"
+              value={peelAmount}
+              onChange={(e) => setPeelAmount(Number(e.target.value))}
+              className="w-16 accent-[#F5A623]"
+            />
+            <span className="w-7 text-right text-[#F5A623]">{Math.round(peelAmount * 100)}%</span>
+          </label>
+          <label className="inline-flex items-center gap-1">
+            <span>Slice</span>
+            <input
+              type="range"
+              min="-0.25"
+              max="1"
+              step="0.02"
+              value={clipDepth}
+              onChange={(e) => setClipDepth(Number(e.target.value))}
+              className="w-16 accent-[#72dce5]"
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Main Three.js PBR WebGL Stage */}
       <div className="relative">
         <ThreeHumanAtlas3D
           selectedId={selectedId}
           onSelectNode={(n) => setSelectedId(n.id)}
           onHoverNode={setHoveredNode}
-          layer={layer}
+          visibleLayers={visibleLayers}
+          peelAmount={peelAmount}
+          clipDepth={clipDepth}
           livePhysio={livePhysio}
           autoRotate={autoRotate}
           focusTrigger={focusTrigger}
           resetTrigger={resetTrigger}
+          cameraPreset={cameraPreset}
+          snapshotSeq={snapshotSeq}
+          customGlbUrl={customGlbUrl}
           filteredIds={filteredIds}
           heightClass={heightClass}
           onTelemetry={setTelemetry}
+          onGlbStatus={setGlbStatus}
         />
 
-        {/* Crisp corner hover/selection readout */}
-        <div className="absolute bottom-2 left-2 px-2 py-1 bg-[#04181c]/90 border border-[#19515a] pointer-events-none z-10 max-w-[260px]">
+        <div className="absolute bottom-2 left-2 px-2 py-1 bg-[#04181c]/90 border border-[#19515a] pointer-events-none z-10 max-w-[270px]">
           <div className="font-mono text-[9.5px] font-bold text-[#fde68a]">
             #{(hoveredNode || selectedNode).index} {(hoveredNode || selectedNode).name}
           </div>
@@ -208,23 +371,23 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
             {(hoveredNode || selectedNode).system} · {(hoveredNode || selectedNode).receptors[0]?.gene} ({(hoveredNode || selectedNode).receptors[0]?.pdb_or_af_id})
           </div>
         </div>
-        <div className="absolute top-2 right-2 px-1.5 py-0.5 bg-[#04181c]/80 border border-[#19515a] text-[7.5px] font-mono text-[#72dce5] pointer-events-none">
-          THREE.JS WEBGL · 360° ORBIT
+
+        <div className="absolute top-2 right-2 flex flex-col items-end gap-1 pointer-events-none">
+          <div className="px-1.5 py-0.5 bg-[#04181c]/85 border border-[#19515a] text-[7.5px] font-mono text-[#72dce5]">
+            THREE.JS · PMREM PBR · ACES FILMIC
+          </div>
+          {glbStatus && (
+            <div className="px-1.5 py-0.5 bg-[#241a09]/95 border border-[#F5A623] text-[7.5px] font-mono text-[#fde68a]">
+              {glbStatus}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Clean legend bar BELOW the specimen */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 bg-[#061d22] border-t border-[#19515a] text-[8.5px] font-mono text-[#b5c3d1]">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-[#ef4444]" /> Artery</span>
-          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-[#3b82f6]" /> Vein</span>
-          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-[#F5A623]" /> Nerve</span>
-          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-[#22c55e]" /> Lymph</span>
-          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-[#dccbb0]" /> Skeleton</span>
-        </div>
-        <div className="text-[#788b9e]">
-          Orbit {telemetry.yawDeg}° · Dist {telemetry.dist}m · Drag / Scroll / Click Organ
-        </div>
+      {/* Bottom Provenance & Orbit Telemetry Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 bg-[#061d22] border-t border-[#19515a] text-[8px] font-mono text-[#788b9e]">
+        <span>EXP-2026-CUR-SLN-01 · SOURCE ORGANISM: HOMO SAPIENS · CUSTOM .GLB READY</span>
+        <span>Orbit {telemetry.yawDeg}° · Dist {telemetry.dist}m · Drag / Scroll / Click Organ</span>
       </div>
     </div>
   );
@@ -396,9 +559,7 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
         <button
           key={n.id}
           type="button"
-          onClick={() => {
-            setSelectedId(n.id);
-          }}
+          onClick={() => setSelectedId(n.id)}
           className={`px-2 py-1 text-[9px] font-mono border rounded-[2px] text-left flex items-center justify-between gap-1 ${
             n.id === selectedId
               ? 'bg-[#241a09] border-[#F5A623] text-[#fde68a] font-bold'
@@ -421,10 +582,10 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#19515a]">
           <div>
             <div className="font-mono text-[12px] font-bold text-[#F5A623]">
-              19BENCH · THREE.JS 3D HUMAN ANATOMY &amp; RECEPTOR ATLAS THEATER
+              19BENCH · THREE.JS PBR 3D HUMAN ANATOMY ATLAS &amp; .GLB PIPELINE THEATER
             </div>
             <div className="font-mono text-[9px] text-[#72dce5]">
-              True 360° WebGL sculpted anatomy · Click any organ/cell (1–26), orbit freely, Focus zoom, and send receptors straight to 3Dmol.js
+              PMREM HDRI reflections · 10 independent tissue layers · Peel &amp; Cutaway Slice · Custom .GLB Rig Ready · 1-Click 3Dmol.js Handoff
             </div>
           </div>
           {searchAndFilterBar}
@@ -439,7 +600,7 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
           </div>
 
           <div className="lg:col-span-7 flex flex-col min-h-0">
-            {renderViewport('h-[calc(100vh-148px)]')}
+            {renderViewport('h-[calc(100vh-176px)]')}
           </div>
 
           <div className="lg:col-span-3 min-h-0">
