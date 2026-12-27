@@ -505,6 +505,7 @@ export const Module3DockingWorkbench: React.FC<Module3DockingWorkbenchProps> = (
               });
               setBanner({ kind: 'ok', text: 'Docking WebM video downloaded (client-side fallback, auto-muted).' });
             }}
+            onSelectAtlasReceptor={handleAddTargetToPanel}
           />
 
           {/* 3D Source-Organism Reference Badge */}

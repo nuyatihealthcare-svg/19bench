@@ -4,6 +4,7 @@ import { INTERACTION_COLORS } from '../../data/module3DockingConfig';
 import type { BindingSiteConfig, CameraKeyframe, LigandRefRecord, TargetDockingResult, TargetPanelRecord } from '../../types/module3';
 import { sonificationEngine } from './sonificationEngine';
 import { RealProteinViewer3D } from './RealProteinViewer3D';
+import { HumanAnatomyAtlas3D } from './HumanAnatomyAtlas3D';
 
 interface DockingViewport3DProps {
   runId: string;
@@ -18,6 +19,7 @@ interface DockingViewport3DProps {
   onToggleAudio: () => void;
   onChangeVolume: (v: number) => void;
   onVideoExported?: (url: string) => void;
+  onSelectAtlasReceptor?: (target: TargetPanelRecord) => void;
 }
 
 export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
@@ -33,11 +35,12 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
   onToggleAudio,
   onChangeVolume,
   onVideoExported,
+  onSelectAtlasReceptor,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
 
-  const [viewMode, setViewMode] = useState<'webgl' | 'sim'>('webgl');
+  const [viewMode, setViewMode] = useState<'atlas' | 'webgl' | 'sim'>('atlas');
   const [rotX, setRotX] = useState(0.32);
   const [rotY, setRotY] = useState(0.55);
   const [zoom, setZoom] = useState(1.0);
@@ -292,6 +295,15 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
         <div className="inline-flex border border-[#263340] bg-[#0b1016]">
           <button
             type="button"
+            onClick={() => setViewMode('atlas')}
+            className={`px-2 py-0.5 text-[9.5px] font-mono ${
+              viewMode === 'atlas' ? 'bg-[#F5A623] text-[#101316] font-bold' : 'text-[#788b9e] hover:text-white'
+            }`}
+          >
+            Human 3D Atlas
+          </button>
+          <button
+            type="button"
             onClick={() => setViewMode('webgl')}
             className={`px-2 py-0.5 text-[9.5px] font-mono ${
               viewMode === 'webgl' ? 'bg-[#F5A623] text-[#101316] font-bold' : 'text-[#788b9e] hover:text-white'
@@ -306,7 +318,7 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
               viewMode === 'sim' ? 'bg-[#F5A623] text-[#101316] font-bold' : 'text-[#788b9e] hover:text-white'
             }`}
           >
-            Animated Docking Sim
+            Animated Sim
           </button>
         </div>
 
@@ -337,7 +349,14 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
         </div>
       </div>
 
-      {viewMode === 'webgl' ? (
+      {viewMode === 'atlas' ? (
+        <HumanAnatomyAtlas3D
+          onSelectReceptor={(t) => {
+            onSelectAtlasReceptor?.(t);
+            setViewMode('webgl');
+          }}
+        />
+      ) : viewMode === 'webgl' ? (
         <RealProteinViewer3D
           target={target}
           isUserDefinedSite={bindingSite.is_user_defined_site}
