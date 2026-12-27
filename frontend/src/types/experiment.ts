@@ -523,6 +523,9 @@ export interface ExperimentLedger {
   active_mol_id?: string;
   locked_mol_id?: string;
   m3: DockingRun[];
+  module3_runs?: import('./module3').Module3DockingRun[];
+  active_m3_run_id?: string;
+  locked_m3_run_id?: string;
   m4: ToxicityAlert[];
   m5: { mw: number; baselineMgMl: number; entries: SolubilityEntry[] };
   m6: CompatibilityRow[];

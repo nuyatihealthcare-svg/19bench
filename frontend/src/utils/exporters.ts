@@ -727,11 +727,50 @@ function buildAcademicExperimentHTML(
 
     <h3>2. In-Silico &amp; Preformulation Profile (Module 2)</h3>
     ${renderModule2AcademicSection(ledger)}
-    ${
-      ledger.m3.length
-        ? `<p>Molecular docking runs (${ledger.m3.length} record${ledger.m3.length > 1 ? 's' : ''}) indicated binding affinities down to <strong>${Math.min(...ledger.m3.map((r) => r.bindingAffinityKcal)).toFixed(1)} kcal/mol</strong> (note: in-silico queue stub estimates require validation against wet-lab binding assays).</p>`
-        : ''
-    }
+    ${(() => {
+      const m3Runs = ledger.module3_runs;
+      if (!m3Runs || m3Runs.length === 0) {
+        return ledger.m3.length
+          ? `<p>Molecular docking runs (${ledger.m3.length} record${ledger.m3.length > 1 ? 's' : ''}) indicated binding affinities down to <strong>${Math.min(...ledger.m3.map((r) => r.bindingAffinityKcal)).toFixed(1)} kcal/mol</strong> (note: in-silico queue stub estimates require validation against wet-lab binding assays).</p>`
+          : '';
+      }
+      const run = m3Runs.find((r) => r.run_id === ledger.locked_m3_run_id) || m3Runs[0];
+      const rows = run.results_summary.per_target_results
+        .map((res) => {
+          const t = run.target_panels.find((x) => x.target_id === res.target_id);
+          return `<tr>
+            <td><strong>${esc(t?.taxon_kingdom || '—')}</strong></td>
+            <td>${esc(t?.gene_or_enzyme || res.target_id)}<br /><span class="muted">${esc(t?.organism_scientific || '')}</span></td>
+            <td><code>${esc(t?.pdb_or_af_id || '—')}</code><br />${m2StatusBadge(t?.structure_source === 'ALPHAFOLD_DB' ? 'WARN' : 'PASS')}</td>
+            <td><strong>${res.affinity_proxy_kcal_mol}</strong></td>
+            <td>${res.estimated_ki_nm.toLocaleString()} nM</td>
+            <td>${res.ligand_efficiency}</td>
+            <td>${res.cluster_rmsd_a} &Aring; (${res.pose_convergence_score}%)</td>
+            <td>${esc(res.confidence_tier)}</td>
+          </tr>`;
+        })
+        .join('');
+      return `
+      <div class="m2-entity-dossier">
+        <div class="m2-subhead">2B. Multi-Taxon Molecular Docking (Module 3 &middot; ${esc(run.run_id)} v${run.version}) ${m2StatusBadge('ESTIMATED')}</div>
+        <div class="m2-kv-grid">
+          <div><strong>Lineage:</strong> ${esc(run.linked_ps_id)} &rarr; ${esc(run.active_ligand_id)} &rarr; ${esc(run.run_id)}</div>
+          <div><strong>Engine / Seed:</strong> ${esc(run.docking_engine.engine_name)} v${esc(run.docking_engine.engine_version)} (seed ${run.docking_engine.seed}, ex ${run.docking_engine.exhaustiveness})</div>
+          <div><strong>Binding Site:</strong> ${esc(run.binding_site.mode)}${run.binding_site.is_user_defined_site ? ' [USER_DEFINED_SITE]' : ''}</div>
+          <div><strong>Grid Box (XYZ):</strong> ctr (${run.binding_site.center_xyz.join(', ')}) / size (${run.binding_site.box_size_xyz.join('×')}) &Aring;</div>
+          <div><strong>Selectivity Margin (&Delta;&Delta;G):</strong> ${run.results_summary.selectivity_delta >= 0 ? '+' : ''}${run.results_summary.selectivity_delta} kcal/mol</div>
+          <div><strong>Keyframes / Gate:</strong> ${run.exports.keyframe_manifest.length} saved &middot; HYPOTHESIS_ONLY</div>
+        </div>
+        <table class="m2-compact-table">
+          <thead><tr><th>Taxon</th><th>Receptor / Organism</th><th>PDB / AF</th><th>&Delta;G Proxy</th><th>Est. K<sub>i</sub></th><th>LE</th><th>RMSD (Conv.)</th><th>Confidence</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <p class="m2-small-p"><strong>Contact Diff:</strong> Shared: ${esc(run.results_summary.shared_contacts.join(', ') || '—')} &middot; Shifted/Lost: ${esc(run.results_summary.lost_contacts.join(', ') || '—')}</p>
+        <p class="m2-small-p"><strong>Formulation-Context Bridge:</strong> ${esc(run.formulation_context_note)}</p>
+        <p class="m2-small-p"><strong>Hypothesis Verdict (Wet-Lab Required):</strong> ${esc(run.results_summary.mechanism_hypothesis)}</p>
+        <ul class="m2-small-list">${run.results_summary.assay_checklist.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
+      </div>`;
+    })()}
     ${
       ledger.m5.entries.length
         ? `<table>

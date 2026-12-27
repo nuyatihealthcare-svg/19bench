@@ -20,8 +20,8 @@ import {
 } from './utils/exporters';
 import { Module1ScopeValidator } from './modules/Module1ScopeValidator';
 import { Module2MolecularWorkbench } from './modules/Module2MolecularWorkbench';
+import { Module3DockingWorkbench } from './modules/m03-docking/Module3DockingWorkbench';
 import {
-  Module3Docking,
   Module4Toxicity,
   Module5Solubility,
   Module6Compatibility,
@@ -286,7 +286,14 @@ export function App() {
             updateLedger={updateLedger}
           />
         );
-      case 3: return <Module3Docking ledger={ledger} updateLedger={updateLedger} />;
+      case 3:
+        return (
+          <Module3DockingWorkbench
+            ledger={ledger}
+            manualId={activeManual?.id || 'MAN-2026-01'}
+            updateLedger={updateLedger}
+          />
+        );
       case 4: return <Module4Toxicity ledger={ledger} updateLedger={updateLedger} />;
       case 5: return <Module5Solubility ledger={ledger} updateLedger={updateLedger} />;
       case 6: return <Module6Compatibility ledger={ledger} updateLedger={updateLedger} />;
