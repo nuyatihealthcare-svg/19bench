@@ -9,6 +9,7 @@ import {
   Minimize2,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   Search,
   Upload,
@@ -16,6 +17,12 @@ import {
 } from 'lucide-react';
 import type { TargetPanelRecord } from '../../types/module3';
 import { atlasReceptorToTargetPanel, HUMAN_ATLAS_NODES, type HumanAtlasNode } from './humanAtlasData';
+import {
+  fetchOrganProteinsAndEnzymes,
+  organProteinToTargetPanel,
+  type OrganProteinEntry,
+  type ProteinCategory,
+} from './organProteomeService';
 import {
   ThreeHumanAtlas3D,
   type AtlasSystemKey,
@@ -29,6 +36,7 @@ interface HumanAnatomyAtlas3DProps {
 
 type AtlasTab = 'receptors' | 'umap' | 'pathways';
 type NodeFilter = 'ALL' | 'ORGAN' | 'CELL';
+type CategoryFilter = 'ALL' | ProteinCategory;
 
 const SYSTEM_TOGGLES: Array<{ key: AtlasSystemKey; label: string; color: string }> = [
   { key: 'shell', label: 'Shell', color: '#5ed7e6' },
@@ -91,11 +99,111 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
   const [customGlbUrl, setCustomGlbUrl] = useState<string | null>(null);
   const [glbStatus, setGlbStatus] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState({ yawDeg: 0, dist: 4.9 });
+  const [liveProteinsByOrgan, setLiveProteinsByOrgan] = useState<Record<string, OrganProteinEntry[]>>({});
+  const [proteomeLoading, setProteomeLoading] = useState(false);
+  const [proteomeSource, setProteomeSource] = useState<string | null>(null);
+  const [proteomeError, setProteomeError] = useState<string | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
 
   const selectedNode = useMemo(
     () => HUMAN_ATLAS_NODES.find((n) => n.id === selectedId) || HUMAN_ATLAS_NODES[0],
     [selectedId]
   );
+
+  // Reset category filter when switching organs
+  useEffect(() => {
+    setCategoryFilter('ALL');
+    setProteomeError(null);
+    setProteomeSource(liveProteinsByOrgan[selectedId] ? `${liveProteinsByOrgan[selectedId].length} UniProt live` : null);
+  }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleFetchOrganProteome = async () => {
+    setProteomeLoading(true);
+    setProteomeError(null);
+    try {
+      const res = await fetchOrganProteinsAndEnzymes(selectedNode, 24);
+      setLiveProteinsByOrgan((prev) => ({ ...prev, [selectedNode.id]: res.entries }));
+      setProteomeSource(`${res.entries.length} ${res.source === 'CACHE_HIT' ? 'cached' : 'UniProt live'}`);
+    } catch (err) {
+      setProteomeError(err instanceof Error ? err.message : 'Failed to query UniProt REST.');
+    } finally {
+      setProteomeLoading(false);
+    }
+  };
+
+  // Merge curated benchmark targets + live UniProt organ proteins/enzymes (deduped by UniProt ID)
+  const combinedProteins = useMemo(() => {
+    const classifyCurated = (name: string, role: string): ProteinCategory => {
+      const hay = `${name} ${role}`.toLowerCase();
+      if (/(channel|herg|nav1)/.test(hay)) return 'CHANNEL';
+      if (/(transporter|pump|sglt|atpase)/.test(hay)) return 'TRANSPORTER';
+      if (/(kinase|enzyme|protease|reductase|synthase|cyp|elastase|peptidase|esterase|oxidase|tyrosinase|anhydrase)/.test(hay)) return 'ENZYME';
+      return 'RECEPTOR';
+    };
+
+    const seen = new Set<string>();
+    const list: Array<{
+      key: string;
+      gene: string;
+      name: string;
+      uniprot_id: string;
+      pdb_or_af_id: string;
+      structure_source: 'CO_CRYSTAL' | 'EXPERIMENTAL_PDB' | 'ALPHAFOLD_DB';
+      resolution_a?: number;
+      category: ProteinCategory;
+      desc: string;
+      origin: 'CURATED' | 'UNIPROT';
+      onLoad: () => void;
+    }> = [];
+
+    selectedNode.receptors.forEach((rec) => {
+      seen.add(rec.uniprot_id);
+      list.push({
+        key: `cur-${rec.gene}-${rec.uniprot_id}`,
+        gene: rec.gene,
+        name: rec.name,
+        uniprot_id: rec.uniprot_id,
+        pdb_or_af_id: rec.pdb_or_af_id,
+        structure_source: rec.structure_source,
+        resolution_a: rec.resolution_a,
+        category: classifyCurated(rec.name, rec.role),
+        desc: rec.role,
+        origin: 'CURATED',
+        onLoad: () => handleSelectReceptorAndClose(atlasReceptorToTargetPanel(selectedNode, rec)),
+      });
+    });
+
+    (liveProteinsByOrgan[selectedNode.id] || []).forEach((p) => {
+      if (seen.has(p.uniprot_id)) return;
+      seen.add(p.uniprot_id);
+      list.push({
+        key: `up-${p.uniprot_id}`,
+        gene: p.gene,
+        name: p.name,
+        uniprot_id: p.uniprot_id,
+        pdb_or_af_id: p.pdb_or_af_id,
+        structure_source: p.structure_source,
+        resolution_a: p.resolution_a,
+        category: p.category,
+        desc: p.summary,
+        origin: 'UNIPROT',
+        onLoad: () => handleSelectReceptorAndClose(organProteinToTargetPanel(selectedNode, p)),
+      });
+    });
+
+    return list;
+  }, [selectedNode, liveProteinsByOrgan]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const visibleProteins = useMemo(
+    () => (categoryFilter === 'ALL' ? combinedProteins : combinedProteins.filter((p) => p.category === categoryFilter)),
+    [combinedProteins, categoryFilter]
+  );
+
+  const categoryCounts = useMemo(() => {
+    const counts = { ALL: combinedProteins.length, RECEPTOR: 0, ENZYME: 0, CHANNEL: 0, TRANSPORTER: 0 };
+    combinedProteins.forEach((p) => { counts[p.category] += 1; });
+    return counts;
+  }, [combinedProteins]);
 
   const filteredNodes = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -452,32 +560,90 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
             </div>
           </div>
 
+          {/* Live UniProt REST Loader */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+            <button
+              type="button"
+              disabled={proteomeLoading}
+              onClick={handleFetchOrganProteome}
+              className="ws-btn px-2 py-1 text-[9px] font-mono font-bold inline-flex items-center gap-1 border-[#72dce5]/60 text-[#72dce5] hover:bg-[#0B2A30] disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${proteomeLoading ? 'animate-spin' : ''}`} />
+              {proteomeLoading ? 'Querying UniProt…' : 'Fetch All Proteins & Enzymes'}
+            </button>
+            {proteomeSource && (
+              <span className="px-1.5 py-0.5 text-[8px] font-mono ws-chip-ok">
+                {proteomeSource}
+              </span>
+            )}
+          </div>
+          {proteomeError && (
+            <div className="px-2 py-1 text-[8.5px] font-mono ws-chip-warn">
+              {proteomeError}
+            </div>
+          )}
+
+          {/* Category Filter Pills */}
+          <div className="flex flex-wrap gap-1 text-[8.5px] font-mono">
+            {([
+              { id: 'ALL' as const, label: 'All' },
+              { id: 'RECEPTOR' as const, label: 'Receptors' },
+              { id: 'ENZYME' as const, label: 'Enzymes' },
+              { id: 'CHANNEL' as const, label: 'Channels' },
+              { id: 'TRANSPORTER' as const, label: 'Transporters' },
+            ]).map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategoryFilter(cat.id)}
+                className={`px-1.5 py-0.5 border rounded-[2px] ${
+                  categoryFilter === cat.id
+                    ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
+                    : 'bg-[#0b1016] text-[#9fb3c8] border-[#263340] hover:border-[#F5A623]/60'
+                }`}
+              >
+                {cat.label} ({categoryCounts[cat.id]})
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 gap-1.5">
-            {selectedNode.receptors.map((rec) => (
-              <div key={rec.gene} className="bg-[#0d141b] border border-[#263340] p-2 space-y-1">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-mono text-[10.5px] font-bold text-[#F5A623]">
-                      {rec.gene} · {rec.name}
+            {visibleProteins.length === 0 ? (
+              <div className="text-[9px] font-mono text-[#788b9e] py-2 px-1">
+                No {categoryFilter.toLowerCase()} entries yet — click <strong>Fetch All Proteins &amp; Enzymes</strong> to query UniProt live.
+              </div>
+            ) : (
+              visibleProteins.map((item) => (
+                <div key={item.key} className="bg-[#0d141b] border border-[#263340] p-2 space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono text-[10.5px] font-bold text-[#F5A623] truncate">
+                        {item.gene} · {item.name}
+                      </div>
+                      <div className="font-mono text-[9px] text-[#788b9e]">
+                        UniProt {item.uniprot_id} · {item.pdb_or_af_id}{item.resolution_a ? ` (${item.resolution_a} Å)` : ''}
+                      </div>
                     </div>
-                    <div className="font-mono text-[9px] text-[#788b9e]">
-                      UniProt {rec.uniprot_id} · {rec.pdb_or_af_id}{rec.resolution_a ? ` (${rec.resolution_a} Å)` : ''}
+                    <div className="flex flex-col items-end gap-0.5 shrink-0">
+                      <span className={`px-1 py-0.5 text-[7.5px] font-mono ${item.structure_source === 'ALPHAFOLD_DB' ? 'ws-chip-warn' : 'ws-chip-ok'}`}>
+                        {item.structure_source === 'ALPHAFOLD_DB' ? 'ALPHAFOLD' : 'PDB'}
+                      </span>
+                      <span className="px-1 py-0.5 text-[7px] font-mono bg-[#141c24] border border-[#2d3a48] text-[#b5c3d1]">
+                        {item.category}{item.origin === 'UNIPROT' ? ' · LIVE' : ''}
+                      </span>
                     </div>
                   </div>
-                  <span className={`px-1 py-0.5 text-[8px] font-mono ${rec.structure_source === 'ALPHAFOLD_DB' ? 'ws-chip-warn' : 'ws-chip-ok'}`}>
-                    {rec.structure_source === 'ALPHAFOLD_DB' ? 'ALPHAFOLD' : 'PDB'}
-                  </span>
+                  <div className="text-[9.5px] text-[#d5e0eb] leading-snug">{item.desc}</div>
+                  <button
+                    type="button"
+                    onClick={item.onLoad}
+                    className="ws-btn-amber w-full py-1 text-[9.5px] font-bold inline-flex items-center justify-center gap-1"
+                  >
+                    Load in 3Dmol &amp; Dock <ArrowRight className="w-3 h-3" />
+                  </button>
                 </div>
-                <div className="text-[9.5px] text-[#d5e0eb]">{rec.role}</div>
-                <button
-                  type="button"
-                  onClick={() => handleSelectReceptorAndClose(atlasReceptorToTargetPanel(selectedNode, rec))}
-                  className="ws-btn-amber w-full py-1 text-[9.5px] font-bold inline-flex items-center justify-center gap-1"
-                >
-                  Load in 3Dmol &amp; Dock <ArrowRight className="w-3 h-3" />
-                </button>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       )}
