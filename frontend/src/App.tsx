@@ -10,6 +10,7 @@ import {
 import type { ExperimentLedger, LabManual, ResearcherProfile } from './types/experiment';
 import { FormulaDrawer } from './components/FormulaDrawer';
 import { PricingModal } from './components/PricingModal';
+import { SmartHoverGuide } from './components/SmartHoverGuide';
 import { LandingHero } from './components/LandingHero';
 import { ManualsHub } from './components/ManualsHub';
 import { ModuleWorkstationFrame } from './components/ModuleWorkstationFrame';
@@ -531,6 +532,7 @@ export function App() {
 
       <FormulaDrawer open={formulaOpen} onClose={() => setFormulaOpen(false)} meta={currentMeta} />
       <PricingModal open={pricingOpen} onClose={() => setPricingOpen(false)} />
+      <SmartHoverGuide />
     </>
   );
 }
