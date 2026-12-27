@@ -756,7 +756,69 @@ function buildAcademicExperimentHTML(
           : '';
       }
       const run = m3Runs.find((r) => r.run_id === ledger.locked_m3_run_id) || m3Runs[0];
-      const rows = run.results_summary.per_target_results
+      const results = run.results_summary.per_target_results;
+
+      // Inline SVG 1: 4-Step Module 3 Workflow Diagram
+      const workflowSvg = `<svg viewBox="0 0 680 78" style="width:100%;height:auto;display:block;margin:8px 0;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;">
+        <defs><marker id="m3arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="#b45309"/></marker></defs>
+        ${[
+          { x: 10, t: '1. Pick Target', s: `${run.target_panels.length} Receptor(s) · Atlas/PDB` },
+          { x: 178, t: '2. Prep Ligand', s: `${esc(run.active_ligand_id)} · pH 7.4 · Salt Rule` },
+          { x: 346, t: '3. Flex-Torsion Dock', s: `Vina-Physics · Seed ${run.docking_engine.seed}` },
+          { x: 514, t: '4. Review & Lock', s: `ΔΔG ${run.results_summary.selectivity_delta >= 0 ? '+' : ''}${run.results_summary.selectivity_delta} kcal/mol` },
+        ].map((box, i) => `
+          <rect x="${box.x}" y="14" width="150" height="50" rx="5" fill="${i === 2 ? '#fef3c7' : '#ffffff'}" stroke="${i === 2 ? '#d97706' : '#0f766e'}" stroke-width="1.3" />
+          <text x="${box.x + 75}" y="35" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f172a" font-family="Arial, sans-serif">${box.t}</text>
+          <text x="${box.x + 75}" y="51" text-anchor="middle" font-size="8.5" fill="#475569" font-family="monospace">${box.s}</text>
+          ${i < 3 ? `<line x1="${box.x + 150}" y1="39" x2="${box.x + 166}" y2="39" stroke="#b45309" stroke-width="1.6" marker-end="url(#m3arr)" />` : ''}
+        `).join('')}
+      </svg>`;
+
+      // Inline SVG 2: Cross-Receptor ΔG Affinity & Selectivity Bar Chart
+      const maxAbsDg = Math.max(10, ...results.map((r) => Math.abs(r.affinity_proxy_kcal_mol)));
+      const barW = Math.min(82, Math.floor(540 / Math.max(1, results.length)));
+      const gap = 14;
+      const chartLeft = 58;
+      const affinitySvg = `<svg viewBox="0 0 680 170" style="width:100%;height:auto;display:block;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;">
+        <text x="14" y="18" font-size="10" font-weight="700" fill="#0f172a" font-family="Arial, sans-serif">Fig. M3-A · Cross-Receptor Binding Affinity Profile (ΔG kcal/mol — more negative = stronger)</text>
+        <line x1="${chartLeft}" y1="34" x2="660" y2="34" stroke="#94a3b8" stroke-width="1" />
+        ${results.map((res, idx) => {
+          const t = run.target_panels.find((x) => x.target_id === res.target_id);
+          const x = chartLeft + 18 + idx * (barW + gap);
+          const h = Math.max(6, (Math.abs(res.affinity_proxy_kcal_mol) / maxAbsDg) * 92);
+          const fill = t?.taxon_kingdom === 'HUMAN' ? '#0f766e' : t?.taxon_kingdom === 'ANIMAL' ? '#d97706' : t?.taxon_kingdom === 'PLANT' ? '#15803d' : '#b91c1c';
+          const lbl = (t?.pdb_or_af_id || res.target_id).slice(0, 10);
+          return `
+            <rect x="${x}" y="34" width="${barW}" height="${h.toFixed(1)}" rx="2" fill="${fill}" opacity="0.88" />
+            <text x="${x + barW / 2}" y="${(34 + h + 12).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0f172a" font-family="monospace">${res.affinity_proxy_kcal_mol}</text>
+            <text x="${x + barW / 2}" y="148" text-anchor="middle" font-size="8" font-weight="700" fill="#334155" font-family="monospace">${esc(lbl)}</text>
+            <text x="${x + barW / 2}" y="160" text-anchor="middle" font-size="7" fill="#64748b" font-family="Arial, sans-serif">${esc(t?.taxon_kingdom || '')}</text>
+          `;
+        }).join('')}
+        <text x="16" y="88" font-size="8" fill="#64748b" font-family="monospace" transform="rotate(-90 16 88)">ΔG (kcal/mol)</text>
+      </svg>`;
+
+      // Inline SVG 3: Cluster RMSD vs Pose Convergence Scatter Plot
+      const convSvg = `<svg viewBox="0 0 680 148" style="width:100%;height:auto;display:block;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;">
+        <text x="14" y="18" font-size="10" font-weight="700" fill="#0f172a" font-family="Arial, sans-serif">Fig. M3-B · Pose Convergence (%) vs. Cluster RMSD (Å) Quality Gate</text>
+        <line x1="60" y1="32" x2="60" y2="122" stroke="#94a3b8" stroke-width="1" />
+        <line x1="60" y1="122" x2="650" y2="122" stroke="#94a3b8" stroke-width="1" />
+        <rect x="60" y="32" width="240" height="50" fill="#ecfdf5" opacity="0.7" />
+        <text x="180" y="46" text-anchor="middle" font-size="7.5" fill="#047857" font-family="monospace">PREFERRED ZONE (RMSD ≤ 2.0 Å, Conv ≥ 55%)</text>
+        ${results.map((res) => {
+          const t = run.target_panels.find((x) => x.target_id === res.target_id);
+          const cx = 60 + Math.min(4.0, Math.max(0.2, res.cluster_rmsd_a)) / 4.0 * 570;
+          const cy = 122 - (Math.min(100, Math.max(0, res.pose_convergence_score)) / 100) * 86;
+          return `
+            <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="7" fill="#d97706" stroke="#0f172a" stroke-width="1" opacity="0.9" />
+            <text x="${(cx + 10).toFixed(1)}" y="${(cy + 3).toFixed(1)}" font-size="7.8" fill="#0f172a" font-family="monospace">${esc(t?.pdb_or_af_id || '')} (${res.pose_convergence_score}%)</text>
+          `;
+        }).join('')}
+        <text x="355" y="140" text-anchor="middle" font-size="8" fill="#475569" font-family="monospace">Cluster RMSD (Å)</text>
+        <text x="18" y="82" font-size="8" fill="#475569" font-family="monospace" transform="rotate(-90 18 82)">Conv (%)</text>
+      </svg>`;
+
+      const rows = results
         .map((res) => {
           const t = run.target_panels.find((x) => x.target_id === res.target_id);
           return `<tr>
@@ -771,24 +833,36 @@ function buildAcademicExperimentHTML(
           </tr>`;
         })
         .join('');
+
+      const bestTargetRes = [...results].sort((a, b) => a.affinity_proxy_kcal_mol - b.affinity_proxy_kcal_mol)[0];
+      const bestTargetMeta = run.target_panels.find((x) => x.target_id === bestTargetRes?.target_id);
+
       return `
       <div class="m2-entity-dossier">
-        <div class="m2-subhead">2B. Multi-Taxon Molecular Docking (Module 3 &middot; ${esc(run.run_id)} v${run.version}) ${m2StatusBadge('ESTIMATED')}</div>
+        <div class="m2-subhead">2B. Multi-Taxon Molecular Docking &amp; Physics Analysis (Module 3 &middot; ${esc(run.run_id)} v${run.version}) ${m2StatusBadge('ESTIMATED')}</div>
+        <p class="m2-small-p"><strong>Workflow Pipeline Executed:</strong> Module 3 inherits locked scope <code>${esc(run.linked_ps_id)}</code> and ligand <code>${esc(run.active_ligand_id)}</code>, retrieves receptor structures across UniProt / RCSB PDB / AlphaFold DB (linked via the interactive 3D BodyParts3D/HuBMAP Human Atlas), evaluates binding poses using Trott &amp; Olson (2010) physics terms with flexible-torsion Rodrigues bond sampling, and compiles cross-receptor selectivity margins for downstream formulation gating.</p>
+        ${workflowSvg}
         <div class="m2-kv-grid">
           <div><strong>Lineage:</strong> ${esc(run.linked_ps_id)} &rarr; ${esc(run.active_ligand_id)} &rarr; ${esc(run.run_id)}</div>
           <div><strong>Engine / Seed:</strong> ${esc(run.docking_engine.engine_name)} v${esc(run.docking_engine.engine_version)} (seed ${run.docking_engine.seed}, ex ${run.docking_engine.exhaustiveness})</div>
           <div><strong>Binding Site:</strong> ${esc(run.binding_site.mode)}${run.binding_site.is_user_defined_site ? ' [USER_DEFINED_SITE]' : ''}</div>
           <div><strong>Grid Box (XYZ):</strong> ctr (${run.binding_site.center_xyz.join(', ')}) / size (${run.binding_site.box_size_xyz.join('×')}) &Aring;</div>
+          <div><strong>Top-Ranked Target:</strong> ${esc(bestTargetMeta?.gene_or_enzyme || '—')} (${esc(bestTargetMeta?.pdb_or_af_id || '—')}, ${bestTargetRes?.affinity_proxy_kcal_mol ?? '—'} kcal/mol)</div>
           <div><strong>Selectivity Margin (&Delta;&Delta;G):</strong> ${run.results_summary.selectivity_delta >= 0 ? '+' : ''}${run.results_summary.selectivity_delta} kcal/mol</div>
-          <div><strong>Keyframes / Gate:</strong> ${run.exports.keyframe_manifest.length} saved &middot; HYPOTHESIS_ONLY</div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr;gap:8px;margin:8px 0;">
+          ${affinitySvg}
+          ${convSvg}
         </div>
         <table class="m2-compact-table">
-          <thead><tr><th>Taxon</th><th>Receptor / Organism</th><th>PDB / AF</th><th>&Delta;G Proxy</th><th>Est. K<sub>i</sub></th><th>LE</th><th>RMSD (Conv.)</th><th>Confidence</th></tr></thead>
+          <thead><tr><th>Taxon</th><th>Receptor / Organism</th><th>PDB / AF</th><th>&Delta;G (kcal/mol)</th><th>Est. K<sub>i</sub></th><th>LE</th><th>RMSD (Conv.)</th><th>Confidence</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
+        <p class="m2-small-p"><strong>Detailed Result Interpretation:</strong> Across the <strong>${results.length}</strong> evaluated receptor(s), the strongest predicted interaction occurred with <strong>${esc(bestTargetMeta?.gene_or_enzyme || '—')}</strong> (<code>${esc(bestTargetMeta?.pdb_or_af_id || '—')}</code>) at <strong>${bestTargetRes?.affinity_proxy_kcal_mol ?? '—'} kcal/mol</strong> (Est. K<sub>i</sub> &approx; ${bestTargetRes?.estimated_ki_nm.toLocaleString() ?? '—'} nM; Ligand Efficiency = ${bestTargetRes?.ligand_efficiency ?? '—'}). A selectivity margin (&Delta;&Delta;G) of <strong>${run.results_summary.selectivity_delta >= 0 ? '+' : ''}${run.results_summary.selectivity_delta} kcal/mol</strong> distinguishes primary on-target engagement from secondary/off-target isoforms. Note that docking scores rank candidate binding hypotheses inside one setup and are <em>not</em> clinical diagnoses or experimentally measured affinities.</p>
         <p class="m2-small-p"><strong>Contact Diff:</strong> Shared: ${esc(run.results_summary.shared_contacts.join(', ') || '—')} &middot; Shifted/Lost: ${esc(run.results_summary.lost_contacts.join(', ') || '—')}</p>
         <p class="m2-small-p"><strong>Formulation-Context Bridge:</strong> ${esc(run.formulation_context_note)}</p>
         <p class="m2-small-p"><strong>Hypothesis Verdict (Wet-Lab Required):</strong> ${esc(run.results_summary.mechanism_hypothesis)}</p>
+        <p class="m2-small-p"><strong>Recommended Validation Assays:</strong></p>
         <ul class="m2-small-list">${run.results_summary.assay_checklist.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
       </div>`;
     })()}

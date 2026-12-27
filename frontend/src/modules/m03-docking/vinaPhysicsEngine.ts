@@ -216,17 +216,36 @@ export function detectCoCrystalCenterFromPdb(pdbText: string): [number, number, 
   return [b.sx / b.n, b.sy / b.n, b.sz / b.n];
 }
 
-/** Fetch live 3D MMFF94s conformer SDF from PubChem PUG-REST */
+/** Fetch live 3D MMFF94s conformer SDF from PubChem PUG-REST (POST handles / and \ stereochemical SMILES cleanly) */
 export async function fetchPubChem3dLigandSdf(smiles: string): Promise<string | null> {
   if (!smiles || smiles.trim().length < 2) return null;
+  const clean = smiles.trim();
   try {
-    const enc = encodeURIComponent(smiles.trim());
-    const url = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${enc}/SDF?record_type=3d`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const res = await fetch(
+      'https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/SDF?record_type=3d',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `smiles=${encodeURIComponent(clean)}`,
+        signal: AbortSignal.timeout(9000),
+      }
+    );
+    if (res.ok) {
+      const text = await res.text();
+      if (text.includes('V2000') || text.includes('V3000')) return text;
+    }
+  } catch {
+    // Fall through to GET fallback
+  }
+  try {
+    const enc = encodeURIComponent(clean);
+    const res = await fetch(
+      `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${enc}/SDF?record_type=3d`,
+      { signal: AbortSignal.timeout(8000) }
+    );
     if (!res.ok) return null;
     const text = await res.text();
-    if (!text.includes('V2000') && !text.includes('V3000')) return null;
-    return text;
+    return text.includes('V2000') || text.includes('V3000') ? text : null;
   } catch {
     return null;
   }
@@ -615,12 +634,13 @@ export async function runRealVinaPhysicsDocking(params: {
   const rand = mulberry32(seed);
   const useFlexible = params.flexible !== false;
 
-  // If receptor has a co-crystal ligand and default center looks far from protein, auto-recenter
+  // If receptor contains a real co-crystal ligand, prefer its cavity centroid for clean docking
   let center = params.center;
+  const coCenter = detectCoCrystalCenterFromPdb(params.pdbText);
   let pocketAtoms = parsePocketAtomsFromPdb(params.pdbText, center, params.boxSize);
-  if (pocketAtoms.length < 40) {
-    const coCenter = detectCoCrystalCenterFromPdb(params.pdbText);
-    if (coCenter) {
+  if (coCenter) {
+    const coDist = Math.hypot(coCenter[0] - center[0], coCenter[1] - center[1], coCenter[2] - center[2]);
+    if (pocketAtoms.length < 40 || coDist > 8.0) {
       center = coCenter;
       pocketAtoms = parsePocketAtomsFromPdb(params.pdbText, center, params.boxSize);
     }
@@ -638,8 +658,8 @@ export async function runRealVinaPhysicsDocking(params: {
   const rotBonds = useFlexible ? parsed.rotatableBonds : [];
   const bondedPairs = parsed.bondedPairs;
 
-  const nStarts = Math.max(24, Math.min(120, (params.exhaustiveness ?? 8) * 10));
-  const halfBox = params.boxSize.map((b) => Math.max(4, b * 0.45)) as [number, number, number];
+  const nStarts = Math.max(40, Math.min(140, (params.exhaustiveness ?? 8) * 14));
+  const halfBox = params.boxSize.map((b) => Math.max(3.5, b * 0.42)) as [number, number, number];
 
   interface Candidate {
     terms: VinaEnergyTerms;
@@ -650,13 +670,14 @@ export async function runRealVinaPhysicsDocking(params: {
   const candidates: Candidate[] = [];
 
   for (let s = 0; s < nStarts; s++) {
-    let tx = center[0] + (rand() - 0.5) * 2 * halfBox[0];
-    let ty = center[1] + (rand() - 0.5) * 2 * halfBox[1];
-    let tz = center[2] + (rand() - 0.5) * 2 * halfBox[2];
+    // Seed first 4 starts right at pocket center for reliable cavity occupancy
+    let tx = center[0] + (s < 4 ? (rand() - 0.5) * 1.5 : (rand() - 0.5) * 2 * halfBox[0]);
+    let ty = center[1] + (s < 4 ? (rand() - 0.5) * 1.5 : (rand() - 0.5) * 2 * halfBox[1]);
+    let tz = center[2] + (s < 4 ? (rand() - 0.5) * 1.5 : (rand() - 0.5) * 2 * halfBox[2]);
     let rx = rand() * Math.PI * 2;
     let ry = rand() * Math.PI * 2;
     let rz = rand() * Math.PI * 2;
-    let torsions = rotBonds.map(() => (s === 0 ? 0 : (rand() - 0.5) * Math.PI * 2));
+    let torsions = rotBonds.map(() => (s < 2 ? 0 : (rand() - 0.5) * Math.PI * 2));
 
     let localAtoms = rotBonds.length > 0 ? applyTorsions(baseAtoms, rotBonds, torsions) : baseAtoms;
     if (rotBonds.length > 0 && hasInternalClash(localAtoms, bondedPairs)) {
@@ -667,38 +688,45 @@ export async function runRealVinaPhysicsDocking(params: {
     let coords = transformCoords(localAtoms, tx, ty, tz, rx, ry, rz);
     let terms = scorePose(localAtoms, coords, pocketAtoms, nRot);
 
-    // Local simulated-annealing / random-walk refinement (32 micro-steps per start)
-    for (let step = 0; step < 32; step++) {
-      const decay = 1 - step / 32;
-      const ntx = tx + (rand() - 0.5) * 2.2 * decay;
-      const nty = ty + (rand() - 0.5) * 2.2 * decay;
-      const ntz = tz + (rand() - 0.5) * 2.2 * decay;
-      const nrx = rx + (rand() - 0.5) * 0.9 * decay;
-      const nry = ry + (rand() - 0.5) * 0.9 * decay;
-      const nrz = rz + (rand() - 0.5) * 0.9 * decay;
+    let bestLocal = { terms, coords, atoms: localAtoms };
+
+    // Local simulated-annealing / Metropolis refinement (48 micro-steps per start)
+    for (let step = 0; step < 48; step++) {
+      const decay = 1 - step / 48;
+      const ntx = tx + (rand() - 0.5) * 2.6 * decay;
+      const nty = ty + (rand() - 0.5) * 2.6 * decay;
+      const ntz = tz + (rand() - 0.5) * 2.6 * decay;
+      const nrx = rx + (rand() - 0.5) * 1.0 * decay;
+      const nry = ry + (rand() - 0.5) * 1.0 * decay;
+      const nrz = rz + (rand() - 0.5) * 1.0 * decay;
 
       let nTorsions = torsions;
       let nAtoms = localAtoms;
       if (rotBonds.length > 0) {
         nTorsions = torsions.slice();
         const bIdx = Math.floor(rand() * rotBonds.length);
-        nTorsions[bIdx] = torsions[bIdx] + (rand() - 0.5) * 1.4 * decay;
+        nTorsions[bIdx] = torsions[bIdx] + (rand() - 0.5) * 1.5 * decay;
         nAtoms = applyTorsions(baseAtoms, rotBonds, nTorsions);
         if (hasInternalClash(nAtoms, bondedPairs)) continue;
       }
 
       const nCoords = transformCoords(nAtoms, ntx, nty, ntz, nrx, nry, nrz);
       const nTerms = scorePose(nAtoms, nCoords, pocketAtoms, nRot);
-      if (nTerms.affinity_kcal_mol < terms.affinity_kcal_mol) {
+      const delta = nTerms.affinity_kcal_mol - terms.affinity_kcal_mol;
+      const temp = 1.6 * decay + 0.15;
+      if (delta < 0 || Math.exp(-delta / temp) > rand()) {
         tx = ntx; ty = nty; tz = ntz; rx = nrx; ry = nry; rz = nrz;
         torsions = nTorsions;
         localAtoms = nAtoms;
         coords = nCoords;
         terms = nTerms;
+        if (nTerms.affinity_kcal_mol < bestLocal.terms.affinity_kcal_mol) {
+          bestLocal = { terms: nTerms, coords: nCoords, atoms: nAtoms };
+        }
       }
     }
 
-    candidates.push({ terms, coords, atoms: localAtoms });
+    candidates.push(bestLocal);
   }
 
   candidates.sort((a, b) => a.terms.affinity_kcal_mol - b.terms.affinity_kcal_mol);
