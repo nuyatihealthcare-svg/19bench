@@ -2,6 +2,7 @@ import type { ExperimentLedger, LabManual, Module2Molecule, ResearcherProfile } 
 import { calcDissolutionKinetics, calcParticleStats, convertSolubility, detectPeaks, fitLinearOLS } from './math';
 import { getRdkitSync } from '../services/rdkitService';
 import { parseSdfOrMolToGraph, parseSmilesToGraph } from '../services/smilesEngine';
+import { planRetrosynthesisRoute } from '../services/retrosynthesisEngine';
 
 export function downloadBlob(content: string | Blob, filename: string, mimeType: string) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
@@ -436,6 +437,45 @@ function renderSingleEntityDossier(
 
     <div class="m2-mini-title">Assayed Bioactivity (EBI ChEMBL)</div>
     ${chemblBlock}
+
+    ${(() => {
+      const na = entity.novelty_audit_summary;
+      if (!na) return '';
+      return `
+      <div class="m2-mini-title">Market &amp; Structural Novelty Audit ${m2StatusBadge('ESTIMATED')}</div>
+      <div class="m2-kv-grid">
+        <div><strong>Screening Verdict:</strong> ${esc(na.verdictLabel)}</div>
+        <div><strong>Novelty Index:</strong> ${na.noveltyScore} / 100</div>
+        <div><strong>PubChem Exact:</strong> ${na.exactPubchemCid ? `CID ${esc(na.exactPubchemCid)}` : 'No exact match'}</div>
+        <div><strong>2D Analogs (&ge;${na.similarityThresholdPct}%):</strong> ${na.similarAnalogCount}</div>
+        <div><strong>PubMed Hits:</strong> ${na.pubmedTotalHits.toLocaleString()}</div>
+        <div><strong>ChEMBL Max Phase:</strong> ${na.chemblMaxPhase !== null ? `Phase ${na.chemblMaxPhase}` : '—'}</div>
+      </div>
+      <ul class="m2-small-list">${na.rationale.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
+      ${na.topAnalogs.length ? `<p class="m2-small-p"><strong>Closest Neighbors:</strong> ${na.topAnalogs.map((a) => `CID ${esc(a.cid)} (${esc(a.title.slice(0, 28))}, ${esc(a.formula)})`).join(' · ')}</p>` : ''}`;
+    })()}
+
+    ${(() => {
+      const plan = planRetrosynthesisRoute(entity.identity.canonical_smiles, entity.identity.common_name);
+      return `
+      <div class="m2-mini-title">Predicted Route of Synthesis (${plan.stepCount} Step${plan.stepCount === 1 ? '' : 's'} &middot; Est. Yield ${esc(plan.overallYieldEstimate)}) ${m2StatusBadge('ESTIMATED')}</div>
+      <table class="m2-compact-table">
+        <thead><tr><th>Step</th><th>Reaction</th><th>Precursors</th><th>Reagents &amp; Conditions</th><th>Yield</th></tr></thead>
+        <tbody>
+          ${plan.steps
+            .map(
+              (st) => `<tr>
+                <td><strong>${st.stepNumber}</strong></td>
+                <td><strong>${esc(st.reactionName)}</strong><br /><span class="muted">${esc(st.bondFormed)}</span></td>
+                <td>${esc(st.precursors)}</td>
+                <td>${esc(st.reagents)}<br /><span class="muted">${esc(st.conditions)}</span></td>
+                <td>${esc(st.yieldRange)}</td>
+              </tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>`;
+    })()}
 
     <div class="m2-mini-title">Synthetic Accessibility &amp; CMC Notes ${m2StatusBadge(entity.provenance.synthesis)}</div>
     <p class="m2-small-p">

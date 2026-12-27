@@ -38,6 +38,8 @@ import { MoleculeSketcher } from '../components/MoleculeSketcher';
 import { fetchPubChem3dSdf, loadRdkit, rdkitAnalyzeSmiles } from '../services/rdkitService';
 import { fetchChemblSummary, type ChemblBioactivitySummary } from '../services/chemblService';
 import { computePkaAndQsar } from '../services/pkaEngine';
+import { runMarketNoveltyAudit, type MarketNoveltyAudit } from '../services/noveltyAuditService';
+import { planRetrosynthesisRoute } from '../services/retrosynthesisEngine';
 
 interface Module2MolecularWorkbenchProps {
   ledger: ExperimentLedger;
@@ -310,6 +312,74 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
         activeMol.wet_lab_evidence.melting_point_c ||
         activeMol.wet_lab_evidence.polymorph_form ||
         activeMol.wet_lab_evidence.pxrd_2theta_peaks)
+  );
+
+  const [noveltyAudit, setNoveltyAudit] = useState<MarketNoveltyAudit | null>(null);
+  const [noveltyLoading, setNoveltyLoading] = useState(false);
+
+  useEffect(() => {
+    setNoveltyAudit(null);
+  }, [activeMol.mol_id, activeMol.identity.canonical_smiles]);
+
+  const handleRunNoveltyAudit = async (bypassCache = false) => {
+    setNoveltyLoading(true);
+    try {
+      const res = await runMarketNoveltyAudit({
+        smiles: activeMol.identity.canonical_smiles,
+        commonName: activeMol.identity.common_name,
+        inchikey: activeMol.identity.inchikey,
+        isSaltOrMixture: activeMol.identity.canonical_smiles.includes('.'),
+        chemblData,
+        bypassCache,
+      });
+      setNoveltyAudit(res);
+      // Persist compact audit summary into active entity for Result PDF
+      updateLedger((prev) => ({
+        ...prev,
+        module2_molecules: (prev.module2_molecules || entities).map((e) =>
+          e.mol_id === activeMol.mol_id
+            ? {
+                ...e,
+                novelty_audit_summary: {
+                  checkedAt: res.checkedAt,
+                  verdictLabel: res.verdictLabel,
+                  noveltyScore: res.noveltyScore,
+                  exactPubchemCid: res.exactPubchemCid,
+                  similarAnalogCount: res.similarAnalogCount,
+                  similarityThresholdPct: res.similarityThresholdPct,
+                  pubmedTotalHits: res.pubmedTotalHits,
+                  chemblMaxPhase: res.chemblMaxPhase,
+                  rationale: res.rationale,
+                  topAnalogs: res.analogs.slice(0, 6).map((a) => ({
+                    cid: a.cid,
+                    title: a.title,
+                    formula: a.formula,
+                    mw: a.mw,
+                  })),
+                },
+                updated_at: new Date().toISOString(),
+              }
+            : e
+        ),
+      }));
+      setBanner({
+        kind: res.verdict === 'NOVEL_CHEMICAL_SPACE' ? 'ok' : 'warn',
+        text: `Market & Novelty Audit complete for ${activeMol.mol_id}: ${res.verdictLabel} (${res.similarAnalogCount} analog(s) ≥${res.similarityThresholdPct}%, ${res.pubmedTotalHits.toLocaleString()} PubMed hits).`,
+      });
+    } finally {
+      setNoveltyLoading(false);
+    }
+  };
+
+  const parentMolInfo = useMemo(() => {
+    if (!activeMol.parent_mol_id) return null;
+    const p = entities.find((e) => e.mol_id === activeMol.parent_mol_id);
+    return p ? { molId: p.mol_id, name: p.identity.common_name, smiles: p.identity.canonical_smiles } : null;
+  }, [activeMol.parent_mol_id, entities]);
+
+  const retroPlan = useMemo(
+    () => planRetrosynthesisRoute(activeMol.identity.canonical_smiles, activeMol.identity.common_name, parentMolInfo),
+    [activeMol.identity.canonical_smiles, activeMol.identity.common_name, parentMolInfo]
   );
 
   // Lazy-load real RDKit.js WASM only when Module 2 opens
@@ -1508,41 +1578,180 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
             {/* Tab 3: Market & Novelty */}
             {inspectorTab === 'market' && (
               <div className="space-y-2.5 text-[11px]">
-                <div className="ws-summary-phosphor p-2.5 space-y-1">
-                  <div className="ws-phosphor-label">Identity vs. Formulation Novelty Separation</div>
-                  <p className="text-[#d5e0eb] leading-relaxed">
-                    Module 1 tracks <strong>formulation / indication novelty</strong> ({lockedScope.psId}). Module 2 isolates <strong>chemical entity identity</strong> ({activeMol.identity.match_status}). Never interpret structural novelty as legal patentability or Freedom-to-Operate (FTO).
+                <div className="ws-summary-phosphor p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="ws-phosphor-label">Rigorous Market &amp; Structural Novelty Audit</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRunNoveltyAudit(Boolean(noveltyAudit))}
+                      disabled={noveltyLoading}
+                      className="ws-btn-amber px-2.5 py-1 text-[10px] inline-flex items-center gap-1 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${noveltyLoading ? 'animate-spin' : ''}`} />
+                      {noveltyLoading
+                        ? 'Auditing Live DBs…'
+                        : noveltyAudit
+                          ? 'Re-Run Live Audit'
+                          : 'Run Novelty & Market Audit'}
+                    </button>
+                  </div>
+                  <p className="text-[#d5e0eb] text-[10.5px] leading-relaxed">
+                    Checks your exact SMILES (including added atoms/functional groups) against <strong>PubChem Exact Match</strong>, <strong>PubChem 2D Similarity (≥85% Tanimoto)</strong>, <strong>PubMed Literature</strong>, and <strong>EBI ChEMBL Clinical Phase</strong>. Separate from Module 1 formulation novelty ({lockedScope.psId}).
                   </p>
                 </div>
 
+                {/* Live Audit Result Card */}
+                {noveltyAudit && (
+                  <div className="space-y-2">
+                    <div className="ws-well p-2.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[8.5px] font-mono text-[#788b9e]">DETERMINISTIC SCREENING VERDICT</div>
+                          <div className="text-xs font-mono font-bold text-[#F5A623]">{noveltyAudit.verdictLabel}</div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-[8.5px] font-mono text-[#788b9e]">NOVELTY INDEX</div>
+                          <div className={`text-lg font-mono font-bold leading-none ${
+                            noveltyAudit.noveltyScore >= 75 ? 'text-[#6ee0b0]' : noveltyAudit.noveltyScore >= 45 ? 'text-[#F5A623]' : 'text-[#f28f9b]'
+                          }`}>
+                            {noveltyAudit.noveltyScore}<span className="text-[10px] text-[#788b9e]">/100</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Source Status Chips */}
+                      <div className="flex flex-wrap gap-1 text-[9px] font-mono">
+                        <span className={`px-1.5 py-0.5 ${noveltyAudit.sources.pubchemExact === 'LIVE' ? 'ws-chip-warn' : noveltyAudit.sources.pubchemExact === 'NO_HIT' ? 'ws-chip-ok' : 'ws-tag'}`}>
+                          PubChem Exact: {noveltyAudit.sources.pubchemExact === 'LIVE' ? `MATCH (CID ${noveltyAudit.exactPubchemCid})` : noveltyAudit.sources.pubchemExact}
+                        </span>
+                        <span className={`px-1.5 py-0.5 ${noveltyAudit.sources.pubchemSim === 'LIVE' ? 'ws-chip-warn' : noveltyAudit.sources.pubchemSim === 'NO_HIT' ? 'ws-chip-ok' : 'ws-tag'}`}>
+                          2D Analogs ≥{noveltyAudit.similarityThresholdPct}%: {noveltyAudit.similarAnalogCount}
+                        </span>
+                        <span className={`px-1.5 py-0.5 ${noveltyAudit.sources.pubmed === 'LIVE' ? 'ws-chip-info' : 'ws-chip-ok'}`}>
+                          PubMed: {noveltyAudit.pubmedTotalHits.toLocaleString()} hits
+                        </span>
+                        <span className={`px-1.5 py-0.5 ${noveltyAudit.chemblMaxPhase !== null && noveltyAudit.chemblMaxPhase >= 4 ? 'ws-chip-err' : 'ws-tag'}`}>
+                          ChEMBL Phase: {noveltyAudit.chemblMaxPhase !== null ? noveltyAudit.chemblMaxPhase : '—'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-0.5 text-[10px] text-[#d5e0eb] border-t border-[#263340] pt-1.5">
+                        {noveltyAudit.rationale.map((r, i) => (
+                          <div key={i}>• {r}</div>
+                        ))}
+                      </div>
+                      <div className="text-[9px] font-mono text-[#f6c465]">
+                        ⚠ Preliminary screening only — NOT legal Freedom-to-Operate (FTO) or patentability advice. Confirm Markush claims in SciFinder/Reaxys/Espacenet.
+                      </div>
+                    </div>
+
+                    {/* Closest Known PubChem Analogs Table */}
+                    {noveltyAudit.analogs.length > 0 && (
+                      <div className="ws-well p-2.5 space-y-1.5">
+                        <div className="text-[10px] font-mono uppercase text-[#72dce5]">
+                          Closest Market / PubChem Structural Neighbors (≥{noveltyAudit.similarityThresholdPct}% Tanimoto)
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-[9.5px] font-mono text-left">
+                            <thead>
+                              <tr className="text-[#788b9e] border-b border-[#263340]">
+                                <th className="py-1 pr-2">CID</th>
+                                <th className="py-1 pr-2">Compound Name</th>
+                                <th className="py-1 pr-2">Formula</th>
+                                <th className="py-1 text-right">MW</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {noveltyAudit.analogs.map((a) => (
+                                <tr key={a.cid} className="border-b border-[#263340]/60">
+                                  <td className="py-1 pr-2">
+                                    <a href={a.pubchemUrl} target="_blank" rel="noreferrer" className="text-[#72dce5] hover:text-[#F5A623] inline-flex items-center gap-0.5">
+                                      {a.cid}{a.cid === noveltyAudit.exactPubchemCid ? '★' : ''} <ArrowUpRight className="w-2.5 h-2.5" />
+                                    </a>
+                                  </td>
+                                  <td className="py-1 pr-2 text-[#e4ebf2] max-w-[180px] truncate" title={a.title}>{a.title}</td>
+                                  <td className="py-1 pr-2 text-[#b5c3d1]">{a.formula}</td>
+                                  <td className="py-1 text-right text-[#b5c3d1]">{a.mw || '—'}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Top Recent PubMed Literature */}
+                    {noveltyAudit.papers.length > 0 && (
+                      <div className="ws-well p-2.5 space-y-1">
+                        <div className="text-[10px] font-mono uppercase text-[#6ee0b0]">
+                          Recent PubMed Literature ({noveltyAudit.pubmedTotalHits.toLocaleString()} total)
+                        </div>
+                        {noveltyAudit.papers.map((p) => (
+                          <a
+                            key={p.pmid}
+                            href={p.pubmedUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="block text-[10px] text-[#d5e0eb] hover:text-[#F5A623] border-b border-[#263340]/50 py-1"
+                          >
+                            <span className="font-mono text-[#72dce5]">[{p.year}]</span> {p.title}{' '}
+                            <span className="text-[#788b9e] font-mono">({p.journal} · PMID {p.pmid})</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   <a
-                    href={activeMol.identity.pubchem_cid ? `https://pubchem.ncbi.nlm.nih.gov/compound/${activeMol.identity.pubchem_cid}` : `https://pubchem.ncbi.nlm.nih.gov/#query=${qName}`}
+                    href={noveltyAudit?.links.pubchem || (activeMol.identity.pubchem_cid ? `https://pubchem.ncbi.nlm.nih.gov/compound/${activeMol.identity.pubchem_cid}` : `https://pubchem.ncbi.nlm.nih.gov/#query=${qName}`)}
                     target="_blank" rel="noreferrer"
-                    className="ws-btn px-3 py-2 flex items-center justify-between text-[#6ee0b0]"
+                    className="ws-btn px-3 py-1.5 flex items-center justify-between text-[#6ee0b0]"
                   >
                     Verify on PubChem <ArrowUpRight className="w-3.5 h-3.5" />
                   </a>
                   <a
-                    href={`https://pubmed.ncbi.nlm.nih.gov/?term=${qName}`}
+                    href={noveltyAudit?.links.pubmed || `https://pubmed.ncbi.nlm.nih.gov/?term=${qName}`}
                     target="_blank" rel="noreferrer"
-                    className="ws-btn px-3 py-2 flex items-center justify-between text-[#72dce5]"
+                    className="ws-btn px-3 py-1.5 flex items-center justify-between text-[#72dce5]"
                   >
                     Verify on PubMed <ArrowUpRight className="w-3.5 h-3.5" />
                   </a>
                   <a
-                    href={`https://scholar.google.com/scholar?q=${qName}`}
+                    href={noveltyAudit?.links.googleScholar || `https://scholar.google.com/scholar?q=${qName}`}
                     target="_blank" rel="noreferrer"
-                    className="ws-btn px-3 py-2 flex items-center justify-between text-[#F5A623]"
+                    className="ws-btn px-3 py-1.5 flex items-center justify-between text-[#F5A623]"
                   >
                     Verify on Google Scholar <ArrowUpRight className="w-3.5 h-3.5" />
                   </a>
                   <a
-                    href={`https://patents.google.com/?q=${qName}+${qSmi.slice(0, 24)}`}
+                    href={noveltyAudit?.links.googlePatents || `https://patents.google.com/?q=${qName}+${qSmi.slice(0, 24)}`}
                     target="_blank" rel="noreferrer"
-                    className="ws-btn px-3 py-2 flex items-center justify-between text-[#b5c3d1]"
+                    className="ws-btn px-3 py-1.5 flex items-center justify-between text-[#b5c3d1]"
                   >
-                    Verify on Espacenet / Patents <ArrowUpRight className="w-3.5 h-3.5" />
+                    Google Patents <ArrowUpRight className="w-3.5 h-3.5" />
+                  </a>
+                  <a
+                    href={noveltyAudit?.links.espacenet || `https://worldwide.espacenet.com/patent/search?q=${qName}`}
+                    target="_blank" rel="noreferrer"
+                    className="ws-btn px-3 py-1.5 flex items-center justify-between text-[#b5c3d1]"
+                  >
+                    Espacenet (EPO) <ArrowUpRight className="w-3.5 h-3.5" />
+                  </a>
+                  <a
+                    href={noveltyAudit?.links.wipo || `https://patentscope.wipo.int/search/en/search.jsf?queryString=${qName}`}
+                    target="_blank" rel="noreferrer"
+                    className="ws-btn px-3 py-1.5 flex items-center justify-between text-[#b5c3d1]"
+                  >
+                    WIPO PATENTSCOPE <ArrowUpRight className="w-3.5 h-3.5" />
+                  </a>
+                  <a
+                    href={noveltyAudit?.links.clinicalTrials || `https://clinicaltrials.gov/search?term=${qName}`}
+                    target="_blank" rel="noreferrer"
+                    className="ws-btn px-3 py-1.5 flex items-center justify-between text-[#72dce5] sm:col-span-2"
+                  >
+                    ClinicalTrials.gov (Active Market Pipeline) <ArrowUpRight className="w-3.5 h-3.5" />
                   </a>
                 </div>
 
@@ -1638,29 +1847,99 @@ export const Module2MolecularWorkbench: React.FC<Module2MolecularWorkbenchProps>
                       {activeMol.synthesis_notes.sa_score} <span className="text-xs text-[#b5c3d1]">/ 10 · {activeMol.synthesis_notes.complexity_label}</span>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 text-[9.5px] font-mono ws-chip-ok">COMPUTED HEURISTIC</span>
-                </div>
-
-                <div className="ws-well p-2.5 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono uppercase text-[#72dce5]">Route &amp; Manufacturing Notes</span>
-                    <span className="px-1.5 py-0.5 text-[9px] font-mono ws-chip-warn">ESTIMATED</span>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="px-2 py-0.5 text-[9.5px] font-mono ws-chip-ok">COMPUTED HEURISTIC</span>
+                    <span className="text-[9.5px] font-mono text-[#72dce5]">
+                      {retroPlan.stepCount} Step{retroPlan.stepCount === 1 ? '' : 's'} · Est. Overall Yield {retroPlan.overallYieldEstimate}
+                    </span>
                   </div>
-                  <p className="text-[#d5e0eb]">{activeMol.synthesis_notes.route_notes}</p>
+                </div>
+
+                {/* Proposed Retrosynthetic Route & Chemistry Pathway */}
+                <div className="ws-summary-phosphor p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="ws-phosphor-label">Predicted Route of Synthesis · {retroPlan.routeComplexity}</span>
+                    <span className="px-1.5 py-0.5 text-[8.5px] font-mono ws-chip-warn">RETROSYNTHESIS · ESTIMATED</span>
+                  </div>
+
+                  {/* Detected Synthetic Handles */}
+                  <div className="flex flex-wrap gap-1">
+                    {retroPlan.detectedHandles.map((h) => (
+                      <span key={h} className="px-1.5 py-0.5 text-[9px] font-mono bg-[#081d22] border border-[#19515a] text-[#72dce5]">
+                        {h}
+                      </span>
+                    ))}
+                  </div>
+
+                  {retroPlan.parentAnalogDelta && (
+                    <div className="text-[10px] font-mono text-[#fde68a] bg-[#241a09] border border-[#6b4d16] px-2 py-1.5">
+                      <strong>Analog Fork Delta:</strong> {retroPlan.parentAnalogDelta}
+                    </div>
+                  )}
+
+                  {/* Compact Step-by-Step Pathway Chain */}
+                  <div className="flex flex-wrap items-center gap-1 text-[9.5px] font-mono pt-0.5">
+                    <span className="px-2 py-0.5 bg-[#0d141b] border border-[#263340] text-[#b5c3d1]">Precursors</span>
+                    {retroPlan.steps.map((st) => (
+                      <React.Fragment key={st.stepNumber}>
+                        <span className="text-[#F5A623]">→</span>
+                        <span className="px-2 py-0.5 bg-[#10171f] border border-[#F5A623]/50 text-[#fde68a]">
+                          Step {st.stepNumber}: {st.reactionName.split(' (')[0]}
+                        </span>
+                      </React.Fragment>
+                    ))}
+                    <span className="text-[#6ee0b0]">→</span>
+                    <span className="px-2 py-0.5 bg-[#102a21] border border-[#266b51] text-[#6ee0b0] font-bold">
+                      {activeMol.mol_id}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Detailed Chemistry Step Cards */}
+                <div className="space-y-2">
+                  {retroPlan.steps.map((st) => (
+                    <div key={st.stepNumber} className="ws-well p-2.5 space-y-1.5 border-l-2 border-l-[#F5A623]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-[#F5A623] text-[10.5px]">
+                          STEP {st.stepNumber}: {st.reactionName}
+                        </span>
+                        <span className="px-1.5 py-0.5 text-[9px] font-mono ws-chip-ok">Est. Yield: {st.yieldRange}</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-[#d5e0eb]">
+                        <div><strong className="text-[#788b9e] font-mono">BOND FORMED:</strong> {st.bondFormed}</div>
+                        <div><strong className="text-[#788b9e] font-mono">PRECURSORS:</strong> {st.precursors}</div>
+                        <div><strong className="text-[#788b9e] font-mono">REAGENTS:</strong> {st.reagents}</div>
+                        <div><strong className="text-[#788b9e] font-mono">CONDITIONS:</strong> {st.conditions}</div>
+                      </div>
+                      <div className="text-[10px] text-[#b5c3d1]">
+                        <strong className="text-[#72dce5] font-mono">WORKUP / PURIFICATION:</strong> {st.workup}
+                      </div>
+                      <div className="text-[9.5px] text-[#f6c465]">
+                        <strong className="font-mono">SELECTIVITY WATCHOUT:</strong> {st.selectivityNote}
+                      </div>
+                    </div>
+                  ))}
                 </div>
 
                 <div className="ws-well p-2.5 space-y-1">
-                  <div className="text-[10px] font-mono uppercase text-[#f6c465]">Functional-Group Handling Flags</div>
+                  <div className="text-[10px] font-mono uppercase text-[#f6c465]">ICH Q3C / Q3D / M7 Scale-Up &amp; CMC Risks</div>
+                  {retroPlan.cmcRisks.map((r, i) => (
+                    <div key={i} className="text-[#d5e0eb] text-[10px]">• {r}</div>
+                  ))}
+                </div>
+
+                <div className="ws-well p-2.5 space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-[#6ee0b0]">Functional-Group Handling &amp; Verification</div>
                   {activeMol.synthesis_notes.handling_flags.map((h, i) => (
-                    <div key={i} className="text-[#d5e0eb]">• {h}</div>
+                    <div key={i} className="text-[#d5e0eb] text-[10px]">• {h}</div>
+                  ))}
+                  {activeMol.synthesis_notes.cmc_checks.map((c, i) => (
+                    <div key={`c-${i}`} className="text-[#b5c3d1] text-[10px]">• {c}</div>
                   ))}
                 </div>
 
-                <div className="ws-well p-2.5 space-y-1">
-                  <div className="text-[10px] font-mono uppercase text-[#6ee0b0]">Recommended CMC / Lab Checks</div>
-                  {activeMol.synthesis_notes.cmc_checks.map((c, i) => (
-                    <div key={i} className="text-[#d5e0eb]">• {c}</div>
-                  ))}
+                <div className="text-[9.5px] font-mono text-[#788b9e]">
+                  Disclaimer: Proposed pathway is derived deterministically from functional-group disconnections. Verify exact precedence, stereoselectivity, and reagent safety in Reaxys / SciFinder before laboratory execution.
                 </div>
               </div>
             )}

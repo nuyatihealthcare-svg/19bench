@@ -494,6 +494,18 @@ export interface Module2Molecule {
     topTargets: Array<{ name: string; count: number }>;
     chemblUrl: string;
   };
+  novelty_audit_summary?: {
+    checkedAt: string;
+    verdictLabel: string;
+    noveltyScore: number;
+    exactPubchemCid: string | null;
+    similarAnalogCount: number;
+    similarityThresholdPct: number;
+    pubmedTotalHits: number;
+    chemblMaxPhase: number | null;
+    rationale: string[];
+    topAnalogs: Array<{ cid: string; title: string; formula: string; mw: number }>;
+  };
   updated_at: string;
 }
 
