@@ -359,6 +359,8 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
       ) : viewMode === 'webgl' ? (
         <RealProteinViewer3D
           target={target}
+          ligand={ligand}
+          bindingSite={bindingSite}
           isUserDefinedSite={bindingSite.is_user_defined_site}
         />
       ) : (
