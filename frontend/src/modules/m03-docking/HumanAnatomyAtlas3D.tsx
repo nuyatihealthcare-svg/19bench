@@ -19,6 +19,7 @@ import { atlasReceptorToTargetPanel, HUMAN_ATLAS_NODES, type HumanAtlasNode } fr
 import {
   ThreeHumanAtlas3D,
   type AtlasSystemKey,
+  type BodySex,
   type CameraPresetKey,
 } from './ThreeHumanAtlas3D';
 
@@ -57,7 +58,7 @@ function pseudoRand(seed: number): number {
 
 const DEFAULT_VISIBLE: Record<AtlasSystemKey, boolean> = {
   shell: true,
-  muscle: true,
+  muscle: false,
   skeleton: true,
   cartilage: true,
   organs: true,
@@ -77,10 +78,11 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
   const [kindFilter, setKindFilter] = useState<NodeFilter>('ALL');
   const [rightTab, setRightTab] = useState<AtlasTab>('receptors');
   const [visibleLayers, setVisibleLayers] = useState<Record<AtlasSystemKey, boolean>>(DEFAULT_VISIBLE);
-  const [peelAmount, setPeelAmount] = useState(0); // 0..1
-  const [clipDepth, setClipDepth] = useState(1.0); // 1.0 intact -> -0.3 deep coronal slice
+  const [peelAmount, setPeelAmount] = useState(0.15); // slight fade on outer shell for crisp internal view
+  const [clipDepth, setClipDepth] = useState(1.0); // 1.0 intact -> -0.25 deep coronal slice
   const [livePhysio, setLivePhysio] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
+  const [bodySex, setBodySex] = useState<BodySex>('male');
   const [expanded, setExpanded] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [resetTrigger, setResetTrigger] = useState(0);
@@ -186,24 +188,40 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     <div className="flex flex-col border border-[#19515a] bg-[#041d22] overflow-hidden">
       {/* Row 1: Camera Presets + Utility Actions */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 bg-[#061d22] border-b border-[#19515a]">
-        <div className="inline-flex border border-[#263340] bg-[#0b1016] text-[9px] font-mono">
-          {CAMERA_PRESET_BUTTONS.map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => {
-                setAutoRotate(false);
-                setCameraPreset((prev) => ({ key: p.key, seq: prev.seq + 1 }));
-              }}
-              className={`px-2 py-0.5 transition-colors ${
-                cameraPreset.key === p.key && cameraPreset.seq > 0
-                  ? 'bg-[#F5A623] text-[#101316] font-bold'
-                  : 'text-[#b5c3d1] hover:text-white'
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
+        <div className="flex items-center gap-1.5">
+          <div className="inline-flex border border-[#263340] bg-[#0b1016] text-[9px] font-mono">
+            {CAMERA_PRESET_BUTTONS.map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => {
+                  setAutoRotate(false);
+                  setCameraPreset((prev) => ({ key: p.key, seq: prev.seq + 1 }));
+                }}
+                className={`px-2 py-0.5 transition-colors ${
+                  cameraPreset.key === p.key && cameraPreset.seq > 0
+                    ? 'bg-[#F5A623] text-[#101316] font-bold'
+                    : 'text-[#b5c3d1] hover:text-white'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <div className="inline-flex border border-[#263340] bg-[#0b1016] text-[9px] font-mono">
+            {(['male', 'female'] as BodySex[]).map((sx) => (
+              <button
+                key={sx}
+                type="button"
+                onClick={() => { setCustomGlbUrl(null); setBodySex(sx); }}
+                className={`px-1.5 py-0.5 uppercase ${
+                  bodySex === sx && !customGlbUrl ? 'bg-[#72dce5] text-[#071016] font-bold' : 'text-[#788b9e] hover:text-white'
+                }`}
+              >
+                {sx === 'male' ? 'M' : 'F'}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
@@ -352,6 +370,7 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
           clipDepth={clipDepth}
           livePhysio={livePhysio}
           autoRotate={autoRotate}
+          bodySex={bodySex}
           focusTrigger={focusTrigger}
           resetTrigger={resetTrigger}
           cameraPreset={cameraPreset}
@@ -374,7 +393,7 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
 
         <div className="absolute top-2 right-2 flex flex-col items-end gap-1 pointer-events-none">
           <div className="px-1.5 py-0.5 bg-[#04181c]/85 border border-[#19515a] text-[7.5px] font-mono text-[#72dce5]">
-            THREE.JS · PMREM PBR · ACES FILMIC
+            BODYPARTS3D · HuBMAP · PMREM PBR
           </div>
           {glbStatus && (
             <div className="px-1.5 py-0.5 bg-[#241a09]/95 border border-[#F5A623] text-[7.5px] font-mono text-[#fde68a]">
@@ -384,9 +403,9 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
         </div>
       </div>
 
-      {/* Bottom Provenance & Orbit Telemetry Strip */}
+      {/* Bottom Provenance & CC BY 4.0 Attribution Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 bg-[#061d22] border-t border-[#19515a] text-[8px] font-mono text-[#788b9e]">
-        <span>EXP-2026-CUR-SLN-01 · SOURCE ORGANISM: HOMO SAPIENS · CUSTOM .GLB READY</span>
+        <span>Anatomy: BodyParts3D © DBCLS / HuBMAP HRA (CC BY 4.0) · open-anatomy-3d</span>
         <span>Orbit {telemetry.yawDeg}° · Dist {telemetry.dist}m · Drag / Scroll / Click Organ</span>
       </div>
     </div>
