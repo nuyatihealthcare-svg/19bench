@@ -69,6 +69,9 @@ export const Module3DockingWorkbench: React.FC<Module3DockingWorkbenchProps> = (
     activeRun.ligand_refs[0];
 
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('matrix');
+  const [setupTab, setSetupTab] = useState<'targets' | 'ligand' | 'site'>('targets');
+  const [workflowStep, setWorkflowStep] = useState<1 | 2 | 3 | 4>(1);
+  const [viewportMode, setViewportMode] = useState<'atlas' | 'webgl' | 'sim'>('atlas');
   const [targetQuery, setTargetQuery] = useState('');
   const [kingdomFilter, setKingdomFilter] = useState<TaxonKingdom | 'ALL'>('ALL');
   const [searchingTargets, setSearchingTargets] = useState(false);
@@ -82,6 +85,21 @@ export const Module3DockingWorkbench: React.FC<Module3DockingWorkbenchProps> = (
   const [vinaLogText, setVinaLogText] = useState('');
   const [parsedVinaPoses, setParsedVinaPoses] = useState<Array<{ mode: number; affinity: number; rmsdLb: number; rmsdUb: number }>>([]);
   const [banner, setBanner] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+
+  const goToWorkflowStep = (step: 1 | 2 | 3 | 4) => {
+    setWorkflowStep(step);
+    if (step === 1) {
+      setViewportMode('atlas');
+      setSetupTab('targets');
+    } else if (step === 2) {
+      setSetupTab('ligand');
+    } else if (step === 3) {
+      setViewportMode('webgl');
+      setSetupTab('site');
+    } else if (step === 4) {
+      setInspectorTab('matrix');
+    }
+  };
 
   const commitRun = (updated: Module3DockingRun, lockRunId?: string | null) => {
     const nextRuns = runs.some((r) => r.run_id === updated.run_id)
@@ -362,123 +380,101 @@ export const Module3DockingWorkbench: React.FC<Module3DockingWorkbenchProps> = (
         </div>
       )}
 
-      {/* 2. Run Switcher Strip */}
-      <div className="bg-[#10171f] border border-[#263340] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1">
-          {runs.map((r) => (
-            <button
-              key={r.run_id}
-              type="button"
-              onClick={() => commitRun(r)}
-              className={`px-2 py-0.5 text-[10px] font-mono border rounded-[2px] inline-flex items-center gap-1 ${
-                r.run_id === activeRun.run_id
-                  ? 'bg-[#241a09] border-[#F5A623] text-[#F5A623] font-bold'
-                  : 'bg-[#141c24] border-[#263340] text-[#b5c3d1] hover:border-[#F5A623]/60'
-              }`}
-            >
-              {ledger.locked_m3_run_id === r.run_id && <Lock className="w-2.5 h-2.5 text-[#2ea873]" />}
-              {r.run_id} v{r.version}
-            </button>
-          ))}
+      {/* 2. Guided 4-Step Workflow Stepper (Simple, Linear, Interactive) */}
+      <div className="bg-[#0d141b] border border-[#263340] p-2 space-y-1.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
+          {([
+            { step: 1 as const, title: '1. Pick Target', sub: `${activeTarget.gene_or_enzyme.split(' (')[0]} · ${activeTarget.pdb_or_af_id}` },
+            { step: 2 as const, title: '2. Prep Ligand', sub: `${activeLigand.ligand_id} · pH ${activeLigand.prep.protonation_ph}` },
+            { step: 3 as const, title: '3. Dock in 3D', sub: `Vina Physics · ${activeRun.binding_site.is_user_defined_site ? 'Custom XYZ' : 'Pocket'}` },
+            { step: 4 as const, title: '4. Review & Lock', sub: `${activeRun.target_panels.length} receptor(s) · ${ledger.locked_m3_run_id === activeRun.run_id ? 'Locked' : 'Pending'}` },
+          ]).map((s) => {
+            const active = workflowStep === s.step;
+            return (
+              <button
+                key={s.step}
+                type="button"
+                onClick={() => goToWorkflowStep(s.step)}
+                className={`text-left px-2.5 py-1.5 border transition-colors ${
+                  active
+                    ? 'bg-[#241a09] border-[#F5A623] text-[#fde68a]'
+                    : 'bg-[#10171f] border-[#263340] text-[#b5c3d1] hover:border-[#F5A623]/55'
+                }`}
+              >
+                <div className="font-mono text-[10px] font-bold flex items-center justify-between gap-1">
+                  <span>{s.title}</span>
+                  {active && <span className="w-1.5 h-1.5 rounded-full bg-[#F5A623]" />}
+                </div>
+                <div className="font-mono text-[8.5px] text-[#788b9e] truncate mt-0.5">{s.sub}</div>
+              </button>
+            );
+          })}
         </div>
-        <div className="flex items-center gap-1">
-          <button type="button" onClick={() => handleCreateNewRun(false)} className="ws-btn px-2 py-0.5 text-[9.5px] inline-flex items-center gap-1">
-            <Plus className="w-3 h-3" /> New Run
-          </button>
-          <button type="button" onClick={() => handleCreateNewRun(true)} className="ws-btn px-2 py-0.5 text-[9.5px]">
-            Clone Run
-          </button>
-        </div>
-      </div>
 
-      {/* 2B. Slim Top Pre-Dock & Site-Selection Strip */}
-      <div className="bg-[#0d141b] border border-[#263340] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono">
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1 text-[#788b9e]">
-            <span>LIGAND:</span>
-            <select
-              value={activeLigand.ligand_id}
-              onChange={(e) => recomputeAndCommit({ active_ligand_id: e.target.value })}
-              className="px-1.5 py-0.5 text-[9.5px] font-mono"
-            >
-              {activeRun.ligand_refs.map((l) => (
-                <option key={l.ligand_id} value={l.ligand_id}>
-                  {l.ligand_id} · {l.name.slice(0, 18)}{!l.inherited_from_m2 ? ' [EXT]' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="inline-flex items-center gap-1 text-[#788b9e]">
-            <span>pH:</span>
-            <input
-              type="number"
-              step="0.1"
-              value={activeLigand.prep.protonation_ph}
-              onChange={(e) => {
-                const ph = Number(e.target.value) || 7.4;
-                recomputeAndCommit({
-                  ligand_refs: activeRun.ligand_refs.map((l) =>
-                    l.ligand_id === activeLigand.ligand_id ? { ...l, prep: { ...l.prep, protonation_ph: ph } } : l
-                  ),
-                });
-              }}
-              className="w-14 px-1 py-0.5 text-[9.5px]"
-            />
-          </label>
-          <label className="inline-flex items-center gap-1 text-[#788b9e]">
-            <span>SALT:</span>
-            <select
-              value={activeLigand.prep.salt_policy}
-              onChange={(e) => {
-                const salt_policy = e.target.value as SaltCounterionPolicy;
-                recomputeAndCommit({
-                  ligand_refs: activeRun.ligand_refs.map((l) =>
-                    l.ligand_id === activeLigand.ligand_id ? { ...l, prep: { ...l.prep, salt_policy } } : l
-                  ),
-                });
-              }}
-              className="px-1.5 py-0.5 text-[9.5px]"
-            >
-              <option value="STRIP_SALT_FOR_POCKET">Strip Salt</option>
-              <option value="KEEP_COFORMER_NOTE">Keep Co-former</option>
-            </select>
-          </label>
-          <label className="inline-flex items-center gap-1 text-[#788b9e]">
-            <span>SITE:</span>
-            <select
-              value={activeRun.binding_site.mode}
-              onChange={(e) => {
-                const mode = e.target.value as BindingSiteMode;
-                recomputeAndCommit({
-                  binding_site: { ...activeRun.binding_site, mode, is_user_defined_site: mode === 'CUSTOM_RESIDUES_XYZ' },
-                });
-              }}
-              className="px-1.5 py-0.5 text-[9.5px]"
-            >
-              <option value="COCRYSTAL_SITE">Co-Crystal Pocket</option>
-              <option value="DETECTED_POCKET">Auto-Detected Cavity</option>
-              <option value="CUSTOM_RESIDUES_XYZ">Custom XYZ / Residues</option>
-            </select>
-          </label>
-          {activeRun.binding_site.is_user_defined_site && (
-            <span className="px-1.5 py-0.5 text-[8.5px] font-mono ws-chip-warn">USER_DEFINED_SITE</span>
-          )}
+        {/* Single Compact Run Switcher + Quick Action Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1e2934] text-[9.5px] font-mono">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[#788b9e] mr-0.5">RUNS:</span>
+            {runs.map((r) => (
+              <button
+                key={r.run_id}
+                type="button"
+                onClick={() => commitRun(r)}
+                className={`px-2 py-0.5 text-[9.5px] font-mono border rounded-[2px] inline-flex items-center gap-1 ${
+                  r.run_id === activeRun.run_id
+                    ? 'bg-[#241a09] border-[#F5A623] text-[#F5A623] font-bold'
+                    : 'bg-[#141c24] border-[#263340] text-[#b5c3d1] hover:border-[#F5A623]/60'
+                }`}
+              >
+                {ledger.locked_m3_run_id === r.run_id && <Lock className="w-2.5 h-2.5 text-[#2ea873]" />}
+                {r.run_id} v{r.version}
+              </button>
+            ))}
+            <button type="button" onClick={() => handleCreateNewRun(false)} className="ws-btn px-1.5 py-0.5 text-[9px] inline-flex items-center gap-0.5">
+              <Plus className="w-2.5 h-2.5" /> New
+            </button>
+            <button type="button" onClick={() => handleCreateNewRun(true)} className="ws-btn px-1.5 py-0.5 text-[9px]">
+              Clone
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {workflowStep > 1 && (
+              <button
+                type="button"
+                onClick={() => goToWorkflowStep((workflowStep - 1) as 1 | 2 | 3 | 4)}
+                className="ws-btn px-2 py-0.5 text-[9px]"
+              >
+                ← Prev
+              </button>
+            )}
+            {workflowStep < 4 ? (
+              <button
+                type="button"
+                onClick={() => goToWorkflowStep((workflowStep + 1) as 1 | 2 | 3 | 4)}
+                className="ws-btn-amber px-2.5 py-0.5 text-[9px] font-bold"
+              >
+                Next Step →
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  recomputeAndCommit({
+                    docking_engine: { ...activeRun.docking_engine, queued_status: 'VERIFIED' },
+                  });
+                  setBanner({
+                    kind: 'ok',
+                    text: `Verified & scored ${activeLigand.ligand_id} across ${activeRun.target_panels.length} receptor(s) (${activeRun.run_id}).`,
+                  });
+                }}
+                className="ws-btn-amber px-2.5 py-0.5 text-[9px] font-bold"
+              >
+                Refresh All Scores
+              </button>
+            )}
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            recomputeAndCommit({
-              docking_engine: { ...activeRun.docking_engine, queued_status: 'VERIFIED' },
-            });
-            setBanner({
-              kind: 'ok',
-              text: `Prepared & docked ${activeLigand.ligand_id} across ${activeRun.target_panels.length} receptor(s) (${activeRun.run_id}, seed ${activeRun.docking_engine.seed}).`,
-            });
-          }}
-          className="ws-btn-amber px-2.5 py-0.5 text-[9.5px] font-bold"
-        >
-          Prepare &amp; Dock
-        </button>
       </div>
 
       {/* 3. Main 2-Column Instrument Workbench */}
@@ -505,280 +501,297 @@ export const Module3DockingWorkbench: React.FC<Module3DockingWorkbenchProps> = (
               });
               setBanner({ kind: 'ok', text: 'Docking WebM video downloaded (client-side fallback, auto-muted).' });
             }}
-            onSelectAtlasReceptor={handleAddTargetToPanel}
+            onSelectAtlasReceptor={(t) => {
+              handleAddTargetToPanel(t);
+              setWorkflowStep(3);
+              setViewportMode('webgl');
+            }}
+            activeViewMode={viewportMode}
+            onChangeViewMode={setViewportMode}
           />
 
           {/* 3D Source-Organism Reference Badge */}
           <TaxonBadge3D target={activeTarget} />
 
-          {/* Multi-Taxon Target Discovery */}
+          {/* Clean Tabbed Setup Deck (Targets | Ligand | Binding Site) — eliminates endless scrolling */}
           <div className="ws-panel p-2.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#263340] pb-1">
-              <span className="ws-title-font text-[10.5px] uppercase tracking-wider text-[#e4ebf2]">
-                Target Discovery · UniProt / RCSB PDB / AlphaFold
-              </span>
-              <span className="ws-tag text-[9px]">{targetSource}</span>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              <input
-                value={targetQuery}
-                onChange={(e) => setTargetQuery(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleSearchTargets()}
-                placeholder="Organism, disease, gene, or PDB ID (e.g. COX-2, 6LU7, malaria)"
-                className="flex-1 min-w-[160px] px-2 py-1 text-[10.5px] font-mono"
-              />
-              <select
-                value={kingdomFilter}
-                onChange={(e) => setKingdomFilter(e.target.value as TaxonKingdom | 'ALL')}
-                className="px-1.5 py-1 text-[10px] font-mono"
-              >
-                <option value="ALL">All Taxa</option>
-                <option value="HUMAN">Human</option>
-                <option value="ANIMAL">Animal</option>
-                <option value="PLANT">Plant</option>
-                <option value="MICROBE">Microbe/AMR</option>
-              </select>
-              <button
-                type="button"
-                onClick={handleSearchTargets}
-                disabled={searchingTargets}
-                className="ws-btn-amber px-2.5 py-1 text-[10px] inline-flex items-center gap-1"
-              >
-                {searchingTargets ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3" />}
-                Fetch Targets
-              </button>
-            </div>
-
-            {searchResults.length > 0 && (
-              <div className="space-y-1 max-h-[120px] overflow-y-auto">
-                {searchResults.map((t) => (
-                  <div key={t.target_id} className="ws-well px-2 py-1 flex items-center justify-between gap-2 text-[9.5px] font-mono">
-                    <div className="min-w-0">
-                      <strong className="text-[#e4ebf2]">{t.gene_or_enzyme}</strong>{' '}
-                      <span className="text-[#788b9e]">({t.organism_scientific} · {t.pdb_or_af_id})</span>
-                    </div>
-                    <button type="button" onClick={() => handleAddTargetToPanel(t)} className="ws-btn px-1.5 py-0.5 text-[9px] shrink-0 text-[#F5A623]">
-                      + Add
-                    </button>
-                  </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#263340] pb-1.5">
+              <div className="inline-flex gap-1 text-[9.5px] font-mono">
+                {([
+                  { id: 'targets' as const, label: `Targets (${activeRun.target_panels.length})` },
+                  { id: 'ligand' as const, label: `Ligand (${activeLigand.ligand_id})` },
+                  { id: 'site' as const, label: 'Binding Site' },
+                ]).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSetupTab(tab.id)}
+                    className={`px-2 py-0.5 border ${
+                      setupTab === tab.id
+                        ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
+                        : 'bg-[#10171f] text-[#b5c3d1] border-[#263340] hover:border-[#F5A623]/60'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
                 ))}
               </div>
-            )}
-
-            {/* Active Target Panel Chips */}
-            <div className="flex flex-wrap gap-1 pt-0.5">
-              {activeRun.target_panels.map((t) => {
-                const tm = TAXON_META[t.taxon_kingdom];
-                const isActive = t.target_id === activeTarget.target_id;
-                return (
-                  <button
-                    key={t.target_id}
-                    type="button"
-                    onClick={() => handleAddTargetToPanel(t)}
-                    className={`px-2 py-0.5 text-[9.5px] font-mono border rounded-[2px] ${
-                      isActive ? 'font-bold ring-1 ring-[#F5A623]' : 'opacity-80 hover:opacity-100'
-                    }`}
-                    style={{ color: tm.color, borderColor: isActive ? '#F5A623' : tm.border, backgroundColor: tm.bg }}
-                  >
-                    {tm.icon} · {t.pdb_or_af_id} ({t.gene_or_enzyme.split(' (')[0]})
-                  </button>
-                );
-              })}
-            </div>
-
-            {activeTarget.quality_warning && (
-              <div className="px-2 py-1 text-[9.5px] font-mono ws-chip-warn">
-                ⚠ {activeTarget.quality_warning}
-              </div>
-            )}
-          </div>
-
-          {/* Ligand Ingestion & Pre-Dock Prep Gate */}
-          <div className="ws-panel p-2.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#263340] pb-1">
-              <span className="ws-title-font text-[10.5px] uppercase tracking-wider text-[#e4ebf2]">
-                Ligand Ingestion &amp; Prep Gate
-              </span>
-              <button type="button" onClick={handleSyncM2Ligands} className="ws-btn px-2 py-0.5 text-[9px]">
-                Sync Module 2 L-k
-              </button>
-            </div>
-
-            <div className="flex flex-wrap gap-1">
-              {activeRun.ligand_refs.map((l) => (
-                <button
-                  key={l.ligand_id}
-                  type="button"
-                  onClick={() => recomputeAndCommit({ active_ligand_id: l.ligand_id })}
-                  className={`px-2 py-0.5 text-[9.5px] font-mono border rounded-[2px] ${
-                    l.ligand_id === activeLigand.ligand_id
-                      ? 'bg-[#241a09] border-[#F5A623] text-[#F5A623] font-bold'
-                      : 'bg-[#141c24] border-[#263340] text-[#b5c3d1]'
-                  }`}
-                >
-                  {l.ligand_id} · {l.name.slice(0, 14)}{!l.inherited_from_m2 ? ' [EXT]' : ''}
+              {setupTab === 'targets' && <span className="ws-tag text-[8.5px]">{targetSource}</span>}
+              {setupTab === 'ligand' && (
+                <button type="button" onClick={handleSyncM2Ligands} className="ws-btn px-2 py-0.5 text-[9px]">
+                  Sync M2 L-k
                 </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              <select
-                value={directLigMode}
-                onChange={(e) => setDirectLigMode(e.target.value as any)}
-                className="px-1.5 py-1 text-[9.5px] font-mono"
-              >
-                <option value="DIRECT_SMILES">SMILES</option>
-                <option value="API_NAME">API Name</option>
-                <option value="PUBCHEM_CID">PubChem CID</option>
-                <option value="PMID_LINKED">PMID (Lit Only)</option>
-              </select>
-              <input
-                value={directLigInput}
-                onChange={(e) => setDirectLigInput(e.target.value)}
-                placeholder="Add external ligand or link PMID…"
-                className="flex-1 min-w-[140px] px-2 py-1 text-[10px] font-mono"
-              />
-              <button type="button" onClick={handleAddDirectLigand} className="ws-btn px-2 py-1 text-[9.5px]">+ Add</button>
-            </div>
-
-            {/* Prep Controls */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[9.5px] font-mono">
-              <div>
-                <label className="block text-[8.5px] text-[#788b9e] mb-0.5">PROTONATION pH</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={activeLigand.prep.protonation_ph}
-                  onChange={(e) => {
-                    const ph = Number(e.target.value) || 7.4;
-                    recomputeAndCommit({
-                      ligand_refs: activeRun.ligand_refs.map((l) =>
-                        l.ligand_id === activeLigand.ligand_id ? { ...l, prep: { ...l.prep, protonation_ph: ph } } : l
-                      ),
-                    });
-                  }}
-                  className="w-full px-1.5 py-0.5 text-[10px]"
-                />
-              </div>
-              <div>
-                <label className="block text-[8.5px] text-[#788b9e] mb-0.5">SALT POLICY</label>
-                <select
-                  value={activeLigand.prep.salt_policy}
-                  onChange={(e) => {
-                    const salt_policy = e.target.value as SaltCounterionPolicy;
-                    recomputeAndCommit({
-                      ligand_refs: activeRun.ligand_refs.map((l) =>
-                        l.ligand_id === activeLigand.ligand_id ? { ...l, prep: { ...l.prep, salt_policy } } : l
-                      ),
-                    });
-                  }}
-                  className="w-full px-1 py-0.5 text-[9.5px]"
-                >
-                  <option value="STRIP_SALT_FOR_POCKET">Strip Salt</option>
-                  <option value="KEEP_COFORMER_NOTE">Keep Co-former Note</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[8.5px] text-[#788b9e] mb-0.5">FORMAT</label>
-                <select
-                  value={activeLigand.prep.format}
-                  onChange={(e) => {
-                    const format = e.target.value as 'PDBQT' | 'SDF' | 'PDB';
-                    recomputeAndCommit({
-                      ligand_refs: activeRun.ligand_refs.map((l) =>
-                        l.ligand_id === activeLigand.ligand_id ? { ...l, prep: { ...l.prep, format } } : l
-                      ),
-                    });
-                  }}
-                  className="w-full px-1 py-0.5 text-[9.5px]"
-                >
-                  <option value="PDBQT">PDBQT</option>
-                  <option value="SDF">SDF</option>
-                  <option value="PDB">PDB</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Binding-Site Selection & Custom XYZ Picker */}
-          <div className="ws-panel p-2.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#263340] pb-1">
-              <span className="ws-title-font text-[10.5px] uppercase tracking-wider text-[#e4ebf2]">
-                Binding-Site Grid &amp; Picker
-              </span>
-              {activeRun.binding_site.is_user_defined_site && (
+              )}
+              {setupTab === 'site' && activeRun.binding_site.is_user_defined_site && (
                 <span className="px-1.5 py-0.5 text-[8.5px] font-mono ws-chip-warn">USER_DEFINED_SITE</span>
               )}
             </div>
 
-            <div className="flex flex-wrap gap-1">
-              {([
-                { id: 'COCRYSTAL_SITE', label: 'Co-Crystal Site' },
-                { id: 'DETECTED_POCKET', label: 'Auto-Detected Pocket' },
-                { id: 'CUSTOM_RESIDUES_XYZ', label: 'Custom XYZ / Residues' },
-              ] as Array<{ id: BindingSiteMode; label: string }>).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() =>
-                    recomputeAndCommit({
-                      binding_site: {
-                        ...activeRun.binding_site,
-                        mode: m.id,
-                        is_user_defined_site: m.id === 'CUSTOM_RESIDUES_XYZ',
-                      },
-                    })
-                  }
-                  className={`px-2 py-0.5 text-[9.5px] font-mono border rounded-[2px] ${
-                    activeRun.binding_site.mode === m.id
-                      ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
-                      : 'bg-[#141c24] text-[#b5c3d1] border-[#263340]'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
+            {setupTab === 'targets' && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-1.5">
+                  <input
+                    value={targetQuery}
+                    onChange={(e) => setTargetQuery(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleSearchTargets()}
+                    placeholder="Organism, disease, gene, or PDB ID (e.g. COX-2, 6LU7, malaria)"
+                    className="flex-1 min-w-[160px] px-2 py-1 text-[10.5px] font-mono"
+                  />
+                  <select
+                    value={kingdomFilter}
+                    onChange={(e) => setKingdomFilter(e.target.value as TaxonKingdom | 'ALL')}
+                    className="px-1.5 py-1 text-[10px] font-mono"
+                  >
+                    <option value="ALL">All Taxa</option>
+                    <option value="HUMAN">Human</option>
+                    <option value="ANIMAL">Animal</option>
+                    <option value="PLANT">Plant</option>
+                    <option value="MICROBE">Microbe/AMR</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleSearchTargets}
+                    disabled={searchingTargets}
+                    className="ws-btn-amber px-2.5 py-1 text-[10px] inline-flex items-center gap-1"
+                  >
+                    {searchingTargets ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3" />}
+                    Fetch Targets
+                  </button>
+                </div>
 
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 text-[9.5px] font-mono">
-              {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
-                <div key={`c-${axis}`}>
-                  <label className="block text-[8px] text-[#788b9e]">CTR {axis}</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    value={activeRun.binding_site.center_xyz[idx]}
-                    onChange={(e) => {
-                      const next = [...activeRun.binding_site.center_xyz] as [number, number, number];
-                      next[idx] = Number(e.target.value) || 0;
-                      recomputeAndCommit({
-                        binding_site: { ...activeRun.binding_site, mode: 'CUSTOM_RESIDUES_XYZ', is_user_defined_site: true, center_xyz: next },
-                      });
-                    }}
-                    className="w-full px-1 py-0.5 text-[9.5px]"
-                  />
+                {searchResults.length > 0 && (
+                  <div className="space-y-1 max-h-[120px] overflow-y-auto">
+                    {searchResults.map((t) => (
+                      <div key={t.target_id} className="ws-well px-2 py-1 flex items-center justify-between gap-2 text-[9.5px] font-mono">
+                        <div className="min-w-0">
+                          <strong className="text-[#e4ebf2]">{t.gene_or_enzyme}</strong>{' '}
+                          <span className="text-[#788b9e]">({t.organism_scientific} · {t.pdb_or_af_id})</span>
+                        </div>
+                        <button type="button" onClick={() => handleAddTargetToPanel(t)} className="ws-btn px-1.5 py-0.5 text-[9px] shrink-0 text-[#F5A623]">
+                          + Add
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {activeRun.target_panels.map((t) => {
+                    const tm = TAXON_META[t.taxon_kingdom];
+                    const isActive = t.target_id === activeTarget.target_id;
+                    return (
+                      <button
+                        key={t.target_id}
+                        type="button"
+                        onClick={() => handleAddTargetToPanel(t)}
+                        className={`px-2 py-0.5 text-[9.5px] font-mono border rounded-[2px] ${
+                          isActive ? 'font-bold ring-1 ring-[#F5A623]' : 'opacity-80 hover:opacity-100'
+                        }`}
+                        style={{ color: tm.color, borderColor: isActive ? '#F5A623' : tm.border, backgroundColor: tm.bg }}
+                      >
+                        {tm.icon} · {t.pdb_or_af_id} ({t.gene_or_enzyme.split(' (')[0]})
+                      </button>
+                    );
+                  })}
                 </div>
-              ))}
-              {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
-                <div key={`s-${axis}`}>
-                  <label className="block text-[8px] text-[#788b9e]">BOX {axis}</label>
-                  <input
-                    type="number"
-                    step="1"
-                    value={activeRun.binding_site.box_size_xyz[idx]}
-                    onChange={(e) => {
-                      const next = [...activeRun.binding_site.box_size_xyz] as [number, number, number];
-                      next[idx] = Math.max(8, Number(e.target.value) || 20);
-                      recomputeAndCommit({
-                        binding_site: { ...activeRun.binding_site, mode: 'CUSTOM_RESIDUES_XYZ', is_user_defined_site: true, box_size_xyz: next },
-                      });
-                    }}
-                    className="w-full px-1 py-0.5 text-[9.5px]"
-                  />
+
+                {activeTarget.quality_warning && (
+                  <div className="px-2 py-1 text-[9.5px] font-mono ws-chip-warn">
+                    ⚠ {activeTarget.quality_warning}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {setupTab === 'ligand' && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-1">
+                  {activeRun.ligand_refs.map((l) => (
+                    <button
+                      key={l.ligand_id}
+                      type="button"
+                      onClick={() => recomputeAndCommit({ active_ligand_id: l.ligand_id })}
+                      className={`px-2 py-0.5 text-[9.5px] font-mono border rounded-[2px] ${
+                        l.ligand_id === activeLigand.ligand_id
+                          ? 'bg-[#241a09] border-[#F5A623] text-[#F5A623] font-bold'
+                          : 'bg-[#141c24] border-[#263340] text-[#b5c3d1]'
+                      }`}
+                    >
+                      {l.ligand_id} · {l.name.slice(0, 14)}{!l.inherited_from_m2 ? ' [EXT]' : ''}
+                    </button>
+                  ))}
                 </div>
-              ))}
-            </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <select
+                    value={directLigMode}
+                    onChange={(e) => setDirectLigMode(e.target.value as any)}
+                    className="px-1.5 py-1 text-[9.5px] font-mono"
+                  >
+                    <option value="DIRECT_SMILES">SMILES</option>
+                    <option value="API_NAME">API Name</option>
+                    <option value="PUBCHEM_CID">PubChem CID</option>
+                    <option value="PMID_LINKED">PMID (Lit Only)</option>
+                  </select>
+                  <input
+                    value={directLigInput}
+                    onChange={(e) => setDirectLigInput(e.target.value)}
+                    placeholder="Add external ligand or link PMID…"
+                    className="flex-1 min-w-[140px] px-2 py-1 text-[10px] font-mono"
+                  />
+                  <button type="button" onClick={handleAddDirectLigand} className="ws-btn px-2 py-1 text-[9.5px]">+ Add</button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[9.5px] font-mono">
+                  <div>
+                    <label className="block text-[8.5px] text-[#788b9e] mb-0.5">PROTONATION pH</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={activeLigand.prep.protonation_ph}
+                      onChange={(e) => {
+                        const ph = Number(e.target.value) || 7.4;
+                        recomputeAndCommit({
+                          ligand_refs: activeRun.ligand_refs.map((l) =>
+                            l.ligand_id === activeLigand.ligand_id ? { ...l, prep: { ...l.prep, protonation_ph: ph } } : l
+                          ),
+                        });
+                      }}
+                      className="w-full px-1.5 py-0.5 text-[10px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[8.5px] text-[#788b9e] mb-0.5">SALT POLICY</label>
+                    <select
+                      value={activeLigand.prep.salt_policy}
+                      onChange={(e) => {
+                        const salt_policy = e.target.value as SaltCounterionPolicy;
+                        recomputeAndCommit({
+                          ligand_refs: activeRun.ligand_refs.map((l) =>
+                            l.ligand_id === activeLigand.ligand_id ? { ...l, prep: { ...l.prep, salt_policy } } : l
+                          ),
+                        });
+                      }}
+                      className="w-full px-1 py-0.5 text-[9.5px]"
+                    >
+                      <option value="STRIP_SALT_FOR_POCKET">Strip Salt</option>
+                      <option value="KEEP_COFORMER_NOTE">Keep Co-former Note</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[8.5px] text-[#788b9e] mb-0.5">FORMAT</label>
+                    <select
+                      value={activeLigand.prep.format}
+                      onChange={(e) => {
+                        const format = e.target.value as 'PDBQT' | 'SDF' | 'PDB';
+                        recomputeAndCommit({
+                          ligand_refs: activeRun.ligand_refs.map((l) =>
+                            l.ligand_id === activeLigand.ligand_id ? { ...l, prep: { ...l.prep, format } } : l
+                          ),
+                        });
+                      }}
+                      className="w-full px-1 py-0.5 text-[9.5px]"
+                    >
+                      <option value="PDBQT">PDBQT</option>
+                      <option value="SDF">SDF</option>
+                      <option value="PDB">PDB</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {setupTab === 'site' && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-1">
+                  {([
+                    { id: 'COCRYSTAL_SITE', label: 'Co-Crystal Site' },
+                    { id: 'DETECTED_POCKET', label: 'Auto-Detected Pocket' },
+                    { id: 'CUSTOM_RESIDUES_XYZ', label: 'Custom XYZ / Residues' },
+                  ] as Array<{ id: BindingSiteMode; label: string }>).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() =>
+                        recomputeAndCommit({
+                          binding_site: {
+                            ...activeRun.binding_site,
+                            mode: m.id,
+                            is_user_defined_site: m.id === 'CUSTOM_RESIDUES_XYZ',
+                          },
+                        })
+                      }
+                      className={`px-2 py-0.5 text-[9.5px] font-mono border rounded-[2px] ${
+                        activeRun.binding_site.mode === m.id
+                          ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
+                          : 'bg-[#141c24] text-[#b5c3d1] border-[#263340]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 text-[9.5px] font-mono">
+                  {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
+                    <div key={`c-${axis}`}>
+                      <label className="block text-[8px] text-[#788b9e]">CTR {axis}</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        value={activeRun.binding_site.center_xyz[idx]}
+                        onChange={(e) => {
+                          const next = [...activeRun.binding_site.center_xyz] as [number, number, number];
+                          next[idx] = Number(e.target.value) || 0;
+                          recomputeAndCommit({
+                            binding_site: { ...activeRun.binding_site, mode: 'CUSTOM_RESIDUES_XYZ', is_user_defined_site: true, center_xyz: next },
+                          });
+                        }}
+                        className="w-full px-1 py-0.5 text-[9.5px]"
+                      />
+                    </div>
+                  ))}
+                  {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
+                    <div key={`s-${axis}`}>
+                      <label className="block text-[8px] text-[#788b9e]">BOX {axis}</label>
+                      <input
+                        type="number"
+                        step="1"
+                        value={activeRun.binding_site.box_size_xyz[idx]}
+                        onChange={(e) => {
+                          const next = [...activeRun.binding_site.box_size_xyz] as [number, number, number];
+                          next[idx] = Math.max(8, Number(e.target.value) || 20);
+                          recomputeAndCommit({
+                            binding_site: { ...activeRun.binding_site, mode: 'CUSTOM_RESIDUES_XYZ', is_user_defined_site: true, box_size_xyz: next },
+                          });
+                        }}
+                        className="w-full px-1 py-0.5 text-[9.5px]"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

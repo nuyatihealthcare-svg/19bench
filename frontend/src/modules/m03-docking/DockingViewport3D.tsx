@@ -20,6 +20,8 @@ interface DockingViewport3DProps {
   onChangeVolume: (v: number) => void;
   onVideoExported?: (url: string) => void;
   onSelectAtlasReceptor?: (target: TargetPanelRecord) => void;
+  activeViewMode?: 'atlas' | 'webgl' | 'sim';
+  onChangeViewMode?: (mode: 'atlas' | 'webgl' | 'sim') => void;
 }
 
 export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
@@ -36,11 +38,18 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
   onChangeVolume,
   onVideoExported,
   onSelectAtlasReceptor,
+  activeViewMode,
+  onChangeViewMode,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
 
-  const [viewMode, setViewMode] = useState<'atlas' | 'webgl' | 'sim'>('atlas');
+  const [internalViewMode, setInternalViewMode] = useState<'atlas' | 'webgl' | 'sim'>('atlas');
+  const viewMode = activeViewMode ?? internalViewMode;
+  const setViewMode = (m: 'atlas' | 'webgl' | 'sim') => {
+    setInternalViewMode(m);
+    onChangeViewMode?.(m);
+  };
   const [rotX, setRotX] = useState(0.32);
   const [rotY, setRotY] = useState(0.55);
   const [zoom, setZoom] = useState(1.0);
