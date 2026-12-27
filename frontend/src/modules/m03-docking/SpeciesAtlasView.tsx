@@ -106,19 +106,21 @@ const SPECIES_GLB_CONFIG: Record<AnimalSpeciesKey, SpeciesMeta3D> = {
   },
   mouse: {
     glbPath: '/atlas/models/mouse.glb',
-    triLabel: '19.2K TRIS',
-    isDissected: false,
-    rotY: Math.PI * 0.48,
-    camPos: [1.0, 0.85, 3.7],
+    triLabel: '82.9K TRIS',
+    isDissected: true,
+    rotY: 0,
+    camPos: [0.3, 2.25, 2.55],
     organs: [
-      { nodeId: 'brain', label: 'Brain', pos: [0.68, 0.42, 0.0], color: '#facc15' },
-      { nodeId: 'lung', label: 'Lungs', pos: [0.22, 0.18, 0.12], color: '#fb7185' },
-      { nodeId: 'heart', label: 'Heart', pos: [0.3, 0.06, 0.08], color: '#f43f5e' },
-      { nodeId: 'liver', label: 'Liver', pos: [0.0, 0.08, 0.06], color: '#d97706' },
-      { nodeId: 'kidney', label: 'Kidneys', pos: [-0.28, 0.2, 0.12], color: '#c084fc' },
-      { nodeId: 'stomach', label: 'Stomach', pos: [-0.18, -0.02, 0.1], color: '#f59e0b' },
-      { nodeId: 'colon', label: 'Intestine', pos: [-0.36, -0.08, 0.0], color: '#fb923c' },
-      { nodeId: 'spleen', label: 'Spleen', pos: [-0.46, 0.08, 0.16], color: '#a855f7' },
+      { nodeId: 'brain', label: 'Brain', pos: [0.8, 0.08, 0.0], color: '#2dd4bf' },
+      { nodeId: 'lung', label: 'Lungs', pos: [0.22, 0.08, 0.0], color: '#f472b6' },
+      { nodeId: 'heart', label: 'Heart', pos: [0.3, -0.02, 0.0], color: '#e11d48' },
+      { nodeId: 'liver', label: 'Liver', pos: [-0.05, -0.02, 0.0], color: '#991b1b' },
+      { nodeId: 'stomach', label: 'Stomach', pos: [-0.2, -0.06, 0.14], color: '#f59e0b' },
+      { nodeId: 'spleen', label: 'Spleen', pos: [-0.32, 0.04, 0.16], color: '#9333ea' },
+      { nodeId: 'kidney', label: 'Kidneys', pos: [-0.38, 0.06, 0.0], color: '#c084fc' },
+      { nodeId: 'pancreas', label: 'Pancreas', pos: [-0.26, -0.05, -0.08], color: '#facc15' },
+      { nodeId: 'bladder', label: 'Bladder', pos: [-0.72, -0.08, 0.0], color: '#38bdf8' },
+      { nodeId: 'bonemarrow', label: 'Skeleton', pos: [0.0, 0.18, 0.0], color: '#e5d5b7' },
     ],
   },
   guinea_pig: {
@@ -316,12 +318,13 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
       box.getCenter(center);
 
       const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      const scale = 2.35 / maxDim;
+      const scale = 2.6 / maxDim;
       root.scale.setScalar(scale);
       root.position.sub(center.multiplyScalar(scale));
       const scaledBox = new THREE.Box3().setFromObject(root);
-      root.position.y += -0.9 - scaledBox.min.y;
+      root.position.y += -0.68 - scaledBox.min.y;
 
+      const isMultiOrgan = namedCount >= 3;
       const initOp = targetOpacityRef.current;
       const clipPlane = clipPlaneRef.current;
 
@@ -329,21 +332,51 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
           loadedMeshesRef.current.push(mesh);
+          const isOuterLayer = /skin|epiderm|shell/i.test(mesh.name || mesh.parent?.name || '');
+          const isMuscle = /muscle/i.test(mesh.name || mesh.parent?.name || '');
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           mats.forEach((m) => {
             const sm = m as THREE.MeshStandardMaterial;
             if (sm) {
               sm.clippingPlanes = [clipPlane];
               sm.side = THREE.DoubleSide;
-              sm.transparent = initOp < 0.99;
-              sm.opacity = initOp;
-              sm.depthWrite = initOp > 0.55;
               sm.wireframe = wireframe;
-              loadedMaterialsRef.current.push(sm);
+              if (isMultiOrgan) {
+                // Keep real micro-CT internal organs 100% solid & crisp; peel only skin/muscle shells
+                if (isOuterLayer) {
+                  sm.transparent = true;
+                  sm.opacity = Math.min(0.22, initOp * 0.28);
+                  sm.depthWrite = false;
+                  loadedMaterialsRef.current.push(sm);
+                } else if (isMuscle) {
+                  sm.transparent = true;
+                  sm.opacity = Math.min(0.45, initOp * 0.55);
+                  sm.depthWrite = false;
+                  loadedMaterialsRef.current.push(sm);
+                } else {
+                  sm.transparent = false;
+                  sm.opacity = 1;
+                  sm.depthWrite = true;
+                }
+              } else {
+                sm.transparent = initOp < 0.99;
+                sm.opacity = initOp;
+                sm.depthWrite = initOp > 0.55;
+                loadedMaterialsRef.current.push(sm);
+              }
             }
           });
         }
       });
+
+      // Hide floating glowing dot beacons when real multi-organ meshes are present
+      beaconMeshesRef.current.forEach(({ mesh, ring }) => {
+        mesh.visible = !isMultiOrgan;
+        ring.visible = !isMultiOrgan;
+      });
+      if (isMultiOrgan) {
+        setShowPins(false);
+      }
 
       scene.add(root);
       modelRootRef.current = root;
@@ -1079,10 +1112,12 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
           <div className="px-2 py-0.5 text-[9px] font-mono bg-[#06131E]/88 border border-[#1B2F3D] text-cyan-300">
             {assetStats.customName
               ? `CUSTOM GLB · ${assetStats.named} NAMED MESHES`
-              : cfg.isDissected
-                ? 'DEMAND-RENDER 3D GLB'
-                : 'DEMAND-RENDER 3D SHELL + PINS'}{' '}
-            · <span className="text-[#F5A623]">{assetStats.tris}</span> · MESHOPT READY
+              : species === 'mouse'
+                ? `DIGIMOUSE MICRO-CT ATLAS (USC, CC BY-SA 4.0) · ${assetStats.named} ORGANS`
+                : cfg.isDissected
+                  ? 'CC0 3D ANATOMY GLB'
+                  : 'CC0 3D SHELL + PINS'}{' '}
+            · <span className="text-[#F5A623]">{assetStats.tris}</span>
           </div>
         </div>
       </div>
