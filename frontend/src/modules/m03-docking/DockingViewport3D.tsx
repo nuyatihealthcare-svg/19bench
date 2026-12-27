@@ -3,6 +3,7 @@ import { Camera, Film, Pause, Play, RotateCcw, Volume2, VolumeX, ZoomIn, ZoomOut
 import { INTERACTION_COLORS } from '../../data/module3DockingConfig';
 import type { BindingSiteConfig, CameraKeyframe, LigandRefRecord, TargetDockingResult, TargetPanelRecord } from '../../types/module3';
 import { sonificationEngine } from './sonificationEngine';
+import { RealProteinViewer3D } from './RealProteinViewer3D';
 
 interface DockingViewport3DProps {
   runId: string;
@@ -36,6 +37,7 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
 
+  const [viewMode, setViewMode] = useState<'webgl' | 'sim'>('webgl');
   const [rotX, setRotX] = useState(0.32);
   const [rotY, setRotY] = useState(0.55);
   const [zoom, setZoom] = useState(1.0);
@@ -46,9 +48,9 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
   const stageLabel =
     phaseT < 0.25 ? 'APPROACH' : phaseT < 0.55 ? 'POCKET ENTRY' : phaseT < 0.8 ? 'CONFORMER LOCK' : 'CONTACT PULSES';
 
-  // Playback animation loop
+  // Playback animation loop (only runs in Animated Sim mode)
   useEffect(() => {
-    if (!playing) return;
+    if (viewMode !== 'sim' || !playing) return;
     let raf = 0;
     const tick = () => {
       if (!dragRef.current.active) {
@@ -59,7 +61,7 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing]);
+  }, [viewMode, playing]);
 
   // Opt-in sonification trigger when playback starts/unmutes
   useEffect(() => {
@@ -285,6 +287,63 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
 
   return (
     <div className="ws-panel p-2 space-y-1.5">
+      {/* Primary Viewer Mode Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[#263340] pb-1.5">
+        <div className="inline-flex border border-[#263340] bg-[#0b1016]">
+          <button
+            type="button"
+            onClick={() => setViewMode('webgl')}
+            className={`px-2 py-0.5 text-[9.5px] font-mono ${
+              viewMode === 'webgl' ? 'bg-[#F5A623] text-[#101316] font-bold' : 'text-[#788b9e] hover:text-white'
+            }`}
+          >
+            Real 3Dmol Ribbon
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('sim')}
+            className={`px-2 py-0.5 text-[9.5px] font-mono ${
+              viewMode === 'sim' ? 'bg-[#F5A623] text-[#101316] font-bold' : 'text-[#788b9e] hover:text-white'
+            }`}
+          >
+            Animated Docking Sim
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onToggleAudio}
+            className={`px-1.5 py-0.5 text-[9.5px] font-mono border inline-flex items-center gap-1 ${
+              audioEnabled ? 'bg-[#102a21] border-[#266b51] text-[#6ee0b0]' : 'bg-[#141c24] border-[#263340] text-[#788b9e]'
+            }`}
+            title="Opt-in amino-acid sequence sonification (muted by default)"
+          >
+            {audioEnabled ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+            {audioEnabled ? 'Audio ON' : 'Muted'}
+          </button>
+          {audioEnabled && (
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={audioVolume}
+              onChange={(e) => onChangeVolume(Number(e.target.value))}
+              className="w-14 accent-[#F5A623]"
+              title="Sonification volume"
+            />
+          )}
+        </div>
+      </div>
+
+      {viewMode === 'webgl' ? (
+        <RealProteinViewer3D
+          target={target}
+          isUserDefinedSite={bindingSite.is_user_defined_site}
+        />
+      ) : (
+        <>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex flex-wrap items-center gap-1">
@@ -414,6 +473,8 @@ export const DockingViewport3D: React.FC<DockingViewport3DProps> = ({
           </button>
         ))}
       </div>
+        </>
+      )}
     </div>
   );
 };
