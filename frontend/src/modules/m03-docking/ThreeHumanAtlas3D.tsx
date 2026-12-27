@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -163,6 +163,7 @@ export const ThreeHumanAtlas3D: React.FC<ThreeHumanAtlas3DProps> = ({
   const desiredCamRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const loadSeqRef = useRef(0);
   const texRef = useRef<ReturnType<typeof createTissueTextures> | null>(null);
+  const [sceneReady, setSceneReady] = useState(0);
 
   // Focus camera fly-to
   useEffect(() => {
@@ -460,7 +461,7 @@ export const ThreeHumanAtlas3D: React.FC<ThreeHumanAtlas3DProps> = ({
       }
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bodySex, customGlbUrl]);
+  }, [bodySex, customGlbUrl, sceneReady]);
 
   // Main Three.js WebGL PMREM Studio Setup (runs once)
   useEffect(() => {
@@ -534,6 +535,7 @@ export const ThreeHumanAtlas3D: React.FC<ThreeHumanAtlas3DProps> = ({
     const atlasRoot = new THREE.Group();
     atlasRootRef.current = atlasRoot;
     scene.add(atlasRoot);
+    setSceneReady((n) => n + 1);
 
     // Compact 3D Blood & Immune Cell Atlas column (CELLS 19–26) floating cleanly beside the real body
     const cellsGroup = new THREE.Group();
