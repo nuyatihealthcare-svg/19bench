@@ -1,107 +1,32 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
   Crosshair,
+  Eye,
+  EyeOff,
+  Layers,
   Maximize2,
   Minimize2,
   Pause,
   Play,
   RotateCcw,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { HUMAN_ATLAS_NODES, type HumanAtlasNode } from './humanAtlasData';
 import { getSpeciesOption, SPECIES_CATALOG, type SpeciesKey } from './organProteomeService';
-
-interface SpeciesPin {
-  nodeId: string;
-  label: string;
-  x: number; // % left
-  y: number; // % top
-  z: number; // 3D parallax elevation in px
-}
-
-const ANIMAL_IMAGE_MAP: Record<Exclude<SpeciesKey, 'human'>, string> = {
-  mouse: '/atlas/animals/mouse.webp',
-  rat: '/atlas/animals/rat.webp',
-  guinea_pig: '/atlas/animals/guinea_pig.webp',
-  rabbit: '/atlas/animals/rabbit.webp',
-  dog: '/atlas/animals/dog.webp',
-  zebrafish: '/atlas/animals/zebrafish.webp',
-};
-
-// Anatomically aligned clickable organ hotspots with 3D parallax depth offsets
-const ANIMAL_PINS: Record<Exclude<SpeciesKey, 'human'>, SpeciesPin[]> = {
-  mouse: [
-    { nodeId: 'brain', label: 'Brain', x: 76.5, y: 36.5, z: 24 },
-    { nodeId: 'lung', label: 'Lung', x: 56.5, y: 51.5, z: 26 },
-    { nodeId: 'heart', label: 'Heart', x: 60.5, y: 56.0, z: 32 },
-    { nodeId: 'liver', label: 'Liver', x: 49.5, y: 52.0, z: 28 },
-    { nodeId: 'kidney', label: 'Kidney', x: 44.5, y: 47.0, z: 18 },
-    { nodeId: 'stomach', label: 'Stomach', x: 49.5, y: 60.5, z: 24 },
-    { nodeId: 'colon', label: 'Intestine', x: 43.0, y: 56.5, z: 22 },
-    { nodeId: 'spleen', label: 'Spleen', x: 38.0, y: 53.5, z: 18 },
-    { nodeId: 'aorta', label: 'Aorta', x: 68.0, y: 50.0, z: 20 },
-    { nodeId: 'bonemarrow', label: 'Bone Marrow', x: 31.5, y: 60.0, z: 16 },
-  ],
-  rat: [
-    { nodeId: 'brain', label: 'Brain', x: 76.0, y: 36.5, z: 24 },
-    { nodeId: 'lung', label: 'Lung', x: 55.5, y: 51.0, z: 26 },
-    { nodeId: 'heart', label: 'Heart', x: 59.5, y: 55.5, z: 32 },
-    { nodeId: 'liver', label: 'Liver', x: 48.0, y: 52.0, z: 28 },
-    { nodeId: 'kidney', label: 'Kidney', x: 41.5, y: 47.5, z: 18 },
-    { nodeId: 'stomach', label: 'Stomach', x: 49.0, y: 61.0, z: 24 },
-    { nodeId: 'colon', label: 'Intestine', x: 40.5, y: 59.5, z: 22 },
-    { nodeId: 'aorta', label: 'Aorta', x: 67.5, y: 50.5, z: 20 },
-    { nodeId: 'bonemarrow', label: 'Bone Marrow', x: 29.0, y: 56.0, z: 16 },
-  ],
-  guinea_pig: [
-    { nodeId: 'brain', label: 'Brain', x: 76.5, y: 34.5, z: 24 },
-    { nodeId: 'lung', label: 'Lung / Trachea', x: 52.0, y: 49.5, z: 26 },
-    { nodeId: 'heart', label: 'Heart', x: 55.0, y: 56.5, z: 32 },
-    { nodeId: 'liver', label: 'Liver', x: 44.5, y: 48.5, z: 28 },
-    { nodeId: 'kidney', label: 'Kidney', x: 33.5, y: 44.0, z: 18 },
-    { nodeId: 'stomach', label: 'Stomach', x: 43.0, y: 58.5, z: 24 },
-    { nodeId: 'colon', label: 'Cecum / Ileum', x: 31.5, y: 57.5, z: 22 },
-    { nodeId: 'spleen', label: 'Spleen', x: 18.0, y: 63.0, z: 18 },
-    { nodeId: 'aorta', label: 'Carotid / Aorta', x: 64.5, y: 51.0, z: 20 },
-  ],
-  rabbit: [
-    { nodeId: 'brain', label: 'Brain', x: 71.0, y: 32.0, z: 24 },
-    { nodeId: 'lung', label: 'Lung', x: 51.0, y: 48.5, z: 26 },
-    { nodeId: 'heart', label: 'Heart', x: 56.5, y: 57.5, z: 32 },
-    { nodeId: 'liver', label: 'Liver', x: 44.0, y: 50.5, z: 28 },
-    { nodeId: 'kidney', label: 'Kidney', x: 29.5, y: 49.0, z: 18 },
-    { nodeId: 'stomach', label: 'Stomach', x: 43.0, y: 60.0, z: 24 },
-    { nodeId: 'colon', label: 'Cecum / Colon', x: 37.5, y: 54.0, z: 22 },
-    { nodeId: 'bladder', label: 'Bladder', x: 24.5, y: 63.0, z: 20 },
-    { nodeId: 'aorta', label: 'Aorta', x: 66.0, y: 48.5, z: 20 },
-  ],
-  dog: [
-    { nodeId: 'brain', label: 'Brain', x: 75.5, y: 21.5, z: 24 },
-    { nodeId: 'lung', label: 'Lung', x: 53.5, y: 48.0, z: 26 },
-    { nodeId: 'heart', label: 'Heart (hERG)', x: 58.5, y: 55.0, z: 32 },
-    { nodeId: 'liver', label: 'Liver', x: 47.0, y: 51.5, z: 28 },
-    { nodeId: 'kidney', label: 'Kidney', x: 41.0, y: 46.5, z: 18 },
-    { nodeId: 'stomach', label: 'Stomach', x: 45.0, y: 55.5, z: 24 },
-    { nodeId: 'colon', label: 'Intestine', x: 37.0, y: 53.5, z: 22 },
-    { nodeId: 'aorta', label: 'Carotid / Aorta', x: 70.5, y: 43.0, z: 20 },
-    { nodeId: 'bonemarrow', label: 'Bone Marrow', x: 27.0, y: 48.0, z: 16 },
-  ],
-  zebrafish: [
-    { nodeId: 'brain', label: 'Brain', x: 75.0, y: 36.5, z: 22 },
-    { nodeId: 'lung', label: 'Gills / Swim Bl.', x: 70.5, y: 50.0, z: 26 },
-    { nodeId: 'heart', label: 'Heart', x: 66.5, y: 59.5, z: 30 },
-    { nodeId: 'liver', label: 'Liver', x: 61.5, y: 54.0, z: 24 },
-    { nodeId: 'kidney', label: 'Kidney', x: 56.0, y: 45.5, z: 18 },
-    { nodeId: 'colon', label: 'Intestine', x: 51.5, y: 55.5, z: 22 },
-    { nodeId: 'aorta', label: 'Dorsal Aorta', x: 58.0, y: 42.0, z: 20 },
-    { nodeId: 'muscle', label: 'Muscle / Spine', x: 37.0, y: 42.0, z: 18 },
-  ],
-};
+import { createTissueTextures } from './pbrTissueTextures';
+import {
+  ANATOMY_LAYERS,
+  buildSpeciesAnatomy3D,
+  type AnatomyLayerKey,
+  type AnimalSpeciesKey,
+  type BuiltSpeciesModel,
+} from './species3DBuilder';
 
 interface SpeciesAtlasViewProps {
-  species: Exclude<SpeciesKey, 'human'>;
+  species: AnimalSpeciesKey;
   selectedId: string;
   onSelectOrgan: (node: HumanAtlasNode) => void;
   onSwitchSpecies: (sp: SpeciesKey) => void;
@@ -109,6 +34,16 @@ interface SpeciesAtlasViewProps {
   onToggleExpand: () => void;
   heightClass: string;
 }
+
+const DEFAULT_LAYER_VISIBILITY: Record<AnatomyLayerKey, boolean> = {
+  skin: true,
+  skeleton: true,
+  cardiopulmonary: true,
+  hepatic_gi: true,
+  renal_urinary: true,
+  cns: true,
+  vascular: true,
+};
 
 export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
   species,
@@ -119,291 +54,631 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
   onToggleExpand,
   heightClass,
 }) => {
-  const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
-  const [hoveredPin, setHoveredPin] = useState<SpeciesPin | null>(null);
-  const [rotY, setRotY] = useState(0); // Full 360° orbit (-180..180)
-  const [rotX, setRotX] = useState(0); // Vertical tilt (-32..32)
-  const [zoom, setZoom] = useState(1.0);
-  const [autoRotate, setAutoRotate] = useState(true);
-  const [focusTarget, setFocusTarget] = useState<{ x: number; y: number } | null>(null);
-
   const spMeta = getSpeciesOption(species);
-  const pins = ANIMAL_PINS[species] || [];
-  const imgSrc = ANIMAL_IMAGE_MAP[species];
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const modelRef = useRef<BuiltSpeciesModel | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const clipPlaneRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(0, 0, -1), 2.5));
+  const lerpGoalRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  const onSelectOrganRef = useRef(onSelectOrgan);
+  onSelectOrganRef.current = onSelectOrgan;
 
-  // Reset camera cleanly when switching species
-  useEffect(() => {
-    setRotY(0);
-    setRotX(0);
-    setZoom(1.0);
-    setFocusTarget(null);
-  }, [species]);
+  const [layerVis, setLayerVis] = useState<Record<AnatomyLayerKey, boolean>>(DEFAULT_LAYER_VISIBILITY);
+  const [showLayerDrawer, setShowLayerDrawer] = useState<boolean>(false);
+  const [shellOpacity, setShellOpacity] = useState<number>(22); // %
+  const [sliceZ, setSliceZ] = useState<number>(100); // % (100 = uncut)
+  const [autoRotate, setAutoRotate] = useState<boolean>(true);
+  const [hoveredOrgan, setHoveredOrgan] = useState<{ label: string; x: number; y: number } | null>(null);
+  const [organList, setOrganList] = useState<Array<{ nodeId: string; label: string }>>([]);
+  const [webglError, setWebglError] = useState<string | null>(null);
 
-  // Smooth continuous 3D auto-rotation (pauses while dragging)
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+
+  const selectedNode = useMemo(
+    () => HUMAN_ATLAS_NODES.find((n) => n.id === selectedId) || HUMAN_ATLAS_NODES[0],
+    [selectedId]
+  );
+
+  // Sync auto-rotate with OrbitControls
   useEffect(() => {
-    if (!autoRotate) return;
-    let raf = 0;
-    const tick = () => {
-      if (!dragRef.current.active) {
-        setRotY((prev) => {
-          const next = prev + 0.35;
-          return next > 180 ? next - 360 : next;
-        });
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    if (controlsRef.current) {
+      controlsRef.current.autoRotate = autoRotate;
+    }
   }, [autoRotate]);
 
-  const activeNode = HUMAN_ATLAS_NODES.find((n) => n.id === selectedId);
-  const displayLabel = hoveredPin
-    ? `${hoveredPin.label} (${spMeta.shortLabel})`
-    : activeNode
-      ? `#${activeNode.index} ${activeNode.name} (${spMeta.shortLabel})`
-      : spMeta.label;
+  // Sync layer visibility
+  useEffect(() => {
+    const model = modelRef.current;
+    if (!model) return;
+    (Object.keys(layerVis) as AnatomyLayerKey[]).forEach((k) => {
+      model.layers[k].visible = layerVis[k];
+    });
+  }, [layerVis]);
 
-  const isBackSide = Math.abs(rotY) > 90;
-  // Smooth mirrored flip so dragging 360° reveals left & right lateral anatomical views seamlessly
-  const displayYaw = useMemo(() => {
-    if (isBackSide) {
-      return rotY > 0 ? rotY - 180 : rotY + 180;
+  // Sync outer body shell peel opacity
+  useEffect(() => {
+    const model = modelRef.current;
+    if (!model) return;
+    const op = Math.max(0, Math.min(1, shellOpacity / 100));
+    model.skinMaterials.forEach((m) => {
+      m.opacity = op;
+      m.visible = op > 0.01;
+    });
+  }, [shellOpacity]);
+
+  // Sync sagittal cutaway clipping plane
+  useEffect(() => {
+    const plane = clipPlaneRef.current;
+    if (sliceZ >= 99) {
+      plane.constant = 5.0;
+    } else {
+      // Maps 0..99% to -0.85..+0.85 along Z axis (cuts right through ribcage/organs)
+      const zCut = -0.85 + (sliceZ / 99) * 1.7;
+      plane.constant = zCut;
     }
-    return rotY;
-  }, [rotY, isBackSide]);
+  }, [sliceZ]);
 
-  const panOffset = useMemo(() => {
-    if (!focusTarget || zoom <= 1.05) return { tx: 0, ty: 0 };
-    return { tx: (50 - focusTarget.x) * 0.65, ty: (50 - focusTarget.y) * 0.65 };
-  }, [focusTarget, zoom]);
+  // Apply emissive highlight to selected organ whenever selectedId changes
+  useEffect(() => {
+    const model = modelRef.current;
+    if (!model) return;
+    model.organs.forEach((org) => {
+      const isSelected = org.nodeId === selectedId;
+      org.meshes.forEach((mesh) => {
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        if (mat && 'emissiveIntensity' in mat) {
+          mat.emissiveIntensity = isSelected ? 0.58 : 0.18;
+        }
+      });
+    });
+  }, [selectedId, organList]);
 
-  const handleFocusOrgan = () => {
-    const pin = pins.find((p) => p.nodeId === selectedId);
-    if (!pin) return;
-    setAutoRotate(false);
-    setFocusTarget({ x: pin.x, y: pin.y });
-    setZoom(1.85);
-    setRotY(0);
-    setRotX(0);
+  // Main Three.js WebGL Scene Setup & Species Rebuild
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    } catch {
+      setWebglError('WebGL is unavailable in this browser context.');
+      return;
+    }
+    setWebglError(null);
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(container.clientWidth || 640, container.clientHeight || 420);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.localClippingEnabled = true;
+
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+
+    // Studio HDRI reflections via RoomEnvironment
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+
+    const camera = new THREE.PerspectiveCamera(
+      38,
+      (container.clientWidth || 640) / Math.max(1, container.clientHeight || 420),
+      0.1,
+      50
+    );
+    cameraRef.current = camera;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.enablePan = true;
+    controls.minDistance = 1.1;
+    controls.maxDistance = 11.5;
+    controls.autoRotate = autoRotate;
+    controls.autoRotateSpeed = 1.1;
+    controlsRef.current = controls;
+
+    // Cancel camera lerp if user starts dragging
+    const stopLerp = () => {
+      lerpGoalRef.current = null;
+    };
+    controls.addEventListener('start', stopLerp);
+
+    // Medical-atlas studio lighting rig (dark phosphor-teal stage + warm amber rim)
+    scene.add(new THREE.HemisphereLight('#c5e8f2', '#0b1822', 0.9));
+    const keyLight = new THREE.DirectionalLight('#fff6e5', 1.85);
+    keyLight.position.set(4, 6, 5);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight('#38bdf8', 0.72);
+    fillLight.position.set(-5, 2, -4);
+    scene.add(fillLight);
+    const rimLight = new THREE.DirectionalLight('#f59e0b', 0.65);
+    rimLight.position.set(0, -3, -5);
+    scene.add(rimLight);
+
+    // Subtle calibrated polar floor ring
+    const floorGroup = new THREE.Group();
+    floorGroup.position.y = species === 'zebrafish' ? -0.92 : species === 'dog' ? -1.32 : species === 'rabbit' ? -1.12 : -0.92;
+    const outerRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.05, 2.08, 64),
+      new THREE.MeshBasicMaterial({ color: '#f5a623', transparent: true, opacity: 0.28, side: THREE.DoubleSide })
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+    const innerRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.18, 1.2, 64),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.18, side: THREE.DoubleSide })
+    );
+    innerRing.rotation.x = -Math.PI / 2;
+    const grid = new THREE.PolarGridHelper(2.05, 8, 3, 64, '#1e3a4c', '#122836');
+    const gridMat = grid.material as THREE.Material;
+    gridMat.transparent = true;
+    gridMat.opacity = 0.25;
+    floorGroup.add(outerRing, innerRing, grid);
+    scene.add(floorGroup);
+
+    // Build real procedural 3D anatomy model
+    const tex = createTissueTextures();
+    const model = buildSpeciesAnatomy3D(species, tex);
+    modelRef.current = model;
+    scene.add(model.root);
+
+    // Attach sagittal clipping plane to internal + outer meshes
+    const clipPlane = clipPlaneRef.current;
+    model.root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mats = Array.isArray((obj as THREE.Mesh).material)
+          ? ((obj as THREE.Mesh).material as THREE.Material[])
+          : [(obj as THREE.Mesh).material as THREE.Material];
+        mats.forEach((mat) => {
+          mat.clippingPlanes = [clipPlane];
+          mat.clipShadows = false;
+        });
+      }
+    });
+
+    // Apply initial visibility & shell opacity
+    (Object.keys(layerVis) as AnatomyLayerKey[]).forEach((k) => {
+      model.layers[k].visible = layerVis[k];
+    });
+    const initOp = Math.max(0, Math.min(1, shellOpacity / 100));
+    model.skinMaterials.forEach((m) => {
+      m.opacity = initOp;
+      m.visible = initOp > 0.01;
+    });
+
+    camera.position.copy(model.defaultCameraPos);
+    controls.target.copy(model.defaultTarget);
+    controls.update();
+
+    setOrganList(model.organs.map((o) => ({ nodeId: o.nodeId, label: o.label })));
+
+    // Raycaster for direct 3D organ hover & click picking
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const pickableMeshes: THREE.Mesh[] = model.organs.flatMap((o) => o.meshes);
+    let pointerDownPos = { x: 0, y: 0 };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(pickableMeshes.filter((m) => m.visible && m.parent?.visible), false);
+      if (hits.length > 0) {
+        const hit = hits[0].object as THREE.Mesh;
+        renderer.domElement.style.cursor = 'pointer';
+        setHoveredOrgan({
+          label: hit.userData.organLabel || 'Organ',
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top,
+        });
+      } else {
+        renderer.domElement.style.cursor = 'grab';
+        setHoveredOrgan(null);
+      }
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (dist > 6) return; // Drag orbit, not a click
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(pickableMeshes.filter((m) => m.visible && m.parent?.visible), false);
+      if (hits.length > 0) {
+        const nodeId = hits[0].object.userData.nodeId as string;
+        const found = HUMAN_ATLAS_NODES.find((n) => n.id === nodeId);
+        const org = model.organs.find((o) => o.nodeId === nodeId);
+        if (found) {
+          setAutoRotate(false);
+          onSelectOrganRef.current(found);
+        }
+        if (org) {
+          const dir = camera.position.clone().sub(org.center).normalize();
+          if (dir.lengthSq() < 0.01) dir.set(0.3, 0.25, 1).normalize();
+          lerpGoalRef.current = {
+            target: org.center.clone(),
+            pos: org.center.clone().addScaledVector(dir, org.focusDistance),
+          };
+        }
+      }
+    };
+
+    renderer.domElement.addEventListener('pointermove', handlePointerMove);
+    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+    renderer.domElement.addEventListener('pointerup', handlePointerUp);
+
+    // Resize observer
+    const ro = new ResizeObserver(() => {
+      if (!container) return;
+      const w = container.clientWidth || 640;
+      const h = Math.max(1, container.clientHeight || 420);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+    ro.observe(container);
+
+    // Animation loop (beating heart + breathing lungs + smooth camera lerping)
+    let rafId = 0;
+    const clock = new THREE.Clock();
+    const animate = () => {
+      rafId = requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      // Physiological heartbeat (lub-dub curve)
+      if (model.heartGroup) {
+        const beatPhase = (t * 1.45) % 1;
+        const pulse =
+          Math.exp(-Math.pow((beatPhase - 0.14) / 0.055, 2)) * 0.08 +
+          Math.exp(-Math.pow((beatPhase - 0.3) / 0.06, 2)) * 0.045;
+        const s = 1 + pulse;
+        model.heartGroup.scale.set(s, s, s);
+      }
+
+      // Gentle lung respiration
+      if (model.lungsGroup) {
+        const breath = 1 + Math.sin(t * 1.8) * 0.032;
+        model.lungsGroup.scale.set(breath, breath, breath);
+      }
+
+      // Smooth focus camera lerp
+      const goal = lerpGoalRef.current;
+      if (goal) {
+        camera.position.lerp(goal.pos, 0.09);
+        controls.target.lerp(goal.target, 0.09);
+        if (camera.position.distanceTo(goal.pos) < 0.04 && controls.target.distanceTo(goal.target) < 0.04) {
+          lerpGoalRef.current = null;
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+      controls.removeEventListener('start', stopLerp);
+      renderer.domElement.removeEventListener('pointermove', handlePointerMove);
+      renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+      renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+      controls.dispose();
+      model.dispose();
+      tex.dispose();
+      envRT.dispose();
+      pmrem.dispose();
+      renderer.dispose();
+    };
+  }, [species]);
+
+  const setCameraPreset = (preset: 'lateral' | 'dorsal' | 'anterior' | 'focus' | 'reset') => {
+    const model = modelRef.current;
+    if (!model) return;
+    if (preset === 'reset' || preset === 'lateral') {
+      lerpGoalRef.current = {
+        pos: model.defaultCameraPos.clone(),
+        target: model.defaultTarget.clone(),
+      };
+      if (preset === 'reset') {
+        setSliceZ(100);
+        setShellOpacity(22);
+        setLayerVis(DEFAULT_LAYER_VISIBILITY);
+        setAutoRotate(true);
+      }
+    } else if (preset === 'dorsal') {
+      setAutoRotate(false);
+      lerpGoalRef.current = {
+        pos: new THREE.Vector3(0, 4.9, 0.6),
+        target: model.defaultTarget.clone(),
+      };
+    } else if (preset === 'anterior') {
+      setAutoRotate(false);
+      lerpGoalRef.current = {
+        pos: new THREE.Vector3(4.9, 0.8, 0.4),
+        target: model.defaultTarget.clone(),
+      };
+    } else if (preset === 'focus') {
+      const org = model.organs.find((o) => o.nodeId === selectedId);
+      if (org) {
+        setAutoRotate(false);
+        lerpGoalRef.current = {
+          target: org.center.clone(),
+          pos: org.center.clone().add(new THREE.Vector3(0.45, 0.35, org.focusDistance)),
+        };
+      }
+    }
   };
 
-  const handleReset = () => {
-    setRotY(0);
-    setRotX(0);
-    setZoom(1.0);
-    setFocusTarget(null);
+  const focusOrganChip = (nodeId: string) => {
+    const found = HUMAN_ATLAS_NODES.find((n) => n.id === nodeId);
+    const org = modelRef.current?.organs.find((o) => o.nodeId === nodeId);
+    if (found) onSelectOrgan(found);
+    if (org) {
+      setAutoRotate(false);
+      lerpGoalRef.current = {
+        target: org.center.clone(),
+        pos: org.center.clone().add(new THREE.Vector3(0.45, 0.35, org.focusDistance)),
+      };
+    }
   };
 
   return (
-    <div className="flex flex-col border border-[#19515a] bg-[#041d22] overflow-hidden">
-      {/* Top Bar: Species Switcher + 3D Orbit Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 bg-[#061d22] border-b border-[#19515a]">
-        <div className="flex flex-wrap items-center gap-1 text-[9px] font-mono">
-          <button
-            type="button"
-            onClick={() => onSwitchSpecies('human')}
-            className="ws-btn px-1.5 py-0.5 inline-flex items-center gap-1 text-[#72dce5] border-[#19515a]"
-            title="Return to full 147-mesh Human BodyParts3D/HuBMAP .glb 3D studio"
-          >
-            <ArrowLeft className="w-3 h-3" /> Human .GLB
-          </button>
-          {SPECIES_CATALOG.filter((s) => s.key !== 'human').map((sp) => (
-            <button
-              key={sp.key}
-              type="button"
-              onClick={() => onSwitchSpecies(sp.key)}
-              className={`px-1.5 py-0.5 border rounded-[2px] ${
-                sp.key === species
-                  ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
-                  : 'bg-[#0b1016] text-[#9fb3c8] border-[#263340] hover:border-[#F5A623]/60'
-              }`}
-            >
-              {sp.shortLabel}
-            </button>
-          ))}
-        </div>
+    <div
+      className={`relative w-full overflow-hidden border border-[#1E2E3F] bg-[#040B12] ${heightClass} ${
+        expanded ? 'min-h-[600px]' : ''
+      }`}
+      style={{
+        backgroundImage:
+          'radial-gradient(ellipse at 50% 42%, rgba(14, 116, 144, 0.24) 0%, rgba(7, 20, 32, 0.96) 58%, rgba(4, 11, 18, 1) 100%)',
+      }}
+    >
+      {/* WebGL Three.js Canvas Mount */}
+      <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={handleFocusOrgan}
-            className="ws-btn px-1.5 py-0.5 text-[9px] font-mono inline-flex items-center gap-1"
-            title="Focus zoom onto selected organ"
-          >
-            <Crosshair className="w-3 h-3 text-[#F5A623]" /> Focus
-          </button>
-          <button
-            type="button"
-            onClick={() => setAutoRotate((a) => !a)}
-            className="ws-btn p-1"
-            title={autoRotate ? 'Pause 360° 3D rotation' : 'Play 360° 3D rotation'}
-          >
-            {autoRotate ? <Pause className="w-3 h-3 text-[#F5A623]" /> : <Play className="w-3 h-3 text-[#6ee0b0]" />}
-          </button>
-          <button type="button" onClick={() => setZoom((z) => Math.min(2.2, z + 0.2))} className="ws-btn p-1" title="Zoom in">
-            <ZoomIn className="w-3 h-3" />
-          </button>
-          <button type="button" onClick={() => setZoom((z) => Math.max(0.75, z - 0.2))} className="ws-btn p-1" title="Zoom out">
-            <ZoomOut className="w-3 h-3" />
-          </button>
-          <button type="button" onClick={handleReset} className="ws-btn p-1" title="Reset 3D rotation & zoom">
-            <RotateCcw className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleExpand}
-            className="ws-btn-amber px-2 py-0.5 text-[9px] font-bold inline-flex items-center gap-1"
-            title={expanded ? 'Exit Full-Screen Theater (Esc)' : 'Expand Full-Screen Species Atlas'}
-          >
-            {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-            {expanded ? 'Exit' : 'Expand'}
-          </button>
+      {webglError && (
+        <div className="absolute inset-0 flex items-center justify-center bg-[#061019]/90 text-xs font-mono text-amber-300 px-4 text-center">
+          {webglError}
+        </div>
+      )}
+
+      {/* Top Left Species Header */}
+      <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5 flex-wrap max-w-[60%]">
+        <button
+          type="button"
+          onClick={() => onSwitchSpecies('human')}
+          className="pointer-events-auto flex items-center gap-1 px-2 py-1 text-[10px] font-mono border border-[#2C4558] bg-[#071520]/90 text-cyan-200 hover:border-[#F5A623] hover:text-[#F5A623] transition-colors"
+        >
+          <ArrowLeft className="w-3 h-3" />
+          Human 3D
+        </button>
+        <div className="px-2 py-1 bg-[#071520]/88 border border-[#1F3545] text-[10px] font-mono">
+          <span className="text-[#F5A623] font-semibold">{spMeta.shortLabel.toUpperCase()}</span>
+          <span className="text-slate-400 italic ml-1.5">{spMeta.scientific}</span>
         </div>
       </div>
 
-      {/* Main Seamless 3D Rotating Cutaway Stage */}
-      <div
-        onPointerDown={(e) => {
-          dragRef.current = { active: true, x: e.clientX, y: e.clientY };
-        }}
-        onPointerMove={(e) => {
-          if (!dragRef.current.active) return;
-          const dx = e.clientX - dragRef.current.x;
-          const dy = e.clientY - dragRef.current.y;
-          dragRef.current.x = e.clientX;
-          dragRef.current.y = e.clientY;
-          setAutoRotate(false);
-          setRotY((prev) => {
-            let next = prev + dx * 0.65;
-            if (next > 180) next -= 360;
-            if (next < -180) next += 360;
-            return next;
-          });
-          setRotX((prev) => Math.max(-28, Math.min(28, prev - dy * 0.35)));
-        }}
-        onPointerUp={() => { dragRef.current.active = false; }}
-        onPointerLeave={() => { dragRef.current.active = false; }}
-        onWheel={(e) => {
-          e.preventDefault();
-          setZoom((z) => Math.max(0.75, Math.min(2.2, z + (e.deltaY < 0 ? 0.12 : -0.12))));
-        }}
-        className={`relative w-full ${heightClass} flex items-center justify-center overflow-hidden select-none cursor-grab active:cursor-grabbing`}
-        style={{
-          background: 'radial-gradient(ellipse at 50% 48%, #0a3c45 0%, #041d22 62%, #021216 100%)',
-          perspective: '1150px',
-        }}
-      >
-        {/* Matching 3D Polar Calibration Floor Ring */}
-        <div
-          className="absolute bottom-[-24px] w-[520px] h-[520px] rounded-full pointer-events-none opacity-35"
-          style={{
-            backgroundImage:
-              'repeating-radial-gradient(circle, transparent 0, transparent 42px, rgba(30,108,120,0.65) 43px, transparent 44px), repeating-conic-gradient(from 0deg, rgba(30,108,120,0.35) 0deg 1deg, transparent 1deg 30deg)',
-            transform: `rotateX(76deg) rotateZ(${rotY}deg)`,
-          }}
-        />
-
-        {/* Rotating 3D Volumetric Specimen Container */}
-        <div
-          className="relative w-full h-full max-w-[820px] flex items-center justify-center p-2"
-          style={{
-            transform: `scale(${zoom}) translate(${panOffset.tx}%, ${panOffset.ty}%) rotateY(${displayYaw}deg) rotateX(${rotX}deg)`,
-            transformStyle: 'preserve-3d',
-            transition: dragRef.current.active ? 'none' : 'transform 120ms ease-out',
-          }}
+      {/* Top Right Camera Controls */}
+      <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1 flex-wrap justify-end">
+        <button
+          type="button"
+          onClick={() => setShowLayerDrawer((v) => !v)}
+          className={`flex items-center gap-1 px-2 py-1 text-[10px] font-mono border transition-colors ${
+            showLayerDrawer
+              ? 'border-[#F5A623] bg-[#2D1F0B] text-[#F5A623]'
+              : 'border-[#253B4B] bg-[#071520]/90 text-slate-200 hover:border-[#F5A623]'
+          }`}
+          title="Toggle anatomical layers, peel & slice"
         >
-          <div className="relative w-full aspect-[4/3] max-h-full" style={{ transformStyle: 'preserve-3d' }}>
-            {/* Feathered edge mask + lighten blend eliminates any rectangular card edge during 3D rotation! */}
-            <img
-              src={imgSrc}
-              alt={`${spMeta.label} (${spMeta.scientific}) 3D anatomical cutaway`}
-              draggable={false}
-              className="w-full h-full object-contain pointer-events-none"
-              style={{
-                transform: isBackSide ? 'scaleX(-1)' : 'none',
-                mixBlendMode: 'lighten',
-                WebkitMaskImage: 'radial-gradient(ellipse 74% 72% at 50% 50%, #000 58%, transparent 100%)',
-                maskImage: 'radial-gradient(ellipse 74% 72% at 50% 50%, #000 58%, transparent 100%)',
-                filter: 'drop-shadow(0 16px 30px rgba(0, 0, 0, 0.55))',
-              }}
-            />
+          <Layers className="w-3 h-3" />
+          Layers
+        </button>
+        <button
+          type="button"
+          onClick={() => setCameraPreset('lateral')}
+          className="px-1.5 py-1 text-[9.5px] font-mono border border-[#253B4B] bg-[#071520]/90 text-slate-300 hover:border-[#F5A623] hover:text-[#F5A623]"
+          title="Lateral view"
+        >
+          LAT
+        </button>
+        <button
+          type="button"
+          onClick={() => setCameraPreset('dorsal')}
+          className="px-1.5 py-1 text-[9.5px] font-mono border border-[#253B4B] bg-[#071520]/90 text-slate-300 hover:border-[#F5A623] hover:text-[#F5A623]"
+          title="Dorsal (top) view"
+        >
+          DOR
+        </button>
+        <button
+          type="button"
+          onClick={() => setCameraPreset('anterior')}
+          className="px-1.5 py-1 text-[9.5px] font-mono border border-[#253B4B] bg-[#071520]/90 text-slate-300 hover:border-[#F5A623] hover:text-[#F5A623]"
+          title="Anterior (front) view"
+        >
+          ANT
+        </button>
+        <button
+          type="button"
+          onClick={() => setCameraPreset('focus')}
+          className="flex items-center gap-1 px-1.5 py-1 text-[9.5px] font-mono border border-[#F5A623]/60 bg-[#2A1D0A]/90 text-[#F5A623] hover:bg-[#3A280D]"
+          title={`Zoom into ${selectedNode.name}`}
+        >
+          <Crosshair className="w-3 h-3" />
+          Focus
+        </button>
+        <button
+          type="button"
+          onClick={() => setAutoRotate((a) => !a)}
+          className={`flex items-center gap-1 px-1.5 py-1 text-[9.5px] font-mono border transition-colors ${
+            autoRotate
+              ? 'border-emerald-500/60 bg-emerald-950/60 text-emerald-300'
+              : 'border-[#253B4B] bg-[#071520]/90 text-slate-300 hover:border-[#F5A623]'
+          }`}
+          title="Toggle smooth 360° turntable rotation"
+        >
+          {autoRotate ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => setCameraPreset('reset')}
+          className="p-1 border border-[#253B4B] bg-[#071520]/90 text-slate-300 hover:border-[#F5A623]"
+          title="Reset camera, peel & slice"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onToggleExpand}
+          className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono border border-[#253B4B] bg-[#071520]/90 text-slate-200 hover:border-[#F5A623] hover:text-[#F5A623]"
+          title={expanded ? 'Exit Theater View' : 'Expand Theater View'}
+        >
+          {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+          {expanded ? 'Shrink' : 'Expand'}
+        </button>
+      </div>
 
-            {/* Elevated 3D Parallax Organ Hotspots */}
-            {pins.map((pin) => {
-              const node = HUMAN_ATLAS_NODES.find((n) => n.id === pin.nodeId);
-              if (!node) return null;
-              const isSel = pin.nodeId === selectedId;
-              const isHov = hoveredPin?.nodeId === pin.nodeId;
-              const leftPct = isBackSide ? 100 - pin.x : pin.x;
+      {/* Collapsible Left Layers, Peel & Sagittal Slice Drawer */}
+      {showLayerDrawer && (
+        <div className="absolute top-12 left-2.5 z-20 w-[196px] bg-[#06121C]/94 border border-[#23394A] p-2 space-y-2 text-[10px] font-mono shadow-xl">
+          <div className="flex items-center justify-between text-[9px] uppercase tracking-wider text-[#F5A623] font-semibold border-b border-[#1B2D3D] pb-1">
+            <span>Anatomical Layers</span>
+            <button
+              type="button"
+              onClick={() => setLayerVis(DEFAULT_LAYER_VISIBILITY)}
+              className="text-slate-400 hover:text-cyan-200 normal-case"
+            >
+              All On
+            </button>
+          </div>
+
+          <div className="space-y-1">
+            {ANATOMY_LAYERS.map((layer) => {
+              const on = layerVis[layer.key];
               return (
                 <button
-                  key={`${species}-${pin.nodeId}`}
+                  key={layer.key}
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectOrgan(node);
-                  }}
-                  onMouseEnter={() => setHoveredPin(pin)}
-                  onMouseLeave={() => setHoveredPin(null)}
-                  aria-label={`${pin.label} — ${spMeta.label}`}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 focus:outline-none"
-                  style={{
-                    left: `${leftPct}%`,
-                    top: `${pin.y}%`,
-                    transform: `translate(-50%, -50%) translateZ(${isSel ? pin.z + 14 : pin.z}px)`,
-                    zIndex: isSel || isHov ? 30 : 20,
-                  }}
+                  onClick={() => setLayerVis((prev) => ({ ...prev, [layer.key]: !prev[layer.key] }))}
+                  className={`w-full flex items-center justify-between px-1.5 py-1 border transition-colors ${
+                    on
+                      ? 'border-[#2B4659] bg-[#0B2030] text-slate-100'
+                      : 'border-[#152430] bg-[#050E16] text-slate-500'
+                  }`}
                 >
-                  {isSel && (
+                  <span className="flex items-center gap-1.5">
                     <span
-                      className="absolute inset-0 -m-2.5 rounded-full border-2 border-[#F5A623] animate-ping pointer-events-none"
-                      style={{ animationDuration: '1.8s' }}
+                      className="w-2 h-2 rounded-full inline-block"
+                      style={{ backgroundColor: on ? layer.color : '#334155' }}
                     />
-                  )}
-                  <span
-                    className={`flex items-center justify-center rounded-full font-mono font-bold text-[7.5px] leading-none transition-transform ${
-                      isSel
-                        ? 'w-5 h-5 scale-125 ring-2 ring-[#F5A623] text-[#071016]'
-                        : 'w-4 h-4 hover:scale-125 text-[#071016] border border-[#04181c]'
-                    }`}
-                    style={{
-                      backgroundColor: node.color,
-                      boxShadow: isSel
-                        ? `0 0 14px ${node.color}, 0 0 5px #F5A623`
-                        : `0 0 6px ${node.color}aa`,
-                    }}
-                  >
-                    {node.index}
+                    {layer.label}
                   </span>
-                  {(isSel || isHov) && (
-                    <span className="absolute left-full ml-1.5 top-1/2 -translate-y-1/2 whitespace-nowrap px-1.5 py-0.5 bg-[#04181c]/95 border border-[#F5A623] text-[#fde68a] font-mono text-[8px] font-bold shadow-lg pointer-events-none">
-                      {pin.label}
-                    </span>
-                  )}
+                  {on ? <Eye className="w-3 h-3 text-cyan-300" /> : <EyeOff className="w-3 h-3 text-slate-600" />}
                 </button>
               );
             })}
           </div>
-        </div>
 
-        {/* Honest provenance badge */}
-        <div className="absolute top-2 right-2 px-1.5 py-0.5 bg-[#04181c]/85 border border-[#19515a] text-[7.5px] font-mono text-[#72dce5] pointer-events-none">
-          360° TURNTABLE ATLAS · {isBackSide ? 'LEFT LATERAL' : 'RIGHT LATERAL'}
-        </div>
-
-        {/* Bottom-left active organ readout */}
-        <div className="absolute bottom-2 left-2 px-2 py-1 bg-[#04181c]/90 border border-[#19515a] pointer-events-none max-w-[280px]">
-          <div className="font-mono text-[9.5px] font-bold text-[#fde68a]">{displayLabel}</div>
-          <div className="font-mono text-[8px] text-[#72dce5]">
-            {spMeta.scientific} · Taxon {spMeta.taxonId} · Drag to rotate 360°
+          <div className="pt-1 border-t border-[#1B2D3D] space-y-1.5">
+            <div>
+              <div className="flex justify-between text-[9px] text-slate-300">
+                <span>Body Shell Peel</span>
+                <span className="text-[#F5A623]">{shellOpacity}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={85}
+                value={shellOpacity}
+                onChange={(e) => setShellOpacity(Number(e.target.value))}
+                className="w-full accent-[#F5A623] h-1 cursor-pointer"
+              />
+            </div>
+            <div>
+              <div className="flex justify-between text-[9px] text-slate-300">
+                <span>Sagittal Slice</span>
+                <span className="text-cyan-300">{sliceZ >= 99 ? 'Full' : `${sliceZ}%`}</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={sliceZ}
+                onChange={(e) => setSliceZ(Number(e.target.value))}
+                className="w-full accent-cyan-400 h-1 cursor-pointer"
+              />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Clean bottom metadata + telemetry bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 bg-[#061d22] border-t border-[#19515a] text-[8px] font-mono text-[#788b9e]">
-        <span>{spMeta.primaryUses}</span>
-        <span>Orbit {Math.round(rotY)}° · Tilt {Math.round(rotX)}° · Zoom {Math.round(zoom * 100)}%</span>
+      {/* Floating 3D Hover Tooltip */}
+      {hoveredOrgan && (
+        <div
+          className="pointer-events-none absolute z-30 px-2 py-0.5 text-[10px] font-mono bg-[#071824]/95 border border-[#F5A623] text-[#F5A623] whitespace-nowrap"
+          style={{ left: hoveredOrgan.x + 12, top: Math.max(8, hoveredOrgan.y - 24) }}
+        >
+          {hoveredOrgan.label} <span className="text-slate-400">· click to inspect</span>
+        </div>
+      )}
+
+      {/* Bottom Interactive Organ Strip + Species Switcher */}
+      <div className="absolute bottom-2 left-2.5 right-2.5 z-20 flex flex-col gap-1.5 pointer-events-none">
+        {/* Direct 1-click organ focus chips */}
+        <div className="flex items-center gap-1 flex-wrap pointer-events-auto">
+          {organList.map((org) => {
+            const active = org.nodeId === selectedId;
+            return (
+              <button
+                key={`${org.nodeId}-${org.label}`}
+                type="button"
+                onClick={() => focusOrganChip(org.nodeId)}
+                className={`px-1.5 py-0.5 text-[9.5px] font-mono border transition-colors ${
+                  active
+                    ? 'border-[#F5A623] bg-[#2E1F0A] text-[#F5A623] font-semibold'
+                    : 'border-[#1E3342] bg-[#06131E]/88 text-slate-300 hover:border-cyan-400 hover:text-cyan-200'
+                }`}
+              >
+                {org.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Bottom Status Bar */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="pointer-events-auto flex items-center gap-1 flex-wrap">
+            {SPECIES_CATALOG.filter((s) => s.key !== 'human').map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => onSwitchSpecies(s.key)}
+                className={`px-1.5 py-0.5 text-[9px] font-mono border transition-colors ${
+                  s.key === species
+                    ? 'border-[#F5A623] bg-[#2A1C0A] text-[#F5A623]'
+                    : 'border-[#1D303F] bg-[#06131E]/85 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {s.shortLabel}
+              </button>
+            ))}
+          </div>
+
+          <div className="px-2 py-0.5 text-[9px] font-mono bg-[#06131E]/88 border border-[#1B2F3D] text-cyan-300">
+            VIRTUAL 3D ANATOMY · WEBGL (THREE.JS) · <span className="text-slate-400">DRAG 360° · CLICK ORGAN</span>
+          </div>
+        </div>
       </div>
     </div>
   );
