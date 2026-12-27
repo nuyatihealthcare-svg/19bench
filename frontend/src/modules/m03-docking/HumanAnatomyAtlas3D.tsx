@@ -19,9 +19,12 @@ import type { TargetPanelRecord } from '../../types/module3';
 import { atlasReceptorToTargetPanel, HUMAN_ATLAS_NODES, type HumanAtlasNode } from './humanAtlasData';
 import {
   fetchOrganProteinsAndEnzymes,
+  getSpeciesOption,
   organProteinToTargetPanel,
+  SPECIES_CATALOG,
   type OrganProteinEntry,
   type ProteinCategory,
+  type SpeciesKey,
 } from './organProteomeService';
 import {
   ThreeHumanAtlas3D,
@@ -99,31 +102,40 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
   const [customGlbUrl, setCustomGlbUrl] = useState<string | null>(null);
   const [glbStatus, setGlbStatus] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState({ yawDeg: 0, dist: 4.9 });
-  const [liveProteinsByOrgan, setLiveProteinsByOrgan] = useState<Record<string, OrganProteinEntry[]>>({});
+  const [selectedSpecies, setSelectedSpecies] = useState<SpeciesKey>('human');
+  const [liveProteinsByKey, setLiveProteinsByKey] = useState<Record<string, OrganProteinEntry[]>>({});
   const [proteomeLoading, setProteomeLoading] = useState(false);
   const [proteomeSource, setProteomeSource] = useState<string | null>(null);
   const [proteomeError, setProteomeError] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
+
+  const activeSpecies = useMemo(() => getSpeciesOption(selectedSpecies), [selectedSpecies]);
 
   const selectedNode = useMemo(
     () => HUMAN_ATLAS_NODES.find((n) => n.id === selectedId) || HUMAN_ATLAS_NODES[0],
     [selectedId]
   );
 
-  // Reset category filter when switching organs
+  const proteomeKey = `${selectedSpecies}:${selectedNode.id}`;
+
+  // Reset category filter when switching organ or species
   useEffect(() => {
     setCategoryFilter('ALL');
     setProteomeError(null);
-    setProteomeSource(liveProteinsByOrgan[selectedId] ? `${liveProteinsByOrgan[selectedId].length} UniProt live` : null);
-  }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+    const cachedList = liveProteinsByKey[proteomeKey];
+    setProteomeSource(cachedList ? `${cachedList.length} ${activeSpecies.shortLabel} cached` : null);
+  }, [proteomeKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleFetchOrganProteome = async () => {
+  const handleFetchOrganProteome = async (speciesOverride?: SpeciesKey) => {
+    const spKey = speciesOverride || selectedSpecies;
+    const sp = getSpeciesOption(spKey);
+    const key = `${spKey}:${selectedNode.id}`;
     setProteomeLoading(true);
     setProteomeError(null);
     try {
-      const res = await fetchOrganProteinsAndEnzymes(selectedNode, 24);
-      setLiveProteinsByOrgan((prev) => ({ ...prev, [selectedNode.id]: res.entries }));
-      setProteomeSource(`${res.entries.length} ${res.source === 'CACHE_HIT' ? 'cached' : 'UniProt live'}`);
+      const res = await fetchOrganProteinsAndEnzymes(selectedNode, 24, spKey);
+      setLiveProteinsByKey((prev) => ({ ...prev, [key]: res.entries }));
+      setProteomeSource(`${res.entries.length} ${sp.shortLabel} (${res.source === 'CACHE_HIT' ? 'cached' : 'live'})`);
     } catch (err) {
       setProteomeError(err instanceof Error ? err.message : 'Failed to query UniProt REST.');
     } finally {
@@ -131,7 +143,7 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     }
   };
 
-  // Merge curated benchmark targets + live UniProt organ proteins/enzymes (deduped by UniProt ID)
+  // Merge curated Human benchmarks (only for Human) + live UniProt species proteins/enzymes
   const combinedProteins = useMemo(() => {
     const classifyCurated = (name: string, role: string): ProteinCategory => {
       const hay = `${name} ${role}`.toLowerCase();
@@ -156,28 +168,30 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
       onLoad: () => void;
     }> = [];
 
-    selectedNode.receptors.forEach((rec) => {
-      seen.add(rec.uniprot_id);
-      list.push({
-        key: `cur-${rec.gene}-${rec.uniprot_id}`,
-        gene: rec.gene,
-        name: rec.name,
-        uniprot_id: rec.uniprot_id,
-        pdb_or_af_id: rec.pdb_or_af_id,
-        structure_source: rec.structure_source,
-        resolution_a: rec.resolution_a,
-        category: classifyCurated(rec.name, rec.role),
-        desc: rec.role,
-        origin: 'CURATED',
-        onLoad: () => handleSelectReceptorAndClose(atlasReceptorToTargetPanel(selectedNode, rec)),
+    if (selectedSpecies === 'human') {
+      selectedNode.receptors.forEach((rec) => {
+        seen.add(rec.uniprot_id);
+        list.push({
+          key: `cur-${rec.gene}-${rec.uniprot_id}`,
+          gene: rec.gene,
+          name: rec.name,
+          uniprot_id: rec.uniprot_id,
+          pdb_or_af_id: rec.pdb_or_af_id,
+          structure_source: rec.structure_source,
+          resolution_a: rec.resolution_a,
+          category: classifyCurated(rec.name, rec.role),
+          desc: rec.role,
+          origin: 'CURATED',
+          onLoad: () => handleSelectReceptorAndClose(atlasReceptorToTargetPanel(selectedNode, rec)),
+        });
       });
-    });
+    }
 
-    (liveProteinsByOrgan[selectedNode.id] || []).forEach((p) => {
+    (liveProteinsByKey[proteomeKey] || []).forEach((p) => {
       if (seen.has(p.uniprot_id)) return;
       seen.add(p.uniprot_id);
       list.push({
-        key: `up-${p.uniprot_id}`,
+        key: `up-${selectedSpecies}-${p.uniprot_id}`,
         gene: p.gene,
         name: p.name,
         uniprot_id: p.uniprot_id,
@@ -187,12 +201,12 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
         category: p.category,
         desc: p.summary,
         origin: 'UNIPROT',
-        onLoad: () => handleSelectReceptorAndClose(organProteinToTargetPanel(selectedNode, p)),
+        onLoad: () => handleSelectReceptorAndClose(organProteinToTargetPanel(selectedNode, p, selectedSpecies)),
       });
     });
 
     return list;
-  }, [selectedNode, liveProteinsByOrgan]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedNode, selectedSpecies, liveProteinsByKey, proteomeKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const visibleProteins = useMemo(
     () => (categoryFilter === 'ALL' ? combinedProteins : combinedProteins.filter((p) => p.category === categoryFilter)),
@@ -560,16 +574,48 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
             </div>
           </div>
 
+          {/* Multi-Species Experimental Animal Switcher */}
+          <div className="space-y-1">
+            <div className="flex flex-wrap gap-1 text-[8px] font-mono">
+              {SPECIES_CATALOG.map((sp) => (
+                <button
+                  key={sp.key}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSpecies(sp.key);
+                    if (sp.key !== 'human' && !liveProteinsByKey[`${sp.key}:${selectedNode.id}`]) {
+                      handleFetchOrganProteome(sp.key);
+                    }
+                  }}
+                  title={`${sp.scientific} (taxon ${sp.taxonId}) — ${sp.primaryUses}`}
+                  className={`px-1.5 py-0.5 border rounded-[2px] ${
+                    selectedSpecies === sp.key
+                      ? 'bg-[#0B2A30] border-[#72dce5] text-[#72dce5] font-bold'
+                      : 'bg-[#0b1016] border-[#263340] text-[#9fb3c8] hover:border-[#72dce5]/60'
+                  }`}
+                >
+                  {sp.shortLabel}
+                </button>
+              ))}
+            </div>
+            <div className="px-2 py-1 bg-[#081b20] border border-[#19515a] text-[8.5px] font-mono text-[#b5c3d1] leading-snug">
+              <strong className="text-[#72dce5]">{activeSpecies.label}</strong>{' '}
+              <span className="italic text-[#788b9e]">({activeSpecies.scientific} · taxon {activeSpecies.taxonId})</span>
+              {' '}— {activeSpecies.primaryUses}{' '}
+              <span className="text-[#f6c465]">{activeSpecies.structureNote}</span>
+            </div>
+          </div>
+
           {/* Live UniProt REST Loader */}
           <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
             <button
               type="button"
               disabled={proteomeLoading}
-              onClick={handleFetchOrganProteome}
+              onClick={() => handleFetchOrganProteome()}
               className="ws-btn px-2 py-1 text-[9px] font-mono font-bold inline-flex items-center gap-1 border-[#72dce5]/60 text-[#72dce5] hover:bg-[#0B2A30] disabled:opacity-50"
             >
               <RefreshCw className={`w-3 h-3 ${proteomeLoading ? 'animate-spin' : ''}`} />
-              {proteomeLoading ? 'Querying UniProt…' : 'Fetch All Proteins & Enzymes'}
+              {proteomeLoading ? `Querying ${activeSpecies.shortLabel}…` : `Fetch All ${activeSpecies.shortLabel} Proteins & Enzymes`}
             </button>
             {proteomeSource && (
               <span className="px-1.5 py-0.5 text-[8px] font-mono ws-chip-ok">
