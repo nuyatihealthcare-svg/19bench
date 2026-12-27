@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   ArrowLeft,
+  Camera,
   Crosshair,
+  Film,
   Grid3x3,
   Maximize2,
   Minimize2,
@@ -13,9 +14,16 @@ import {
   Play,
   RotateCcw,
   SlidersHorizontal,
+  Trash2,
+  Upload,
 } from 'lucide-react';
 import { HUMAN_ATLAS_NODES, type HumanAtlasNode } from './humanAtlasData';
 import { getSpeciesOption, SPECIES_CATALOG, type SpeciesKey } from './organProteomeService';
+import {
+  loadCustomGLBFile,
+  loadSpeciesGLBCached,
+  type CameraKeyframe,
+} from './speciesAssetCache';
 
 export type AnimalSpeciesKey = Exclude<SpeciesKey, 'human'>;
 
@@ -23,7 +31,7 @@ interface SpeciesMeta3D {
   glbPath: string;
   triLabel: string;
   isDissected: boolean;
-  rotY: number; // default facing angle so head points slightly right-front
+  rotY: number;
   camPos: [number, number, number];
   organs: Array<{ nodeId: string; label: string; pos: [number, number, number]; color: string }>;
 }
@@ -132,6 +140,8 @@ const SPECIES_GLB_CONFIG: Record<AnimalSpeciesKey, SpeciesMeta3D> = {
   },
 };
 
+const KF_STORAGE_KEY = '19bench_m3_species_keyframes_v1';
+
 interface SpeciesAtlasViewProps {
   species: AnimalSpeciesKey;
   selectedId: string;
@@ -155,22 +165,47 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
   const cfg = SPECIES_GLB_CONFIG[species];
 
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const modelRootRef = useRef<THREE.Object3D | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
+  const loadedMeshesRef = useRef<THREE.Mesh[]>([]);
   const loadedMaterialsRef = useRef<THREE.MeshStandardMaterial[]>([]);
   const clipPlaneRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(0, 0, -1), 5.0));
   const lerpGoalRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  const targetOpacityRef = useRef<number>(cfg.isDissected ? 1 : 0.72);
+  const currentOpacityRef = useRef<number>(cfg.isDissected ? 1 : 0.72);
+  const targetSliceRef = useRef<number>(5.0);
+  const currentSliceRef = useRef<number>(5.0);
+  const invalidateRef = useRef<() => void>(() => {});
   const beaconMeshesRef = useRef<Array<{ nodeId: string; mesh: THREE.Mesh; ring: THREE.Mesh }>>([]);
   const pinElsRef = useRef<Record<string, HTMLButtonElement | null>>({});
+  const onSelectOrganRef = useRef(onSelectOrgan);
+  onSelectOrganRef.current = onSelectOrgan;
 
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [autoRotate, setAutoRotate] = useState<boolean>(true);
+  const [autoRotate, setAutoRotate] = useState<boolean>(false); // demand-driven by default so GPUs stay cool
   const [wireframe, setWireframe] = useState<boolean>(false);
   const [showControls, setShowControls] = useState<boolean>(false);
   const [opacityPct, setOpacityPct] = useState<number>(cfg.isDissected ? 100 : 72);
   const [slicePct, setSlicePct] = useState<number>(100);
   const [showPins, setShowPins] = useState<boolean>(true);
+  const [assetStats, setAssetStats] = useState<{ tris: string; named: number; customName?: string }>({
+    tris: cfg.triLabel,
+    named: 0,
+  });
+  const [keyframes, setKeyframes] = useState<CameraKeyframe[]>(() => {
+    try {
+      const raw = localStorage.getItem(`${KF_STORAGE_KEY}_${species}`);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isReplaying, setIsReplaying] = useState<boolean>(false);
+  const replayTimerRef = useRef<number | null>(null);
 
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
@@ -180,46 +215,149 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
     [selectedId]
   );
 
-  // Reset opacity default when switching species
+  // Load species keyframes from localStorage when switching species
   useEffect(() => {
-    setOpacityPct(cfg.isDissected ? 100 : 72);
+    try {
+      const raw = localStorage.getItem(`${KF_STORAGE_KEY}_${species}`);
+      setKeyframes(raw ? JSON.parse(raw) : []);
+    } catch {
+      setKeyframes([]);
+    }
+    const initOp = cfg.isDissected ? 100 : 72;
+    setOpacityPct(initOp);
+    targetOpacityRef.current = initOp / 100;
+    currentOpacityRef.current = initOp / 100;
     setSlicePct(100);
+    targetSliceRef.current = 5.0;
+    currentSliceRef.current = 5.0;
     setWireframe(false);
-  }, [species, cfg.isDissected]);
+    setAssetStats({ tris: cfg.triLabel, named: 0 });
+  }, [species, cfg.isDissected, cfg.triLabel]);
 
-  // Sync auto-rotate
+  // Sync auto-rotate & wake render loop
   useEffect(() => {
     if (controlsRef.current) controlsRef.current.autoRotate = autoRotate;
+    if (autoRotate) invalidateRef.current();
   }, [autoRotate]);
 
-  // Sync material opacity & wireframe
+  // Sync damped opacity target
   useEffect(() => {
-    const op = Math.max(0.08, Math.min(1, opacityPct / 100));
+    targetOpacityRef.current = Math.max(0.1, Math.min(1, opacityPct / 100));
+    invalidateRef.current();
+  }, [opacityPct]);
+
+  // Sync wireframe immediately
+  useEffect(() => {
     loadedMaterialsRef.current.forEach((mat) => {
       mat.wireframe = wireframe;
-      mat.transparent = op < 0.99;
-      mat.opacity = op;
-      mat.depthWrite = op > 0.55;
       mat.needsUpdate = true;
     });
-  }, [opacityPct, wireframe, loading]);
+    invalidateRef.current();
+  }, [wireframe]);
 
-  // Sync sagittal clipping plane
+  // Sync damped sagittal slice target
   useEffect(() => {
-    clipPlaneRef.current.constant = slicePct >= 99 ? 5.0 : -0.9 + (slicePct / 99) * 1.8;
+    targetSliceRef.current = slicePct >= 99 ? 5.0 : -0.9 + (slicePct / 99) * 1.8;
+    invalidateRef.current();
   }, [slicePct]);
 
-  // Highlight active beacon
+  // Highlight selected beacon & any matching named mesh in amber (#F5A623)
   useEffect(() => {
     beaconMeshesRef.current.forEach(({ nodeId, mesh, ring }) => {
       const active = nodeId === selectedId;
-      const scale = active ? 1.45 : 1.0;
-      mesh.scale.setScalar(scale);
-      ring.scale.setScalar(active ? 1.7 : 1.0);
+      mesh.scale.setScalar(active ? 1.45 : 1.0);
+      ring.scale.setScalar(active ? 1.65 : 1.0);
     });
-  }, [selectedId, loading]);
+    loadedMeshesRef.current.forEach((mesh) => {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const isMatch = Boolean(mesh.userData.organId && mesh.userData.organId === selectedId);
+      mats.forEach((m) => {
+        const sm = m as THREE.MeshStandardMaterial;
+        if (sm && 'emissive' in sm) {
+          if (isMatch) {
+            sm.emissive.set('#f5a623');
+            sm.emissiveIntensity = 0.42;
+          } else {
+            sm.emissive.set('#000000');
+            sm.emissiveIntensity = 0;
+          }
+        }
+      });
+    });
+    invalidateRef.current();
+  }, [selectedId, loading, assetStats.customName]);
 
-  // Main Three.js GLTFLoader Scene
+  const attachLoadedAsset = useCallback(
+    (root: THREE.Object3D, triCount: number, namedCount: number, customName?: string) => {
+      const scene = sceneRef.current;
+      if (!scene) return;
+
+      // Dispose previous root if any
+      if (modelRootRef.current) {
+        scene.remove(modelRootRef.current);
+        modelRootRef.current.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const m = obj as THREE.Mesh;
+            m.geometry?.dispose();
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            mats.forEach((mt) => mt?.dispose());
+          }
+        });
+      }
+
+      loadedMeshesRef.current = [];
+      loadedMaterialsRef.current = [];
+
+      root.rotation.y = cfg.rotY;
+      const box = new THREE.Box3().setFromObject(root);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const scale = 2.35 / maxDim;
+      root.scale.setScalar(scale);
+      root.position.sub(center.multiplyScalar(scale));
+      const scaledBox = new THREE.Box3().setFromObject(root);
+      root.position.y += -0.9 - scaledBox.min.y;
+
+      const initOp = targetOpacityRef.current;
+      const clipPlane = clipPlaneRef.current;
+
+      root.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          loadedMeshesRef.current.push(mesh);
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          mats.forEach((m) => {
+            const sm = m as THREE.MeshStandardMaterial;
+            if (sm) {
+              sm.clippingPlanes = [clipPlane];
+              sm.side = THREE.DoubleSide;
+              sm.transparent = initOp < 0.99;
+              sm.opacity = initOp;
+              sm.depthWrite = initOp > 0.55;
+              sm.wireframe = wireframe;
+              loadedMaterialsRef.current.push(sm);
+            }
+          });
+        }
+      });
+
+      scene.add(root);
+      modelRootRef.current = root;
+      setAssetStats({
+        tris: `${(triCount / 1000).toFixed(1)}K TRIS`,
+        named: namedCount,
+        customName,
+      });
+      invalidateRef.current();
+    },
+    [cfg.rotY, wireframe]
+  );
+
+  // Main Demand-Driven Three.js Scene
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -235,7 +373,6 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
 
     setLoading(true);
     setLoadError(null);
-    loadedMaterialsRef.current = [];
     beaconMeshesRef.current = [];
 
     const width = container.clientWidth || 640;
@@ -251,8 +388,8 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
+    sceneRef.current = scene;
 
-    // Studio HDRI reflections
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
@@ -263,19 +400,14 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.07;
+    controls.dampingFactor = 0.08;
     controls.minDistance = 1.1;
     controls.maxDistance = 9.0;
     controls.autoRotate = autoRotate;
-    controls.autoRotateSpeed = 1.05;
+    controls.autoRotateSpeed = 1.0;
     controls.target.set(0, 0.15, 0);
     controls.update();
     controlsRef.current = controls;
-
-    const stopLerp = () => {
-      lerpGoalRef.current = null;
-    };
-    controls.addEventListener('start', stopLerp);
 
     // Balanced medical-atlas lighting rig
     scene.add(new THREE.HemisphereLight('#e0f2fe', '#0f172a', 1.15));
@@ -309,11 +441,11 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
     floorGroup.add(outerRing, innerRing, grid);
     scene.add(floorGroup);
 
-    // 3D organ marker beacons (visible inside translucent X-ray / peel mode or hovering)
+    // 3D organ marker beacons
     const beaconGroup = new THREE.Group();
     cfg.organs.forEach((org) => {
       const m = new THREE.Mesh(
-        new THREE.SphereGeometry(0.055, 16, 12),
+        new THREE.SphereGeometry(0.052, 14, 10),
         new THREE.MeshStandardMaterial({
           color: org.color,
           emissive: org.color,
@@ -328,7 +460,7 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
       m.renderOrder = 20;
 
       const r = new THREE.Mesh(
-        new THREE.RingGeometry(0.075, 0.098, 24),
+        new THREE.RingGeometry(0.072, 0.094, 24),
         new THREE.MeshBasicMaterial({
           color: org.color,
           side: THREE.DoubleSide,
@@ -345,105 +477,12 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
     });
     scene.add(beaconGroup);
 
-    // Load real sculpted CC0 .glb model
-    let disposed = false;
-    let gltfRoot: THREE.Object3D | null = null;
-    const loader = new GLTFLoader();
-    loader.load(
-      cfg.glbPath,
-      (gltf) => {
-        if (disposed) return;
-        const root = gltf.scene;
-        gltfRoot = root;
-
-        // Normalize orientation & bounding box so every species sits neatly on the stage
-        root.rotation.y = cfg.rotY;
-        const box = new THREE.Box3().setFromObject(root);
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-
-        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const scale = 2.35 / maxDim;
-        root.scale.setScalar(scale);
-        root.position.sub(center.multiplyScalar(scale));
-        // Seat bottom cleanly on floor ring y = -0.92
-        const scaledBox = new THREE.Box3().setFromObject(root);
-        root.position.y += -0.9 - scaledBox.min.y;
-
-        const initOp = (cfg.isDissected ? 100 : 72) / 100;
-        const clipPlane = clipPlaneRef.current;
-
-        root.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) {
-            const mesh = obj as THREE.Mesh;
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            mats.forEach((m) => {
-              const sm = m as THREE.MeshStandardMaterial;
-              if (sm) {
-                sm.clippingPlanes = [clipPlane];
-                sm.side = THREE.DoubleSide;
-                sm.transparent = initOp < 0.99;
-                sm.opacity = initOp;
-                sm.depthWrite = initOp > 0.55;
-                loadedMaterialsRef.current.push(sm);
-              }
-            });
-          }
-        });
-
-        scene.add(root);
-        setLoading(false);
-      },
-      undefined,
-      (err) => {
-        if (disposed) return;
-        console.error('Failed to load GLB:', cfg.glbPath, err);
-        setLoadError(`Could not load 3D model (${cfg.glbPath}).`);
-        setLoading(false);
-      }
-    );
-
-    const ro = new ResizeObserver(() => {
-      if (!container) return;
-      const w = container.clientWidth || 640;
-      const h = Math.max(1, container.clientHeight || 420);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    });
-    ro.observe(container);
-
-    // Animation loop + real-time 3D-to-2D projected organ pins
+    // Demand-driven animation loop (sleeps cleanly when settled, zero React setState per frame)
     let rafId = 0;
+    let disposed = false;
     const proj = new THREE.Vector3();
-    const clock = new THREE.Clock();
 
-    const animate = () => {
-      rafId = requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
-
-      // Billboard beacon rings toward camera & pulse softly
-      beaconMeshesRef.current.forEach(({ nodeId, ring }) => {
-        ring.quaternion.copy(camera.quaternion);
-        const pulse = nodeId === selectedIdRef.current ? 1.55 + Math.sin(t * 4.5) * 0.2 : 0.95 + Math.sin(t * 2.2) * 0.08;
-        ring.scale.setScalar(pulse);
-      });
-
-      const goal = lerpGoalRef.current;
-      if (goal) {
-        camera.position.lerp(goal.pos, 0.09);
-        controls.target.lerp(goal.target, 0.09);
-        if (camera.position.distanceTo(goal.pos) < 0.03 && controls.target.distanceTo(goal.target) < 0.03) {
-          lerpGoalRef.current = null;
-        }
-      }
-
-      controls.update();
-      renderer.render(scene, camera);
-
-      // Update floating 2D DOM pins from exact 3D coordinates
+    const updatePins = () => {
       const cw = renderer.domElement.clientWidth;
       const ch = renderer.domElement.clientHeight;
       cfg.organs.forEach((org) => {
@@ -460,16 +499,150 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
         el.style.opacity = '1';
       });
     };
-    animate();
+
+    const renderFrame = () => {
+      if (disposed) return;
+      rafId = 0;
+
+      let needsMoreFrames = false;
+
+      // Damped opacity interpolation
+      const opDiff = targetOpacityRef.current - currentOpacityRef.current;
+      if (Math.abs(opDiff) > 0.004) {
+        currentOpacityRef.current += opDiff * 0.18;
+        const op = currentOpacityRef.current;
+        loadedMaterialsRef.current.forEach((mat) => {
+          mat.transparent = op < 0.99;
+          mat.opacity = op;
+          mat.depthWrite = op > 0.55;
+        });
+        needsMoreFrames = true;
+      }
+
+      // Damped sagittal slice plane interpolation
+      const sliceDiff = targetSliceRef.current - currentSliceRef.current;
+      if (Math.abs(sliceDiff) > 0.006) {
+        currentSliceRef.current += sliceDiff * 0.18;
+        clipPlaneRef.current.constant = currentSliceRef.current;
+        needsMoreFrames = true;
+      }
+
+      // Damped camera lerp
+      const goal = lerpGoalRef.current;
+      if (goal) {
+        camera.position.lerp(goal.pos, 0.12);
+        controls.target.lerp(goal.target, 0.12);
+        if (camera.position.distanceTo(goal.pos) < 0.02 && controls.target.distanceTo(goal.target) < 0.02) {
+          camera.position.copy(goal.pos);
+          controls.target.copy(goal.target);
+          lerpGoalRef.current = null;
+        } else {
+          needsMoreFrames = true;
+        }
+      }
+
+      // Billboard beacons
+      beaconMeshesRef.current.forEach(({ ring }) => {
+        ring.quaternion.copy(camera.quaternion);
+      });
+
+      const changed = controls.update();
+      if (changed || controls.autoRotate) {
+        needsMoreFrames = true;
+      }
+
+      renderer.render(scene, camera);
+      updatePins();
+
+      if (needsMoreFrames) {
+        rafId = requestAnimationFrame(renderFrame);
+      }
+    };
+
+    const invalidate = () => {
+      if (disposed || rafId !== 0) return;
+      rafId = requestAnimationFrame(renderFrame);
+    };
+    invalidateRef.current = invalidate;
+
+    const onControlChange = () => invalidate();
+    const onControlStart = () => {
+      lerpGoalRef.current = null;
+      invalidate();
+    };
+    controls.addEventListener('change', onControlChange);
+    controls.addEventListener('start', onControlStart);
+
+    // Raycasted picking for named-layer Blender .GLB meshes (userData.organId)
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downPos = { x: 0, y: 0 };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      downPos = { x: e.clientX, y: e.clientY };
+    };
+    const handlePointerUp = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) return;
+      const namedMeshes = loadedMeshesRef.current.filter((m) => Boolean(m.userData.organId));
+      if (namedMeshes.length === 0) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(namedMeshes, false);
+      if (hits.length > 0) {
+        const organId = hits[0].object.userData.organId as string;
+        const found = HUMAN_ATLAS_NODES.find((n) => n.id === organId);
+        if (found) {
+          onSelectOrganRef.current(found);
+          invalidate();
+        }
+      }
+    };
+    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+    renderer.domElement.addEventListener('pointerup', handlePointerUp);
+
+    // Load cached GLB (0ms on revisit!)
+    loadSpeciesGLBCached(cfg.glbPath)
+      .then((asset) => {
+        if (disposed) return;
+        attachLoadedAsset(asset.scene, asset.triangleCount, asset.namedOrganMeshes);
+        setLoading(false);
+        invalidate();
+      })
+      .catch((err) => {
+        if (disposed) return;
+        console.error('Failed to load GLB:', cfg.glbPath, err);
+        setLoadError(`Could not load 3D model (${cfg.glbPath}).`);
+        setLoading(false);
+      });
+
+    const ro = new ResizeObserver(() => {
+      if (!container) return;
+      const w = container.clientWidth || 640;
+      const h = Math.max(1, container.clientHeight || 420);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      invalidate();
+    });
+    ro.observe(container);
+
+    // Render initial frame
+    invalidate();
 
     return () => {
       disposed = true;
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
+      if (replayTimerRef.current) window.clearTimeout(replayTimerRef.current);
       ro.disconnect();
-      controls.removeEventListener('start', stopLerp);
+      controls.removeEventListener('change', onControlChange);
+      controls.removeEventListener('start', onControlStart);
+      renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+      renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       controls.dispose();
-      if (gltfRoot) {
-        gltfRoot.traverse((obj) => {
+      if (modelRootRef.current) {
+        modelRootRef.current.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const m = obj as THREE.Mesh;
             m.geometry?.dispose();
@@ -477,12 +650,29 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
             mats.forEach((mt) => mt?.dispose());
           }
         });
+        modelRootRef.current = null;
       }
       envRT.dispose();
       pmrem.dispose();
       renderer.dispose();
     };
   }, [species]);
+
+  const handleUploadCustomGLB = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const asset = await loadCustomGLBFile(file);
+      attachLoadedAsset(asset.scene, asset.triangleCount, asset.namedOrganMeshes, file.name);
+    } catch {
+      setLoadError(`Invalid .GLB file: ${file.name}`);
+    } finally {
+      setLoading(false);
+      e.target.value = '';
+    }
+  };
 
   const setCameraPreset = (preset: 'lateral' | 'dorsal' | 'anterior' | 'focus' | 'reset') => {
     if (preset === 'reset' || preset === 'lateral') {
@@ -494,7 +684,7 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
         setOpacityPct(cfg.isDissected ? 100 : 72);
         setSlicePct(100);
         setWireframe(false);
-        setAutoRotate(true);
+        setAutoRotate(false);
       }
     } else if (preset === 'dorsal') {
       setAutoRotate(false);
@@ -510,6 +700,7 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
         lerpGoalRef.current = { target, pos: target.clone().add(new THREE.Vector3(0.4, 0.35, 1.9)) };
       }
     }
+    invalidateRef.current();
   };
 
   const handleOrganClick = (nodeId: string) => {
@@ -520,6 +711,65 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
       setAutoRotate(false);
       const target = new THREE.Vector3(...org.pos);
       lerpGoalRef.current = { target, pos: target.clone().add(new THREE.Vector3(0.4, 0.35, 1.9)) };
+      invalidateRef.current();
+    }
+  };
+
+  const saveKeyframe = () => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
+    const kf: CameraKeyframe = {
+      id: `KF-${Date.now()}`,
+      label: `KF ${keyframes.length + 1} · ${selectedNode.name}`,
+      camPos: [Number(cam.position.x.toFixed(2)), Number(cam.position.y.toFixed(2)), Number(cam.position.z.toFixed(2))],
+      target: [Number(ctrl.target.x.toFixed(2)), Number(ctrl.target.y.toFixed(2)), Number(ctrl.target.z.toFixed(2))],
+      opacityPct,
+      slicePct,
+      organId: selectedId,
+      timestamp: new Date().toISOString(),
+    };
+    const next = [...keyframes, kf];
+    setKeyframes(next);
+    try {
+      localStorage.setItem(`${KF_STORAGE_KEY}_${species}`, JSON.stringify(next));
+    } catch {
+      /* ignore quota */
+    }
+  };
+
+  const replayKeyframes = () => {
+    if (keyframes.length === 0 || isReplaying) return;
+    setAutoRotate(false);
+    setIsReplaying(true);
+    const step = (idx: number) => {
+      if (idx >= keyframes.length) {
+        setIsReplaying(false);
+        return;
+      }
+      const kf = keyframes[idx];
+      lerpGoalRef.current = {
+        pos: new THREE.Vector3(...kf.camPos),
+        target: new THREE.Vector3(...kf.target),
+      };
+      setOpacityPct(kf.opacityPct);
+      setSlicePct(kf.slicePct);
+      const found = HUMAN_ATLAS_NODES.find((n) => n.id === kf.organId);
+      if (found) onSelectOrgan(found);
+      invalidateRef.current();
+      replayTimerRef.current = window.setTimeout(() => step(idx + 1), 1600);
+    };
+    step(0);
+  };
+
+  const clearKeyframes = () => {
+    if (replayTimerRef.current) window.clearTimeout(replayTimerRef.current);
+    setIsReplaying(false);
+    setKeyframes([]);
+    try {
+      localStorage.removeItem(`${KF_STORAGE_KEY}_${species}`);
+    } catch {
+      /* ignore */
     }
   };
 
@@ -533,6 +783,15 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
           'radial-gradient(ellipse at 50% 44%, rgba(14, 116, 144, 0.24) 0%, rgba(7, 20, 32, 0.96) 58%, rgba(4, 11, 18, 1) 100%)',
       }}
     >
+      {/* Hidden Custom Named-Layer GLB File Picker */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".glb,.gltf"
+        onChange={handleUploadCustomGLB}
+        className="hidden"
+      />
+
       {/* WebGL Three.js Canvas Mount */}
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
@@ -569,7 +828,7 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#040B12]/70 gap-2">
           <div className="w-7 h-7 border-2 border-[#F5A623]/30 border-t-[#F5A623] rounded-full animate-spin" />
           <div className="text-[10px] font-mono text-cyan-200">
-            Loading sculpted 3D GLB ({spMeta.shortLabel} · {cfg.triLabel})…
+            Loading 3D GLB ({spMeta.shortLabel} · {assetStats.tris})…
           </div>
         </div>
       )}
@@ -606,7 +865,7 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
               ? 'border-[#F5A623] bg-[#2D1F0B] text-[#F5A623]'
               : 'border-[#253B4B] bg-[#071520]/90 text-slate-200 hover:border-[#F5A623]'
           }`}
-          title="Peel/X-Ray opacity, Sagittal slice & pin controls"
+          title="Peel/X-Ray opacity, Sagittal slice, Keyframes & Custom .GLB import"
         >
           <SlidersHorizontal className="w-3 h-3" />
           View
@@ -649,7 +908,7 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
               ? 'border-emerald-500/60 bg-emerald-950/60 text-emerald-300'
               : 'border-[#253B4B] bg-[#071520]/90 text-slate-300'
           }`}
-          title="Toggle 360° turntable rotation"
+          title="Toggle continuous 360° turntable (idle sleeps GPU when off)"
         >
           {autoRotate ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
         </button>
@@ -671,12 +930,12 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
         </button>
       </div>
 
-      {/* Collapsible Shader & Slice Drawer */}
+      {/* Collapsible Shader, Slice, Custom GLB & Keyframe Drawer */}
       {showControls && (
-        <div className="absolute top-12 left-2.5 z-20 w-[196px] bg-[#06121C]/95 border border-[#23394A] p-2.5 space-y-2.5 text-[10px] font-mono shadow-xl">
+        <div className="absolute top-12 left-2.5 z-20 w-[212px] bg-[#06121C]/95 border border-[#23394A] p-2.5 space-y-2.5 text-[10px] font-mono shadow-xl">
           <div>
             <div className="flex justify-between text-[9px] text-slate-300 mb-0.5">
-              <span>X-Ray / Opacity</span>
+              <span>X-Ray / Peel</span>
               <span className="text-[#F5A623]">{opacityPct}%</span>
             </div>
             <input
@@ -727,6 +986,55 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
               Pins {showPins ? 'ON' : 'OFF'}
             </button>
           </div>
+
+          {/* Blender Named-Layer GLB Import */}
+          <div className="pt-2 border-t border-[#1B2D3D] space-y-1">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full flex items-center justify-center gap-1.5 py-1 border border-cyan-500/40 bg-[#082030] text-cyan-200 hover:border-[#F5A623] hover:text-[#F5A623] text-[9px]"
+            >
+              <Upload className="w-3 h-3" />
+              Import Named-Layer .GLB
+            </button>
+            <div className="text-[8.5px] text-slate-400 leading-tight">
+              Maps <span className="text-cyan-300">organ_*</span>, <span className="text-cyan-300">bone_*</span>,{' '}
+              <span className="text-cyan-300">vessel_*</span> meshes (Meshopt ready).
+            </div>
+          </div>
+
+          {/* Keyframe Capture / Replay for RUN-M3-k */}
+          <div className="pt-2 border-t border-[#1B2D3D] space-y-1.5">
+            <div className="flex items-center justify-between text-[9px] text-[#F5A623]">
+              <span className="flex items-center gap-1">
+                <Film className="w-3 h-3" />
+                Keyframes ({keyframes.length})
+              </span>
+              {keyframes.length > 0 && (
+                <button type="button" onClick={clearKeyframes} className="text-slate-500 hover:text-rose-400">
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={saveKeyframe}
+                className="flex-1 flex items-center justify-center gap-1 py-1 border border-[#F5A623]/50 bg-[#2A1C0A] text-[#F5A623] hover:bg-[#3A270D] text-[9px]"
+              >
+                <Camera className="w-3 h-3" />
+                Save
+              </button>
+              <button
+                type="button"
+                disabled={keyframes.length === 0 || isReplaying}
+                onClick={replayKeyframes}
+                className="flex-1 py-1 border border-emerald-500/40 bg-emerald-950/50 text-emerald-200 disabled:opacity-40 text-[9px]"
+              >
+                {isReplaying ? 'Playing…' : 'Replay'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -769,8 +1077,12 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
             ))}
           </div>
           <div className="px-2 py-0.5 text-[9px] font-mono bg-[#06131E]/88 border border-[#1B2F3D] text-cyan-300">
-            {cfg.isDissected ? 'SCULPTED 3D GLB ANATOMY' : 'SCULPTED 3D GLB + X-RAY PINS'} ·{' '}
-            <span className="text-[#F5A623]">{cfg.triLabel}</span> · CC0 1.0
+            {assetStats.customName
+              ? `CUSTOM GLB · ${assetStats.named} NAMED MESHES`
+              : cfg.isDissected
+                ? 'DEMAND-RENDER 3D GLB'
+                : 'DEMAND-RENDER 3D SHELL + PINS'}{' '}
+            · <span className="text-[#F5A623]">{assetStats.tris}</span> · MESHOPT READY
           </div>
         </div>
       </div>
