@@ -32,6 +32,7 @@ import {
   type BodySex,
   type CameraPresetKey,
 } from './ThreeHumanAtlas3D';
+import { SpeciesAtlasView } from './SpeciesAtlasView';
 
 interface HumanAnatomyAtlas3DProps {
   onSelectReceptor: (target: TargetPanelRecord) => void;
@@ -126,14 +127,15 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     setProteomeSource(cachedList ? `${cachedList.length} ${activeSpecies.shortLabel} cached` : null);
   }, [proteomeKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleFetchOrganProteome = async (speciesOverride?: SpeciesKey) => {
+  const handleFetchOrganProteome = async (speciesOverride?: SpeciesKey, nodeOverride?: HumanAtlasNode) => {
     const spKey = speciesOverride || selectedSpecies;
     const sp = getSpeciesOption(spKey);
-    const key = `${spKey}:${selectedNode.id}`;
+    const targetNode = nodeOverride || selectedNode;
+    const key = `${spKey}:${targetNode.id}`;
     setProteomeLoading(true);
     setProteomeError(null);
     try {
-      const res = await fetchOrganProteinsAndEnzymes(selectedNode, 24, spKey);
+      const res = await fetchOrganProteinsAndEnzymes(targetNode, 24, spKey);
       setLiveProteinsByKey((prev) => ({ ...prev, [key]: res.entries }));
       setProteomeSource(`${res.entries.length} ${sp.shortLabel} (${res.source === 'CACHE_HIT' ? 'cached' : 'live'})`);
     } catch (err) {
@@ -306,7 +308,29 @@ export const HumanAnatomyAtlas3D: React.FC<HumanAnatomyAtlas3DProps> = ({ onSele
     onSelectReceptor(target);
   };
 
-  const renderViewport = (heightClass: string) => (
+  const renderViewport = (heightClass: string) =>
+    selectedSpecies !== 'human' ? (
+      <SpeciesAtlasView
+        species={selectedSpecies}
+        selectedId={selectedId}
+        onSelectOrgan={(node) => {
+          setSelectedId(node.id);
+          setRightTab('receptors');
+          if (!liveProteinsByKey[`${selectedSpecies}:${node.id}`]) {
+            handleFetchOrganProteome(selectedSpecies, node);
+          }
+        }}
+        onSwitchSpecies={(sp) => {
+          setSelectedSpecies(sp);
+          if (sp !== 'human' && !liveProteinsByKey[`${sp}:${selectedNode.id}`]) {
+            handleFetchOrganProteome(sp);
+          }
+        }}
+        expanded={expanded}
+        onToggleExpand={() => setExpanded((e) => !e)}
+        heightClass={heightClass}
+      />
+    ) : (
     <div className="flex flex-col border border-[#19515a] bg-[#041d22] overflow-hidden">
       {/* Row 1: Camera Presets + Utility Actions */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 bg-[#061d22] border-b border-[#19515a]">
