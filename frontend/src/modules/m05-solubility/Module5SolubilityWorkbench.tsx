@@ -32,6 +32,8 @@ import {
   DEFAULT_SOLVENTS,
   evaluateWetLabSample,
   getMethodEngineEvaluation,
+  guessIonizationFromSmiles,
+  isSmilesQuery,
   parseWetLabProtocol,
   resolveCompoundForSolubility,
   runSolubilitySimulation,
@@ -291,21 +293,136 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
       pka1: hit.pka1Guess,
       pka2: hit.pka2Guess,
     }));
+    const srcLabel =
+      hit.source === 'SMILES_LOCAL'
+        ? 'Local SMILES Estimator'
+        : hit.source === 'MODULE_2'
+        ? `Module 2 (${hit.sourceId})`
+        : hit.source === 'MODULE_1'
+        ? `Module 1 (${hit.sourceId})`
+        : `${hit.source}:${hit.sourceId}`;
     setBanner(
-      `Auto-filled "${hit.name}" (${hit.source}:${hit.sourceId}): MW ${hit.mw}, cLogP ${hit.logP != null ? hit.logP : 'unchanged'}, Ionization ${hit.ionizableGuess}. Verify experimental Tm & pKa.`
+      `Auto-filled "${hit.name}" (${srcLabel}): MW ${hit.mw}, cLogP ${hit.logP != null ? hit.logP : 'unchanged'}, Ionization ${hit.ionizableGuess}. Verify experimental Tm & pKa.`
     );
+  };
+
+  const priorModuleEntities = useMemo(() => {
+    const items: Array<{
+      id: string;
+      badge: string;
+      name: string;
+      source: 'MODULE_1' | 'MODULE_2';
+      role?: string;
+      smiles?: string;
+      mw?: number;
+      logP?: number | null;
+      formula?: string;
+    }> = [];
+
+    for (const m of m2List) {
+      const name = m.identity?.common_name || m.identity?.iupac_name || m.mol_id;
+      const roleShort =
+        m.role_classification === 'EXCIPIENT'
+          ? 'EXC'
+          : m.role_classification === 'COFORMER'
+          ? 'COF'
+          : m.role_classification === 'BOTANICAL_MARKER'
+          ? 'BOT'
+          : m.role_classification === 'INTERMEDIATE'
+          ? 'INT'
+          : 'API';
+      items.push({
+        id: m.mol_id,
+        badge: m.identity?.salt_form ? `${m.mol_id} · SALT` : `${m.mol_id} · ${roleShort}`,
+        name,
+        source: 'MODULE_2',
+        role: m.role_classification,
+        smiles: m.identity?.canonical_smiles || '',
+        mw: m.props?.mw,
+        logP: m.props?.clogp ?? null,
+        formula: m.identity?.formula || '—',
+      });
+    }
+
+    const m1Candidates = ledger.module_1_scope?.candidates || [];
+    for (const c of m1Candidates) {
+      const apiName = (c.fields?.api_or_extract || '').trim();
+      if (!apiName) continue;
+      // Avoid duplicating if the exact same name is already in Module 2
+      if (items.some((x) => x.name.toLowerCase() === apiName.toLowerCase())) continue;
+      items.push({
+        id: c.ps_id,
+        badge: `M1 · ${c.ps_id}`,
+        name: apiName,
+        source: 'MODULE_1',
+        role: 'API_DRUG',
+      });
+    }
+
+    return items;
+  }, [m2List, ledger.module_1_scope]);
+
+  const handleImportPriorEntity = async (item: (typeof priorModuleEntities)[number]) => {
+    setCompoundHits([]);
+    if (item.source === 'MODULE_2' && item.mw && Number.isFinite(item.mw)) {
+      const ion = guessIonizationFromSmiles(item.smiles || '');
+      const cat: SampleCategory = item.role === 'EXCIPIENT' ? 'EXCIPIENT' : 'API';
+      setInputs((prev) => ({
+        ...prev,
+        sampleCategory: cat,
+        sampleName: item.name,
+        smiles: item.smiles || '',
+        mw: Number(item.mw),
+        logP: item.logP != null && Number.isFinite(item.logP) ? Number(item.logP) : prev.logP,
+        ionizableType: ion.type,
+        pka1: ion.pka1,
+        pka2: ion.pka2,
+      }));
+      setBanner(
+        `Imported "${item.name}" from Module 2 (${item.id}): MW ${item.mw}, cLogP ${item.logP ?? '—'}, Ionization ${ion.type}.`
+      );
+      return;
+    }
+    // Module 1 entry (name only) -> resolve live via PubChem/ChEMBL
+    setInputs((prev) => ({ ...prev, sampleName: item.name }));
+    setResolvingSample(true);
+    try {
+      const hits = await resolveCompoundForSolubility(item.name);
+      if (hits.length > 0) {
+        applyCompoundHit(hits[0]);
+      } else {
+        setBanner(`Imported "${item.name}" from Module 1 (${item.id}). No live PubChem/ChEMBL match — enter MW, cLogP & Tm manually.`);
+      }
+    } finally {
+      setResolvingSample(false);
+    }
   };
 
   const handleFindAndAutoFill = async () => {
     const q = inputs.sampleName.trim();
     if (!q) return;
+
+    // 1. Direct match against Module 2 ligand IDs (L-1, L-2) or Module 1 PS-k IDs
+    const priorMatch = priorModuleEntities.find(
+      (e) => e.id.toLowerCase() === q.toLowerCase()
+    );
+    if (priorMatch) {
+      await handleImportPriorEntity(priorMatch);
+      return;
+    }
+
+    // 2. Live PubChem / ChEMBL lookup (supports compound names AND raw pasted SMILES with local fallback)
     setResolvingSample(true);
     setBanner(null);
     setCompoundHits([]);
     try {
       const hits = await resolveCompoundForSolubility(q);
       if (hits.length === 0) {
-        setBanner(`No live compound match found for "${q}" in PubChem or ChEMBL — enter MW, cLogP, and Tm manually.`);
+        setBanner(
+          isSmilesQuery(q)
+            ? `Could not parse SMILES "${q.slice(0, 32)}" — check brackets/ring closures or enter MW, cLogP, and Tm manually.`
+            : `No live compound match found for "${q}" in PubChem or ChEMBL — try pasting its SMILES or enter MW, cLogP, and Tm manually.`
+        );
         return;
       }
       setCompoundHits(hits);
@@ -584,12 +701,19 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-[#788b9e] block text-[8.5px]">SAMPLE NAME (PUBCHEM + CHEMBL AUTO-FILL)</label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[#788b9e] block text-[8.5px]">SAMPLE NAME, SMILES, OR M1/M2 LIGAND</label>
+                      {isSmilesQuery(inputs.sampleName) && (
+                        <span className="px-1.5 py-0.5 text-[7px] border border-[#F5A623]/60 text-[#F5A623] bg-[#F5A623]/10 font-bold">
+                          SMILES DETECTED
+                        </span>
+                      )}
+                    </div>
                     <div className="flex gap-1.5">
                       <input
-                        title="Type any compound name (e.g. beta-sitosterol, Ibuprofen, Metformin) and click Find & Auto-Fill to populate real MW, cLogP, SMILES & ionization"
+                        title="Type a compound name (e.g. beta-sitosterol), paste a SMILES string (e.g. CC(=O)Oc1ccccc1C(=O)O), or type a Module 2 ID (e.g. L-1) and click Find"
                         type="text"
-                        placeholder="e.g., beta-sitosterol, Acetaminophen…"
+                        placeholder="Name, paste SMILES, or L-1…"
                         value={inputs.sampleName}
                         onChange={(e) => setInputs((p) => ({ ...p, sampleName: e.target.value }))}
                         onKeyDown={(e) => e.key === 'Enter' && handleFindAndAutoFill()}
@@ -599,12 +723,63 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
                         type="button"
                         disabled={resolvingSample}
                         onClick={handleFindAndAutoFill}
-                        title="Fetch real MW, XLogP/ALogP, SMILES, and ionization guess live from PubChem & ChEMBL"
+                        title="Resolve compound name via PubChem/ChEMBL, resolve pasted SMILES (with local calculator fallback), or load M1/M2 ID"
                         className="px-2.5 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870] text-[8.5px] shrink-0 flex items-center gap-1 disabled:opacity-50"
                       >
                         <Search className="w-3 h-3" /> {resolvingSample ? 'Live…' : 'Find'}
                       </button>
                     </div>
+
+                    {priorModuleEntities.length > 0 && (
+                      <div className="space-y-1 pt-0.5">
+                        <div className="text-[7.5px] text-[#788b9e] uppercase tracking-wider">
+                          From Earlier Modules (M1 / M2)
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {priorModuleEntities.map((item) => {
+                            const isActive =
+                              inputs.sampleName.toLowerCase() === item.name.toLowerCase() ||
+                              (Boolean(item.smiles) && inputs.smiles === item.smiles);
+                            return (
+                              <button
+                                key={`${item.source}_${item.id}`}
+                                type="button"
+                                disabled={resolvingSample}
+                                onClick={() => handleImportPriorEntity(item)}
+                                title={`1-click load "${item.name}" from ${item.source === 'MODULE_2' ? `Module 2 (${item.id})` : `Module 1 (${item.id})`}${item.mw ? ` · MW ${item.mw}` : ''}${item.logP != null ? ` · cLogP ${item.logP}` : ''}`}
+                                className={`px-1.5 py-0.5 text-[7.5px] border transition-colors flex items-center gap-1 max-w-full ${
+                                  isActive
+                                    ? 'border-[#F5A623] bg-[#F5A623]/15 text-[#F5A623] font-semibold'
+                                    : item.source === 'MODULE_2'
+                                    ? 'border-[#2d4052] bg-[#0b131b] text-[#c7d4e2] hover:border-[#F5A623]'
+                                    : 'border-violet-500/35 bg-violet-950/20 text-violet-200 hover:border-violet-400'
+                                }`}
+                              >
+                                <span className="font-bold opacity-80 shrink-0">{item.badge}</span>
+                                <span className="truncate max-w-[110px]">{item.name}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {inputs.smiles && (
+                      <div className="flex items-center justify-between gap-1.5 px-1.5 py-1 bg-[#070e14] border border-[#223240] text-[7.5px]">
+                        <div className="min-w-0 truncate">
+                          <span className="text-[#788b9e] mr-1">SMILES:</span>
+                          <span className="text-cyan-300 font-mono">{inputs.smiles}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setInputs((p) => ({ ...p, smiles: '' }))}
+                          title="Clear attached SMILES"
+                          className="text-[#788b9e] hover:text-rose-300 shrink-0 px-1"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )}
 
                     {compoundHits.length > 0 && (
                       <div className="max-h-[125px] overflow-y-auto border border-cyan-500/35 bg-[#070e14] p-1 space-y-1">
@@ -622,8 +797,16 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
                               <span className="text-[#e4ebf2] font-semibold">{hit.name}</span>
                               <span className="text-[#788b9e] ml-1.5">MW {hit.mw} {hit.logP != null ? `· cLogP ${hit.logP}` : ''} · {hit.ionizableGuess}</span>
                             </div>
-                            <span className={`px-1 py-0.5 text-[7px] border shrink-0 ${hit.source === 'PUBCHEM' ? 'border-emerald-500/50 text-emerald-300' : 'border-cyan-500/50 text-cyan-300'}`}>
-                              {hit.source}
+                            <span className={`px-1 py-0.5 text-[7px] border shrink-0 ${
+                              hit.source === 'PUBCHEM'
+                                ? 'border-emerald-500/50 text-emerald-300'
+                                : hit.source === 'CHEMBL'
+                                ? 'border-cyan-500/50 text-cyan-300'
+                                : hit.source === 'SMILES_LOCAL'
+                                ? 'border-[#F5A623]/60 text-[#F5A623]'
+                                : 'border-violet-500/50 text-violet-300'
+                            }`}>
+                              {hit.source === 'SMILES_LOCAL' ? 'LOCAL SMILES' : hit.source}
                             </span>
                           </button>
                         ))}

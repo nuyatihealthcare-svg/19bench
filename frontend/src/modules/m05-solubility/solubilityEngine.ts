@@ -1,4 +1,10 @@
 import { fitLinearOLS } from '../../utils/math';
+import {
+  computeMoleculeMetrics,
+  detectInputType,
+  looksLikeSmiles,
+  parseSmilesToGraph,
+} from '../../services/smilesEngine';
 import type {
   AmountUnit,
   IonizableType,
@@ -616,11 +622,51 @@ export interface LiveSolubilityCompoundHit {
   formula: string;
   mw: number;
   logP: number | null;
-  source: 'PUBCHEM' | 'CHEMBL';
+  source: 'PUBCHEM' | 'CHEMBL' | 'SMILES_LOCAL' | 'MODULE_1' | 'MODULE_2';
   sourceId: string;
   ionizableGuess: IonizableType;
   pka1Guess: number;
   pka2Guess: number;
+}
+
+/**
+ * Returns true when a user query in Step 2 looks like a pasted SMILES string
+ * rather than a plain compound name (e.g. "CC(=O)Oc1ccccc1C(=O)O" or "CCO.Cl").
+ */
+export function isSmilesQuery(raw: string): boolean {
+  const q = (raw || '').trim();
+  if (!q || q.length < 2 || /\s/.test(q)) return false;
+  if (/^(PS|L|RUN-M3)-\d+$/i.test(q)) return false;
+  if (detectInputType(q) !== 'SMILES_INPUT') return false;
+  return looksLikeSmiles(q) && (/[=()[\]#@+\\/.1-9]/.test(q) || q.length >= 2);
+}
+
+/**
+ * Compute deterministic local MW, cLogP, formula, and ionization guess from a
+ * raw SMILES string (used for novel/de-novo analogs and salts not yet in PubChem).
+ */
+export function buildLocalSmilesHit(rawSmiles: string, label?: string): LiveSolubilityCompoundHit | null {
+  const smiles = (rawSmiles || '').trim();
+  if (!smiles) return null;
+  const graph = parseSmilesToGraph(smiles);
+  if (!graph.atoms.length) return null;
+  const metrics = computeMoleculeMetrics(smiles, graph);
+  const mw = Number(metrics.props.mw);
+  if (!Number.isFinite(mw) || mw <= 0) return null;
+  const ion = guessIonizationFromSmiles(smiles);
+  return {
+    id: `local_${smiles.slice(0, 24)}`,
+    name: label || `Custom SMILES (${metrics.formula})`,
+    smiles,
+    formula: metrics.formula || '—',
+    mw: Math.round(mw * 100) / 100,
+    logP: Number.isFinite(metrics.props.clogp) ? Number(metrics.props.clogp.toFixed(2)) : null,
+    source: 'SMILES_LOCAL',
+    sourceId: 'LOCAL_CALC',
+    ionizableGuess: ion.type,
+    pka1Guess: ion.pka1,
+    pka2Guess: ion.pka2,
+  };
 }
 
 /**
@@ -656,14 +702,19 @@ export function guessIonizationFromSmiles(smiles: string): {
 
 /**
  * Live PubChem + ChEMBL resolver for Module 5 Find & Auto-Fill.
- * Auto-fills real MW, XLogP/ALogP, SMILES, and estimated ionization class.
+ * Accepts compound names OR raw pasted SMILES strings (with local fallback for novel/de-novo SMILES).
  */
 export async function resolveCompoundForSolubility(query: string): Promise<LiveSolubilityCompoundHit[]> {
   const q = query.trim();
   if (!q) return [];
 
-  const pubchemUrl = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(q)}/property/SMILES,ConnectivitySMILES,IsomericSMILES,MolecularWeight,XLogP,MolecularFormula,Title/JSON`;
-  const chemblUrl = `https://www.ebi.ac.uk/chembl/api/data/molecule/search.json?q=${encodeURIComponent(q)}&limit=6`;
+  const smilesMode = isSmilesQuery(q);
+  const pubchemUrl = smilesMode
+    ? `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${encodeURIComponent(q)}/property/SMILES,ConnectivitySMILES,IsomericSMILES,MolecularWeight,XLogP,MolecularFormula,Title/JSON`
+    : `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(q)}/property/SMILES,ConnectivitySMILES,IsomericSMILES,MolecularWeight,XLogP,MolecularFormula,Title/JSON`;
+  const chemblUrl = smilesMode
+    ? `https://www.ebi.ac.uk/chembl/api/data/molecule.json?molecule_structures__canonical_smiles__flexmatch=${encodeURIComponent(q)}&limit=4`
+    : `https://www.ebi.ac.uk/chembl/api/data/molecule/search.json?q=${encodeURIComponent(q)}&limit=6`;
 
   const [pcRes, cbRes] = await Promise.allSettled([
     fetch(pubchemUrl).then((r) => (r.ok ? r.json() : null)),
@@ -728,6 +779,14 @@ export async function resolveCompoundForSolubility(query: string): Promise<LiveS
           pka2Guess: ion.pka2,
         });
       }
+    }
+  }
+
+  // Always offer deterministic local calculation fallback for novel/unlisted pasted SMILES
+  if (smilesMode) {
+    const localHit = buildLocalSmilesHit(q);
+    if (localHit && !hits.length) {
+      hits.push(localHit);
     }
   }
 
