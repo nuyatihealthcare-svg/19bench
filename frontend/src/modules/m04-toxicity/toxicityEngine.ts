@@ -100,6 +100,42 @@ export const CARRIER_META: Record<
   CUSTOM_CARRIER: { label: 'Custom Carrier System', group: 'Custom', baseScore: 28, biodegradableDefault: true, isNano: true, note: 'Novel custom delivery system — full ISO 10993 / ICH M3(R2) validation required.' },
 };
 
+export interface ExtendedCarrierProfile {
+  id: string;
+  name: string;
+  keywords: string;
+  baseType: CarrierType;
+  sizeNm: number;
+  pdi: number;
+  zetaMv: number;
+  pegylated: boolean;
+  biodegradable: boolean;
+  note: string;
+}
+
+export const EXTENDED_CARRIER_LIBRARY: ExtendedCarrierProfile[] = [
+  { id: 'lnp_mrna', name: 'Ionizable LNP (mRNA / siRNA)', keywords: 'lnp lipid nanoparticle mrna sirna ionizable sm-102 alc-0315', baseType: 'LIPOSOME', sizeNm: 80, pdi: 0.12, zetaMv: -5, pegylated: true, biodegradable: true, note: 'Ionizable lipid complex; watch PEG-lipid CARPA, hepatic LNP uptake & complement activation.' },
+  { id: 'cubosome', name: 'Cubosome (GMO / Phytantriol)', keywords: 'cubosome cubic liquid crystal gmo phytantriol', baseType: 'NLC', sizeNm: 165, pdi: 0.18, zetaMv: -22, pegylated: false, biodegradable: true, note: 'Bicontinuous cubic lipid phase; high surface area, monitor surfactant (Poloxamer 407) load.' },
+  { id: 'transfersome', name: 'Transfersome (Ultra-Deformable)', keywords: 'transfersome deformable edge activator transdermal', baseType: 'LIPOSOME', sizeNm: 130, pdi: 0.19, zetaMv: -28, pegylated: false, biodegradable: true, note: 'Elastic phospholipid vesicle with edge activator; monitor dermal irritation & permeability.' },
+  { id: 'ethosome', name: 'Ethosome (High-Ethanol Vesicle)', keywords: 'ethosome ethanol dermal vesicular', baseType: 'LIPOSOME', sizeNm: 145, pdi: 0.21, zetaMv: -30, pegylated: false, biodegradable: true, note: 'High ethanol content boosts dermal permeation but raises mucosal/ocular irritation risk.' },
+  { id: 'phytosome', name: 'Phytosome (Phospholipid Complex)', keywords: 'phytosome herbal polyphenol phospholipid complex', baseType: 'LIPOSOME', sizeNm: 180, pdi: 0.22, zetaMv: -20, pegylated: false, biodegradable: true, note: 'Botanical-phosphatidylcholine complex; improved oral bioavailability with low matrix toxicity.' },
+  { id: 'sedds', name: 'SEDDS / SMEDDS / SNEDDS', keywords: 'sedds smedds snedds self emulsifying nanoemulsion', baseType: 'NANOEMULSION', sizeNm: 65, pdi: 0.20, zetaMv: -12, pegylated: false, biodegradable: true, note: 'Self-nanoemulsifying oil-surfactant preconcentrate; high surfactant burden drives GI/hemolysis risk.' },
+  { id: 'albumin_np', name: 'Albumin Nanoparticle (nab)', keywords: 'albumin nab bsa hsa abraxane protein', baseType: 'POLYMER_CONJUGATE', sizeNm: 130, pdi: 0.15, zetaMv: -18, pegylated: false, biodegradable: true, note: 'Biocompatible protein carrier; monitor species immunogenicity & endotoxin purity.' },
+  { id: 'chitosan_np', name: 'Chitosan Nanoparticle', keywords: 'chitosan cationic mucoadhesive polymer np', baseType: 'PLGA_NP', sizeNm: 195, pdi: 0.24, zetaMv: 32, pegylated: false, biodegradable: true, note: 'Mucoadhesive cationic polymer; elevated RBC aggregation/hemolysis alert if administered IV.' },
+  { id: 'cyclodextrin', name: 'Cyclodextrin Inclusion Complex', keywords: 'cyclodextrin hp-bcd sbe-bcd inclusion complex', baseType: 'POLYMER_CONJUGATE', sizeNm: 12, pdi: 0.10, zetaMv: -6, pegylated: false, biodegradable: true, note: 'Host–guest inclusion complex; check renal vacuolation risk for high-dose IV β-cyclodextrins.' },
+  { id: 'polymersome', name: 'Polymersome (Amphiphilic Block)', keywords: 'polymersome block copolymer peg-pcl peg-pla', baseType: 'MICELLES', sizeNm: 140, pdi: 0.17, zetaMv: -10, pegylated: true, biodegradable: true, note: 'Robust synthetic vesicle; slower degradation than liposomes, assess monomer clearance.' },
+  { id: 'mesoporous_silica', name: 'Mesoporous Silica NP (MSN)', keywords: 'msn mesoporous silica sio2 inorganic', baseType: 'METALLIC_INORGANIC', sizeNm: 95, pdi: 0.18, zetaMv: -26, pegylated: false, biodegradable: false, note: 'High-surface-area silica framework; silanol groups can cause hemolysis without surface passivation.' },
+  { id: 'spion', name: 'Magnetic Iron Oxide NP (SPION)', keywords: 'spion iron oxide fe3o4 magnetic mri', baseType: 'METALLIC_INORGANIC', sizeNm: 35, pdi: 0.22, zetaMv: -15, pegylated: true, biodegradable: false, note: 'Superparamagnetic iron oxide; monitor Fenton ROS, complement activation & hepatic iron load.' },
+  { id: 'gold_np', name: 'Gold Nanoparticle (AuNP)', keywords: 'gold aunp colloidal au plasmonic', baseType: 'METALLIC_INORGANIC', sizeNm: 28, pdi: 0.16, zetaMv: -22, pegylated: true, biodegradable: false, note: 'Inert core with slow RES clearance; long-term liver/spleen persistence & capping-agent toxicity.' },
+  { id: 'silver_np', name: 'Silver Nanoparticle (AgNP)', keywords: 'silver agnp antimicrobial ag', baseType: 'METALLIC_INORGANIC', sizeNm: 22, pdi: 0.26, zetaMv: -10, pegylated: false, biodegradable: false, note: 'Strong Ag+ ion leaching & ROS induction; high cytotoxicity and inhalation fibrosis alert.' },
+  { id: 'graphene_cnt', name: 'Carbon Nanotube / Graphene Oxide', keywords: 'cnt carbon nanotube graphene oxide go swcnt mwcnt', baseType: 'METALLIC_INORGANIC', sizeNm: 110, pdi: 0.32, zetaMv: -18, pegylated: false, biodegradable: false, note: 'High aspect-ratio carbon nanomaterial; frustrated phagocytosis, pulmonary fibrosis & genotoxicity risk.' },
+  { id: 'quantum_dot', name: 'Quantum Dot (Semiconductor NC)', keywords: 'quantum dot qd cdse zns imaging', baseType: 'METALLIC_INORGANIC', sizeNm: 8, pdi: 0.14, zetaMv: -16, pegylated: true, biodegradable: false, note: 'Ultra-small nanocrystal; heavy-metal leaching risk (Cd/Pb) unless cadmium-free core-shell used.' },
+  { id: 'hydrogel_depot', name: 'In-Situ Hydrogel / Nanogel', keywords: 'hydrogel nanogel thermoresponsive depot in-situ', baseType: 'PLGA_NP', sizeNm: 260, pdi: 0.25, zetaMv: -14, pegylated: false, biodegradable: true, note: 'Sustained-release crosslinked matrix; check residual crosslinker/initiator cytotoxicity & local pH.' },
+  { id: 'nanofiber', name: 'Electrospun Nanofiber Scaffold', keywords: 'nanofiber electrospun scaffold patch wound', baseType: 'PLGA_NP', sizeNm: 380, pdi: 0.28, zetaMv: -8, pegylated: false, biodegradable: true, note: 'Localized fibrous depot; screen residual organic solvent (HFIP/DMF/DCM) & degradation acidity.' },
+  { id: 'solid_dispersion', name: 'Amorphous Solid Dispersion (ASD)', keywords: 'asd solid dispersion hot melt extrusion hme spray dried', baseType: 'CONVENTIONAL_TABLET', sizeNm: 500, pdi: 0.30, zetaMv: 0, pegylated: false, biodegradable: true, note: 'Oral solubility-enabling polymer matrix; evaluate daily polymer/surfactant load & GI tolerance.' },
+  { id: 'lipoplex', name: 'Cationic Lipoplex / Polyplex', keywords: 'lipoplex polyplex pei dotap transfection gene', baseType: 'DENDRIMER', sizeNm: 155, pdi: 0.25, zetaMv: 42, pegylated: false, biodegradable: false, note: 'Strong cationic surface charge for nucleic acids; high hemolysis, complement & acute toxicity risk.' },
+];
+
 export interface Module4Preset {
   id: string;
   label: string;

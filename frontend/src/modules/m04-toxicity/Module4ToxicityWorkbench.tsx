@@ -33,9 +33,11 @@ import {
   evaluateModule4Toxicity,
   evaluateSoloIngredient,
   EXCIPIENT_CATALOG,
+  EXTENDED_CARRIER_LIBRARY,
   getRouteMeta,
   MODULE4_PRESETS,
   ROUTE_CATALOG,
+  type ExtendedCarrierProfile,
 } from './toxicityEngine';
 import { exportAcademicResultPDF } from '../../utils/exporters';
 
@@ -139,7 +141,10 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
     buildExcipientInstance('lecithin', 1.5, 250, 'ORAL'),
   ]);
   const [excFilter, setExcFilter] = useState<string>('');
+  const [searchingExc, setSearchingExc] = useState<boolean>(false);
   const [addExcId, setAddExcId] = useState<string>('tween80');
+  const [carrierSearch, setCarrierSearch] = useState<string>('');
+  const [selectedExtCarrierNote, setSelectedExtCarrierNote] = useState<string | null>(null);
   const [showCustomForm, setShowCustomForm] = useState<boolean>(false);
   const [customDraft, setCustomDraft] = useState({
     name: '',
@@ -393,9 +398,128 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
   };
 
   const filteredCatalog = useMemo(
-    () => EXCIPIENT_CATALOG.filter((p) => !excFilter.trim() || `${p.name} ${p.category}`.toLowerCase().includes(excFilter.toLowerCase())),
+    () => EXCIPIENT_CATALOG.filter((p) => !excFilter.trim() || `${p.name} ${p.category} ${p.irritationNote}`.toLowerCase().includes(excFilter.toLowerCase())),
     [excFilter]
   );
+
+  const matchingBuiltInCarriers = useMemo(() => {
+    const q = carrierSearch.trim().toLowerCase();
+    if (!q) return [];
+    return (Object.keys(CARRIER_META) as CarrierType[]).filter((k) => {
+      const m = CARRIER_META[k];
+      return `${k} ${m.label} ${m.group} ${m.note}`.toLowerCase().includes(q);
+    });
+  }, [carrierSearch]);
+
+  const matchingExtendedCarriers = useMemo(() => {
+    const q = carrierSearch.trim().toLowerCase();
+    if (!q) return [];
+    return EXTENDED_CARRIER_LIBRARY.filter((c) =>
+      `${c.name} ${c.keywords} ${c.note}`.toLowerCase().includes(q)
+    );
+  }, [carrierSearch]);
+
+  const applyExtendedCarrier = (ext: ExtendedCarrierProfile) => {
+    setNano((n) => ({
+      ...n,
+      carrierType: ext.baseType,
+      customCarrierName: ext.name,
+      particleSizeNm: ext.sizeNm,
+      pdi: ext.pdi,
+      zetaPotentialMv: ext.zetaMv,
+      pegylated: ext.pegylated,
+      biodegradable: ext.biodegradable,
+    }));
+    setSelectedExtCarrierNote(`${ext.name} (mapped to ${CARRIER_META[ext.baseType].label}): ${ext.note}`);
+    setBanner(`Applied "${ext.name}" physics profile (${ext.sizeNm} nm, ${ext.zetaMv >= 0 ? '+' : ''}${ext.zetaMv} mV, PDI ${ext.pdi}).`);
+  };
+
+  const handleFindCarrier = () => {
+    const q = carrierSearch.trim();
+    if (!q) return;
+    if (matchingExtendedCarriers.length > 0) {
+      applyExtendedCarrier(matchingExtendedCarriers[0]);
+      return;
+    }
+    if (matchingBuiltInCarriers.length > 0) {
+      const ct = matchingBuiltInCarriers[0];
+      setNano((n) => ({
+        ...n,
+        carrierType: ct,
+        customCarrierName: '',
+        biodegradable: CARRIER_META[ct].biodegradableDefault,
+      }));
+      setSelectedExtCarrierNote(null);
+      setBanner(`Selected built-in approach: ${CARRIER_META[ct].label}.`);
+      return;
+    }
+    // Any novel/literature carrier not yet listed becomes a Custom Carrier with exact name
+    setNano((n) => ({
+      ...n,
+      carrierType: 'CUSTOM_CARRIER',
+      customCarrierName: q,
+    }));
+    setSelectedExtCarrierNote(`Custom approach "${q}" loaded — adjust particle size, zeta, PDI, PEGylation & biodegradability sliders below.`);
+    setBanner(`Created custom nano/carrier approach "${q}".`);
+  };
+
+  const guessExcipientCategory = (name: string): ExcipientCategory => {
+    const s = name.toLowerCase();
+    if (/lipid|glyceryl|stear|lecithin|phospho|cholest|triglycer|oleic|palmit/.test(s)) return 'Lipid';
+    if (/tween|polysorb|span|polox|pluronic|cremophor|kolliphor|lauryl|sds|brij|surfact/.test(s)) return 'Surfactant';
+    if (/plga|peg|pvp|hpmc|chitosan|carbopol|alginate|cellulose|dextran|pva|polymer/.test(s)) return 'Polymer';
+    if (/ethanol|dmso|propylene|glycerol|glycol|benzyl|solvent/.test(s)) return 'Co-solvent';
+    if (/paraben|benzalkon|sorbat|benzoat|edta|preserv/.test(s)) return 'Preservative';
+    if (/tocoph|ascorb|bht|bha|stabiliz|trehalose|sucrose|mannitol/.test(s)) return 'Stabilizer';
+    if (/extract|curcum|piper|quercet|resver|herbal|botan/.test(s)) return 'Herbal Extract';
+    return 'Custom';
+  };
+
+  const handleFindExcipient = async () => {
+    const q = excFilter.trim();
+    if (!q) return;
+    if (filteredCatalog.length > 0 && filteredCatalog.some((p) => p.name.toLowerCase().includes(q.toLowerCase()))) {
+      const exact = filteredCatalog[0];
+      setAddExcId(exact.id);
+      setBanner(`Found "${exact.name}" in built-in catalog — click Add to include it.`);
+      return;
+    }
+    setSearchingExc(true);
+    setBanner(null);
+    const guessedCat = guessExcipientCategory(q);
+    try {
+      const resp = await fetch(
+        `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(q)}/property/CanonicalSMILES,IUPACName/JSON`
+      );
+      if (!resp.ok) throw new Error('Not in PubChem small-molecule index');
+      const data = await resp.json();
+      const prop = data?.PropertyTable?.Properties?.[0];
+      const foundSmiles = prop?.CanonicalSMILES || '';
+      setCustomDraft((d) => ({
+        ...d,
+        name: q,
+        category: guessedCat,
+        smiles: foundSmiles,
+      }));
+      setShowCustomForm(true);
+      setBanner(
+        foundSmiles
+          ? `Found "${q}" in PubChem (${guessedCat}) with SMILES — review flags below & click Add Custom Ingredient.`
+          : `Opened custom creator for "${q}" (${guessedCat}) — no SMILES returned.`
+      );
+    } catch {
+      setCustomDraft((d) => ({
+        ...d,
+        name: q,
+        category: guessedCat,
+        smiles: '',
+      }));
+      setShowCustomForm(true);
+      setBanner(`"${q}" is not in the quick catalog or PubChem small-molecule index (likely a polymer/blend). Pre-filled Custom Ingredient Creator below.`);
+    } finally {
+      setSearchingExc(false);
+    }
+  };
 
   const radarData = [
     { label: 'Liver', api: assessment.organ_scores.liver.api, form: assessment.organ_scores.liver.formulated },
@@ -621,15 +745,79 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                   Step 2 · Nanotechnological / Carrier Strategy
                 </div>
                 <div className="text-[9px] text-[#9bb0be] leading-snug">
-                  If the bare API has toxicity, solubility, or stability issues, select a nanocarrier approach first before adding excipients.
+                  Search any nanocarrier or delivery approach — every system behaves differently on size, zeta, clearance, and toxicity. If not listed, <strong className="text-[#F5A623]">Find</strong> creates it as a custom carrier.
                 </div>
+
+                <div>
+                  <label className="text-[#788b9e] block text-[8.5px] mb-1">FIND NANO APPROACH / CARRIER (21 BASE + 20 EXTENDED + CUSTOM)</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="e.g., Cubosome, LNP, Transfersome, SPION, Phytosome, SEDDS…"
+                      value={carrierSearch}
+                      onChange={(e) => setCarrierSearch(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleFindCarrier()}
+                      className="flex-1 px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] focus:border-[#F5A623] focus:outline-none text-[9.5px]"
+                      title="Type any nano/drug-delivery system name to search built-in & extended science profiles or create a custom carrier"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleFindCarrier}
+                      className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870]"
+                      title="Find and apply matching carrier behavior profile (or create custom carrier)"
+                    >
+                      <Search className="w-3 h-3" /> Find
+                    </button>
+                  </div>
+                  {carrierSearch.trim() && (
+                    <div className="mt-1.5 space-y-1 max-h-[120px] overflow-y-auto border border-[#263340] bg-[#070d12] p-1.5">
+                      {matchingExtendedCarriers.map((ext) => (
+                        <button
+                          key={ext.id}
+                          type="button"
+                          onClick={() => applyExtendedCarrier(ext)}
+                          className="w-full text-left px-1.5 py-1 hover:bg-[#13222e] border border-transparent hover:border-cyan-500/40 flex items-center justify-between gap-2 text-[9px]"
+                        >
+                          <span className="text-cyan-200 font-semibold">{ext.name}</span>
+                          <span className="text-[8px] text-[#8fa9b3] shrink-0">{ext.sizeNm}nm · {ext.zetaMv >= 0 ? '+' : ''}{ext.zetaMv}mV</span>
+                        </button>
+                      ))}
+                      {matchingBuiltInCarriers.map((ct) => (
+                        <button
+                          key={ct}
+                          type="button"
+                          onClick={() => {
+                            setNano((n) => ({ ...n, carrierType: ct, customCarrierName: '', biodegradable: CARRIER_META[ct].biodegradableDefault }));
+                            setSelectedExtCarrierNote(null);
+                            setBanner(`Selected built-in approach: ${CARRIER_META[ct].label}.`);
+                          }}
+                          className="w-full text-left px-1.5 py-1 hover:bg-[#13222e] border border-transparent hover:border-[#F5A623]/40 flex items-center justify-between gap-2 text-[9px]"
+                        >
+                          <span className="text-[#e4ebf2]">{CARRIER_META[ct].label}</span>
+                          <span className="text-[8px] text-[#F5A623] shrink-0">{CARRIER_META[ct].group}</span>
+                        </button>
+                      ))}
+                      {matchingExtendedCarriers.length === 0 && matchingBuiltInCarriers.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={handleFindCarrier}
+                          className="w-full text-left px-1.5 py-1 text-[9px] text-[#F5A623] hover:bg-[#2A1D0A]"
+                        >
+                          + Use &ldquo;{carrierSearch.trim()}&rdquo; as a Custom Carrier System
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div>
                   <label className="text-[#788b9e] block text-[8.5px] mb-1">DOSAGE FORM / NANOCARRIER (21 Systems)</label>
                   <select
                     value={nano.carrierType}
                     onChange={(e) => {
                       const ct = e.target.value as CarrierType;
-                      setNano((n) => ({ ...n, carrierType: ct, biodegradable: CARRIER_META[ct].biodegradableDefault }));
+                      setSelectedExtCarrierNote(null);
+                      setNano((n) => ({ ...n, carrierType: ct, customCarrierName: '', biodegradable: CARRIER_META[ct].biodegradableDefault }));
                     }}
                     className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]"
                   >
@@ -650,7 +838,9 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                       className="mt-1.5 w-full px-2 py-1 bg-[#0a0f14] border border-cyan-500/50 text-cyan-200"
                     />
                   )}
-                  <div className="text-[8.5px] text-[#8fa9b3] mt-1">{CARRIER_META[nano.carrierType].note}</div>
+                  <div className="text-[8.5px] text-[#8fa9b3] mt-1">
+                    {selectedExtCarrierNote || CARRIER_META[nano.carrierType].note}
+                  </div>
                 </div>
 
                 {CARRIER_META[nano.carrierType].isNano && (
@@ -710,20 +900,47 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                 <div className="text-[9.5px] text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
                   Step 3 · Add Excipients &amp; Scroll Amount
                 </div>
-                <input
-                  type="text"
-                  placeholder="Filter excipient catalog (e.g., Lipid, Tween, PEG)…"
-                  value={excFilter}
-                  onChange={(e) => setExcFilter(e.target.value)}
-                  className="w-full px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] text-[9.5px]"
-                />
+                <div>
+                  <label className="text-[#788b9e] block text-[8.5px] mb-1">FIND ANY EXCIPIENT (CATALOG + LIVE PUBCHEM SMILES)</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="e.g., Tween 80, Propylene Glycol, Kolliphor, Tocopherol…"
+                      value={excFilter}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setExcFilter(val);
+                        const match = EXCIPIENT_CATALOG.find((p) =>
+                          `${p.name} ${p.category} ${p.irritationNote}`.toLowerCase().includes(val.toLowerCase())
+                        );
+                        if (match) setAddExcId(match.id);
+                      }}
+                      onKeyDown={(e) => e.key === 'Enter' && handleFindExcipient()}
+                      className="flex-1 px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] focus:border-[#F5A623] focus:outline-none text-[9.5px]"
+                      title="Search built-in excipients or query PubChem for any pharmaceutical ingredient SMILES"
+                    />
+                    <button
+                      type="button"
+                      disabled={searchingExc}
+                      onClick={handleFindExcipient}
+                      className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870] disabled:opacity-50"
+                      title="Find excipient in catalog or fetch canonical SMILES from PubChem"
+                    >
+                      <Search className="w-3 h-3" /> {searchingExc ? '…' : 'Find'}
+                    </button>
+                  </div>
+                </div>
                 <div className="flex gap-1.5">
                   <select value={addExcId} onChange={(e) => setAddExcId(e.target.value)} className="flex-1 px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] text-[9.5px]">
-                    {filteredCatalog.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name} ({p.category} · {p.fdaIidStatus})</option>
-                    ))}
+                    {filteredCatalog.length > 0 ? (
+                      filteredCatalog.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name} ({p.category} · {p.fdaIidStatus})</option>
+                      ))
+                    ) : (
+                      <option value="">No catalog match — click Find to search PubChem</option>
+                    )}
                   </select>
-                  <button type="button" onClick={addExcipient} className="flex items-center gap-1 px-2 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870]">
+                  <button type="button" onClick={addExcipient} disabled={filteredCatalog.length === 0} className="flex items-center gap-1 px-2 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870] disabled:opacity-40">
                     <Plus className="w-3 h-3" /> Add
                   </button>
                 </div>
