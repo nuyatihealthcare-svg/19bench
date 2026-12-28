@@ -6,11 +6,17 @@ import {
   ArrowLeft,
   Camera,
   Crosshair,
+  Download,
+  Eye,
+  EyeOff,
+  FileText,
   Film,
   Grid3x3,
   Maximize2,
   Minimize2,
+  Palette,
   Pause,
+  Pen,
   Play,
   RotateCcw,
   SlidersHorizontal,
@@ -24,6 +30,15 @@ import {
   loadSpeciesGLBCached,
   type CameraKeyframe,
 } from './speciesAssetCache';
+import {
+  ATLAS_RENDER_THEMES,
+  downloadArtistGLBSpec,
+  type AtlasRenderTheme,
+} from './atlasThemes';
+import {
+  AtlasAnnotationCanvas,
+  type AtlasAnnotationCanvasHandle,
+} from './AtlasAnnotationCanvas';
 
 export type AnimalSpeciesKey = Exclude<SpeciesKey, 'human'>;
 
@@ -208,6 +223,115 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
   });
   const [isReplaying, setIsReplaying] = useState<boolean>(false);
   const replayTimerRef = useRef<number | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const annotationRef = useRef<AtlasAnnotationCanvasHandle | null>(null);
+  const [renderTheme, setRenderTheme] = useState<AtlasRenderTheme>('pbr');
+  const [drawMode, setDrawMode] = useState<boolean>(false);
+  const [meshLayers, setMeshLayers] = useState<Array<{ key: string; label: string }>>([]);
+  const [hiddenMeshes, setHiddenMeshes] = useState<Record<string, boolean>>({});
+
+  const activeThemeMeta = useMemo(
+    () => ATLAS_RENDER_THEMES.find((t) => t.id === renderTheme) || ATLAS_RENDER_THEMES[0],
+    [renderTheme]
+  );
+
+  // Apply BioRender / Sketch / Art View / Bio X-Ray lighting & shader overrides live
+  useEffect(() => {
+    const r = rendererRef.current;
+    if (r) {
+      r.toneMappingExposure = activeThemeMeta.exposure;
+    }
+    loadedMeshesRef.current.forEach((mesh) => {
+      const mName = mesh.name || mesh.parent?.name || '';
+      const isOuter = /skin|epiderm|shell/i.test(mName);
+      const isBone = /bone|skeleton|skull|rib|femur/i.test(mName);
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mats.forEach((m) => {
+        const sm = m as THREE.MeshStandardMaterial;
+        if (!sm) return;
+        sm.wireframe = wireframe || activeThemeMeta.wireOverlay;
+        if (renderTheme === 'xray') {
+          if (isBone) {
+            sm.transparent = false;
+            sm.opacity = 1;
+            sm.emissive?.set('#67e8f9');
+            sm.emissiveIntensity = 0.55;
+            sm.depthWrite = true;
+          } else if (isOuter) {
+            sm.transparent = true;
+            sm.opacity = 0.14;
+            sm.emissive?.set('#0891b2');
+            sm.emissiveIntensity = 0.35;
+            sm.depthWrite = false;
+          } else {
+            sm.transparent = true;
+            sm.opacity = 0.65;
+            sm.emissive?.set('#0e7490');
+            sm.emissiveIntensity = 0.28;
+            sm.depthWrite = false;
+          }
+        } else if (renderTheme === 'art') {
+          sm.emissive?.set(isOuter ? '#0b2a30' : isBone ? '#3d2808' : '#000000');
+          sm.emissiveIntensity = isOuter ? 0.18 : isBone ? 0.22 : 0;
+        } else if (mesh.userData.organId !== selectedId) {
+          sm.emissive?.set('#000000');
+          sm.emissiveIntensity = 0;
+        }
+        sm.needsUpdate = true;
+      });
+    });
+    invalidateRef.current();
+  }, [renderTheme, activeThemeMeta, wireframe, selectedId, loading, meshLayers.length]);
+
+  // Apply per-organ visibility checklist toggles
+  useEffect(() => {
+    loadedMeshesRef.current.forEach((mesh) => {
+      const key = mesh.name || mesh.uuid;
+      mesh.visible = !hiddenMeshes[key];
+    });
+    invalidateRef.current();
+  }, [hiddenMeshes]);
+
+  const exportFigurePNG = () => {
+    const r = rendererRef.current;
+    if (!r) return;
+    const glCanvas = r.domElement;
+    const out = document.createElement('canvas');
+    out.width = glCanvas.width;
+    out.height = glCanvas.height;
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+
+    // 1. Background theme fill
+    ctx.fillStyle = activeThemeMeta.bgHex;
+    ctx.fillRect(0, 0, out.width, out.height);
+
+    // 2. Live 3D WebGL frame
+    ctx.drawImage(glCanvas, 0, 0, out.width, out.height);
+
+    // 3. User Sketch & Paint annotation overlay
+    const annCanvas = annotationRef.current?.getCanvas();
+    if (annCanvas && annCanvas.width > 0 && annCanvas.height > 0) {
+      ctx.drawImage(annCanvas, 0, 0, out.width, out.height);
+    }
+
+    // 4. Clean publication figure watermark
+    const isLight = renderTheme === 'biorender' || renderTheme === 'sketch';
+    ctx.font = '600 13px "IBM Plex Mono", monospace';
+    ctx.fillStyle = isLight ? 'rgba(15,23,42,0.82)' : 'rgba(245,166,35,0.92)';
+    ctx.fillText(
+      `19BENCH · ${spMeta.shortLabel.toUpperCase()} (${spMeta.scientific}) · ${activeThemeMeta.label.toUpperCase()} · ${assetStats.tris}`,
+      16,
+      out.height - 16
+    );
+
+    const a = document.createElement('a');
+    a.href = out.toDataURL('image/png');
+    a.download = `19bench_${species}_${renderTheme}_figure.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
 
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
@@ -378,6 +502,18 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
         setShowPins(false);
       }
 
+      const layersFound = loadedMeshesRef.current
+        .filter((m) => Boolean(m.name))
+        .map((m) => ({
+          key: m.name,
+          label: m.name
+            .replace(/^(organ_|bone_|tissue_|vessel_|nerve_)/i, '')
+            .replace(/_/g, ' ')
+            .replace(/\b\w/g, (ch) => ch.toUpperCase()),
+        }));
+      setMeshLayers(layersFound);
+      setHiddenMeshes({});
+
       scene.add(root);
       modelRootRef.current = root;
       setAssetStats({
@@ -397,7 +533,13 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: true,
+      });
+      rendererRef.current = renderer;
     } catch {
       setLoadError('WebGL is unavailable in this browser.');
       setLoading(false);
@@ -808,12 +950,11 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
 
   return (
     <div
-      className={`relative w-full overflow-hidden border border-[#1E2E3F] bg-[#040B12] ${heightClass} ${
+      className={`relative w-full overflow-hidden border border-[#1E2E3F] ${heightClass} ${
         expanded ? 'min-h-[600px]' : ''
       }`}
       style={{
-        backgroundImage:
-          'radial-gradient(ellipse at 50% 44%, rgba(14, 116, 144, 0.24) 0%, rgba(7, 20, 32, 0.96) 58%, rgba(4, 11, 18, 1) 100%)',
+        backgroundImage: activeThemeMeta.bgCss,
       }}
     >
       {/* Hidden Custom Named-Layer GLB File Picker */}
@@ -827,6 +968,13 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
 
       {/* WebGL Three.js Canvas Mount */}
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+      {/* Interactive Sketch & Paint 2D Annotation Overlay */}
+      <AtlasAnnotationCanvas
+        ref={annotationRef}
+        active={drawMode}
+        isLightTheme={renderTheme === 'biorender' || renderTheme === 'sketch'}
+      />
 
       {/* 3D-Projected Interactive Organ Pins */}
       {showPins && !loading && !loadError && (
@@ -873,7 +1021,7 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
       )}
 
       {/* Top Left Species Header */}
-      <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5 flex-wrap max-w-[55%]">
+      <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5 flex-wrap max-w-[50%]">
         <button
           type="button"
           onClick={() => onSwitchSpecies('human')}
@@ -890,6 +1038,28 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
 
       {/* Top Right Controls */}
       <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1 flex-wrap justify-end">
+        <button
+          type="button"
+          onClick={() => setDrawMode((d) => !d)}
+          className={`flex items-center gap-1 px-2 py-1 text-[10px] font-mono border ${
+            drawMode
+              ? 'border-[#F5A623] bg-[#2D1F0B] text-[#F5A623]'
+              : 'border-[#253B4B] bg-[#071520]/90 text-slate-200 hover:border-[#F5A623]'
+          }`}
+          title="Sketch, paint, arrows & text labels directly over 3D view"
+        >
+          <Pen className="w-3 h-3" />
+          Draw
+        </button>
+        <button
+          type="button"
+          onClick={exportFigurePNG}
+          className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono border border-emerald-500/50 bg-emerald-950/70 text-emerald-200 hover:border-[#F5A623] hover:text-[#F5A623]"
+          title="Export publication figure PNG (3D + annotations + title)"
+        >
+          <Download className="w-3 h-3" />
+          PNG
+        </button>
         <button
           type="button"
           onClick={() => setShowControls((v) => !v)}
@@ -1020,7 +1190,74 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
             </button>
           </div>
 
-          {/* Blender Named-Layer GLB Import */}
+          {/* Scientific Render Theme Switcher */}
+          <div className="pt-2 border-t border-[#1B2D3D] space-y-1.5">
+            <div className="flex items-center gap-1 text-[9px] text-[#F5A623]">
+              <Palette className="w-3 h-3" />
+              Render Theme / Art View
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {ATLAS_RENDER_THEMES.map((th) => (
+                <button
+                  key={th.id}
+                  type="button"
+                  onClick={() => setRenderTheme(th.id)}
+                  title={th.hint}
+                  className={`px-1.5 py-0.5 text-[8.5px] border text-left truncate ${
+                    renderTheme === th.id
+                      ? 'border-[#F5A623] bg-[#2D1F0B] text-[#F5A623] font-semibold'
+                      : 'border-[#23394A] bg-[#0A1A26] text-slate-300 hover:border-cyan-400'
+                  }`}
+                >
+                  {th.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Live Per-Organ Visibility Checklist (for Digimouse & custom Blender GLBs) */}
+          {meshLayers.length > 1 && (
+            <div className="pt-2 border-t border-[#1B2D3D] space-y-1">
+              <div className="flex items-center justify-between text-[9px] text-cyan-300">
+                <span>Organ Layers ({meshLayers.length})</span>
+                <button
+                  type="button"
+                  onClick={() => setHiddenMeshes({})}
+                  className="text-slate-400 hover:text-[#F5A623]"
+                >
+                  All On
+                </button>
+              </div>
+              <div className="max-h-28 overflow-y-auto space-y-0.5 pr-0.5">
+                {meshLayers.map((ml) => {
+                  const isHidden = Boolean(hiddenMeshes[ml.key]);
+                  return (
+                    <button
+                      key={ml.key}
+                      type="button"
+                      onClick={() =>
+                        setHiddenMeshes((prev) => ({ ...prev, [ml.key]: !prev[ml.key] }))
+                      }
+                      className={`w-full flex items-center justify-between px-1.5 py-0.5 border text-[8.5px] ${
+                        isHidden
+                          ? 'border-[#152430] bg-[#050E16] text-slate-500'
+                          : 'border-[#2B4659] bg-[#0B2030] text-slate-100'
+                      }`}
+                    >
+                      <span className="truncate">{ml.label}</span>
+                      {isHidden ? (
+                        <EyeOff className="w-2.5 h-2.5 shrink-0 text-slate-600" />
+                      ) : (
+                        <Eye className="w-2.5 h-2.5 shrink-0 text-cyan-300" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Blender Named-Layer GLB Import & Artist Spec */}
           <div className="pt-2 border-t border-[#1B2D3D] space-y-1">
             <button
               type="button"
@@ -1030,10 +1267,15 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
               <Upload className="w-3 h-3" />
               Import Named-Layer .GLB
             </button>
-            <div className="text-[8.5px] text-slate-400 leading-tight">
-              Maps <span className="text-cyan-300">organ_*</span>, <span className="text-cyan-300">bone_*</span>,{' '}
-              <span className="text-cyan-300">vessel_*</span> meshes (Meshopt ready).
-            </div>
+            <button
+              type="button"
+              onClick={downloadArtistGLBSpec}
+              className="w-full flex items-center justify-center gap-1.5 py-1 border border-[#2B4659] bg-[#071520] text-slate-300 hover:border-[#F5A623] hover:text-[#F5A623] text-[8.5px]"
+              title="Download Blender naming, compression & license spec"
+            >
+              <FileText className="w-3 h-3" />
+              Download .GLB Artist Spec
+            </button>
           </div>
 
           {/* Keyframe Capture / Replay for RUN-M3-k */}
