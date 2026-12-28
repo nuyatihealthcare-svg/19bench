@@ -449,115 +449,116 @@ export const SpeciesAtlasView: React.FC<SpeciesAtlasViewProps> = ({
       {/* Sketch & Paint 2D Annotation Overlay */}
       <AtlasAnnotationCanvas ref={annotationRef} active={drawMode} isLightTheme={themeMeta.isLight} />
 
-      {/* Top Left Species Header */}
-      <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5 flex-wrap max-w-[48%]">
-        <button
-          type="button"
-          onClick={() => onSwitchSpecies('human')}
-          className="pointer-events-auto flex items-center gap-1 px-2 py-1 text-[10px] font-mono border border-[#2C4558] bg-[#071520]/90 text-cyan-200 hover:border-[#F5A623] hover:text-[#F5A623]"
-        >
-          <ArrowLeft className="w-3 h-3" />
-          Human 3D
-        </button>
-        <div className="px-2 py-1 bg-[#071520]/90 border border-[#1F3545] text-[10px] font-mono">
-          <span className="text-[#F5A623] font-semibold">{spMeta.shortLabel.toUpperCase()}</span>
-          <span className="text-slate-400 italic ml-1.5">{spMeta.scientific}</span>
-        </div>
-      </div>
-
-      {/* Top Right Toolbar */}
-      <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1 flex-wrap justify-end">
-        <button
-          type="button"
-          onClick={() => setSpotlightOn((s) => !s)}
-          className={`flex items-center gap-1 px-2 py-1 text-[10px] font-mono border ${
-            spotlightOn
-              ? 'border-[#F5A623] bg-[#2D1F0B]/95 text-[#F5A623]'
-              : 'border-[#253B4B] bg-[#071520]/90 text-slate-300'
-          }`}
-          title="Toggle organ spotlight glow when selecting organs"
-        >
-          <Sparkles className="w-3 h-3" />
-          Glow
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowThemes((v) => !v)}
-          className={`flex items-center gap-1 px-2 py-1 text-[10px] font-mono border ${
-            showThemes
-              ? 'border-[#F5A623] bg-[#2D1F0B]/95 text-[#F5A623]'
-              : 'border-[#253B4B] bg-[#071520]/90 text-slate-200 hover:border-[#F5A623]'
-          }`}
-          title="Switch Studio, BioRender, Sketch, Art Glow or Bio X-Ray view"
-        >
-          <Palette className="w-3 h-3" />
-          Theme
-        </button>
-        <button
-          type="button"
-          onClick={() => setDrawMode((d) => !d)}
-          className={`flex items-center gap-1 px-2 py-1 text-[10px] font-mono border ${
-            drawMode
-              ? 'border-[#F5A623] bg-[#2D1F0B]/95 text-[#F5A623]'
-              : 'border-[#253B4B] bg-[#071520]/90 text-slate-200 hover:border-[#F5A623]'
-          }`}
-          title="Sketch, paint, arrows & text labels over the atlas"
-        >
-          <Pen className="w-3 h-3" />
-          Draw
-        </button>
-        <button
-          type="button"
-          onClick={exportFigurePNG}
-          className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono border border-emerald-500/50 bg-emerald-950/75 text-emerald-200 hover:border-[#F5A623] hover:text-[#F5A623]"
-          title="Export publication figure PNG with organ glow & annotations"
-        >
-          <Download className="w-3 h-3" />
-          PNG
-        </button>
-        {activeZone && (
+      {/* Unified Non-Overlapping Top Header Toolbar */}
+      <div className="pointer-events-none absolute top-2 left-2.5 right-2.5 z-20 flex items-center justify-between gap-1.5 flex-wrap">
+        <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
-            onClick={() => handleOrganPick(activeZone.nodeId, true)}
-            className="flex items-center gap-1 px-1.5 py-1 text-[9.5px] font-mono border border-[#F5A623]/60 bg-[#2A1D0A]/90 text-[#F5A623]"
-            title={`Zoom into ${activeZone.label}`}
+            onClick={() => onSwitchSpecies('human')}
+            className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono border border-[#2C4558] bg-[#071520]/92 text-cyan-200 hover:border-[#F5A623] hover:text-[#F5A623] whitespace-nowrap"
           >
-            <Crosshair className="w-3 h-3" />
-            Focus
+            <ArrowLeft className="w-3 h-3" />
+            Human 3D
           </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.min(2.6, Number((z + 0.2).toFixed(2))))}
-          className="p-1 border border-[#253B4B] bg-[#071520]/90 text-slate-300 hover:border-[#F5A623]"
-          title="Zoom in"
-        >
-          <ZoomIn className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.max(0.9, Number((z - 0.2).toFixed(2))))}
-          className="p-1 border border-[#253B4B] bg-[#071520]/90 text-slate-300 hover:border-[#F5A623]"
-          title="Zoom out"
-        >
-          <ZoomOut className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={resetView}
-          className="p-1 border border-[#253B4B] bg-[#071520]/90 text-slate-300 hover:border-[#F5A623]"
-          title="Reset zoom & pan"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={onToggleExpand}
-          className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono border border-[#253B4B] bg-[#071520]/90 text-slate-200 hover:border-[#F5A623]"
-        >
-          {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-          {expanded ? 'Shrink' : 'Expand'}
-        </button>
+          <div className="px-2 py-1 bg-[#071520]/92 border border-[#1F3545] text-[10px] font-mono whitespace-nowrap">
+            <span className="text-[#F5A623] font-semibold">{spMeta.shortLabel.toUpperCase()}</span>
+            <span className="text-slate-400 italic ml-1.5 hidden sm:inline">{spMeta.scientific}</span>
+          </div>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-1 flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={() => setSpotlightOn((s) => !s)}
+            className={`flex items-center gap-1 px-2 py-1 text-[10px] font-mono border whitespace-nowrap ${
+              spotlightOn
+                ? 'border-[#F5A623] bg-[#2D1F0B]/95 text-[#F5A623]'
+                : 'border-[#253B4B] bg-[#071520]/92 text-slate-300'
+            }`}
+            title="Toggle organ spotlight glow when selecting organs"
+          >
+            <Sparkles className="w-3 h-3" />
+            Glow
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowThemes((v) => !v)}
+            className={`flex items-center gap-1 px-2 py-1 text-[10px] font-mono border whitespace-nowrap ${
+              showThemes
+                ? 'border-[#F5A623] bg-[#2D1F0B]/95 text-[#F5A623]'
+                : 'border-[#253B4B] bg-[#071520]/92 text-slate-200 hover:border-[#F5A623]'
+            }`}
+            title="Switch Studio, BioRender, Sketch, Art Glow or Bio X-Ray view"
+          >
+            <Palette className="w-3 h-3" />
+            Theme
+          </button>
+          <button
+            type="button"
+            onClick={() => setDrawMode((d) => !d)}
+            className={`flex items-center gap-1 px-2 py-1 text-[10px] font-mono border whitespace-nowrap ${
+              drawMode
+                ? 'border-[#F5A623] bg-[#2D1F0B]/95 text-[#F5A623]'
+                : 'border-[#253B4B] bg-[#071520]/92 text-slate-200 hover:border-[#F5A623]'
+            }`}
+            title="Sketch, paint, arrows & text labels over the atlas"
+          >
+            <Pen className="w-3 h-3" />
+            Draw
+          </button>
+          <button
+            type="button"
+            onClick={exportFigurePNG}
+            className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono border border-emerald-500/50 bg-emerald-950/75 text-emerald-200 hover:border-[#F5A623] hover:text-[#F5A623] whitespace-nowrap"
+            title="Export publication figure PNG with organ glow & annotations"
+          >
+            <Download className="w-3 h-3" />
+            PNG
+          </button>
+          {activeZone && (
+            <button
+              type="button"
+              onClick={() => handleOrganPick(activeZone.nodeId, true)}
+              className="flex items-center gap-1 px-1.5 py-1 text-[9.5px] font-mono border border-[#F5A623]/60 bg-[#2A1D0A]/90 text-[#F5A623] whitespace-nowrap"
+              title={`Zoom into ${activeZone.label}`}
+            >
+              <Crosshair className="w-3 h-3" />
+              Focus
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(2.6, Number((z + 0.2).toFixed(2))))}
+            className="p-1 border border-[#253B4B] bg-[#071520]/92 text-slate-300 hover:border-[#F5A623]"
+            title="Zoom in"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(0.9, Number((z - 0.2).toFixed(2))))}
+            className="p-1 border border-[#253B4B] bg-[#071520]/92 text-slate-300 hover:border-[#F5A623]"
+            title="Zoom out"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={resetView}
+            className="p-1 border border-[#253B4B] bg-[#071520]/92 text-slate-300 hover:border-[#F5A623]"
+            title="Reset zoom & pan"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono border border-[#253B4B] bg-[#071520]/92 text-slate-200 hover:border-[#F5A623] whitespace-nowrap"
+          >
+            {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+            {expanded ? 'Shrink' : 'Expand'}
+          </button>
+        </div>
       </div>
 
       {/* Compact Theme Drawer */}

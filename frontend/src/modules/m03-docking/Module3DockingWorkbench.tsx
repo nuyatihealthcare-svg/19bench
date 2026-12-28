@@ -820,6 +820,31 @@ export const Module3DockingWorkbench: React.FC<Module3DockingWorkbenchProps> = (
               <span>· Cluster RMSD: <strong className="text-[#e4ebf2]">{activeTargetResult.cluster_rmsd_a} Å</strong></span>
               <span>· Margin (ΔΔG): <strong className="text-[#72dce5]">{activeRun.results_summary.selectivity_delta >= 0 ? '+' : ''}{activeRun.results_summary.selectivity_delta} kcal/mol</strong></span>
             </div>
+
+            {/* Plain-English Quick Takeaway for Fast Interpretation */}
+            {(() => {
+              const dg = activeTargetResult.affinity_proxy_kcal_mol;
+              const rmsd = activeTargetResult.cluster_rmsd_a;
+              const tier =
+                dg <= -8.0
+                  ? { label: 'STRONG PROXY', cls: 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300', desc: 'Favorable predicted affinity' }
+                  : dg <= -6.0
+                    ? { label: 'MODERATE PROXY', cls: 'border-[#F5A623]/60 bg-[#2D1F0B]/80 text-[#F5A623]', desc: 'Reasonable lead/screening signal' }
+                    : { label: 'WEAK / BASELINE', cls: 'border-slate-500/50 bg-slate-900/70 text-slate-300', desc: 'Low predicted affinity' };
+              const stab = rmsd <= 1.5 ? 'tight pose stability' : rmsd <= 2.2 ? 'acceptable pose stability' : 'flexible/variable poses';
+              return (
+                <div className="flex flex-wrap items-center gap-1.5 text-[9.5px] bg-[#071c21] border border-[#19515a] px-2 py-1.5 leading-snug">
+                  <span className={`px-1.5 py-0.5 text-[8.5px] font-mono font-semibold border whitespace-nowrap ${tier.cls}`}>
+                    {tier.label}
+                  </span>
+                  <span className="text-[#c8dce2]">
+                    {tier.desc} ({dg} kcal/mol) with {stab} ({rmsd} Å RMSD) on{' '}
+                    <strong className="text-[#e4ebf2]">{activeTarget.gene_or_enzyme}</strong>.{' '}
+                    <span className="text-[#8fa9b3]">Lower (more negative) ΔG = tighter predicted binding.</span>
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Inspector Tabs */}
@@ -850,8 +875,16 @@ export const Module3DockingWorkbench: React.FC<Module3DockingWorkbenchProps> = (
             {/* Tab 1: Cross-Receptor Selectivity Matrix & Bar Chart */}
             {inspectorTab === 'matrix' && (
               <div className="space-y-2.5">
-                <div className="text-[10px] font-mono uppercase text-[#788b9e]">
-                  Cross-Receptor Affinity &amp; Selectivity Heatmap ({activeLigand.ligand_id})
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="text-[10px] font-mono uppercase text-[#788b9e]">
+                    Cross-Receptor Affinity &amp; Selectivity Heatmap ({activeLigand.ligand_id})
+                  </div>
+                  <div className="flex items-center gap-2 text-[8.5px] font-mono text-[#9ab0be]">
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 inline-block" style={{ backgroundColor: TAXON_META.HUMAN.color }} />HS Human</span>
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 inline-block" style={{ backgroundColor: TAXON_META.ANIMAL.color }} />AN Animal</span>
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 inline-block" style={{ backgroundColor: TAXON_META.PLANT.color }} />PL Plant</span>
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 inline-block" style={{ backgroundColor: TAXON_META.MICROBE.color }} />MB Microbe</span>
+                  </div>
                 </div>
 
                 {/* SVG Bar Chart */}
