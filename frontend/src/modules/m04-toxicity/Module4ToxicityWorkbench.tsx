@@ -1279,6 +1279,79 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
               </>
             )}
           </div>
+
+          {/* Live Formulation Blueprint — fills left column with always-visible active state */}
+          <div className="ws-panel p-2.5 space-y-2 text-[9px] font-mono">
+            <div className="flex items-center justify-between border-b border-[#263340] pb-1">
+              <span className="text-[#F5A623] font-semibold uppercase">Live Formulation Blueprint</span>
+              <span className={`px-1 py-0.5 text-[7.5px] border ${levelBadge(assessment.composite_level)}`}>
+                {assessment.composite_level} ({assessment.composite_risk_score}/100)
+              </span>
+            </div>
+
+            {/* Interactive 6-Step Progress Pills */}
+            <div className="grid grid-cols-3 gap-1">
+              {([
+                { id: 'api' as LeftTab, label: '1. API', ok: Boolean(moleculeName.trim() || smiles.trim()) },
+                { id: 'nano' as LeftTab, label: '2. Nano', ok: nano.carrierType !== 'NONE_FREE_API' || Boolean(nano.customCarrierName) },
+                { id: 'excipients' as LeftTab, label: `3. Exc (${excipients.length})`, ok: excipients.length > 0 },
+                { id: 'dose' as LeftTab, label: '4. Dose', ok: nano.dailyApiDoseMg > 0 },
+                { id: 'route' as LeftTab, label: '5. Route', ok: Boolean(route) },
+                { id: 'summary' as LeftTab, label: '6. PDF', ok: Boolean(ledger.module4_assessment) },
+              ]).map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setLeftTab(st.id)}
+                  className={`px-1.5 py-1 border text-left flex items-center justify-between text-[8px] ${
+                    leftTab === st.id
+                      ? 'border-[#F5A623] bg-[#2A1D0A] text-[#F5A623] font-bold'
+                      : st.ok
+                        ? 'border-emerald-500/40 bg-emerald-950/25 text-emerald-300'
+                        : 'border-[#223240] bg-[#0b1117] text-[#788b9e]'
+                  }`}
+                >
+                  <span>{st.label}</span>
+                  <span>{st.ok ? '✓' : '·'}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Active Snapshot Table */}
+            <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[8.5px] bg-[#0a1016] border border-[#1f2e3a] p-2">
+              <div className="text-[#788b9e]">API:</div>
+              <div className="text-[#e4ebf2] font-semibold truncate text-right">{moleculeName || 'Not set'}</div>
+              <div className="text-[#788b9e]">SMILES Alerts:</div>
+              <div className={`text-right font-semibold ${assessment.alerts.length ? 'text-[#F5A623]' : 'text-emerald-300'}`}>
+                {assessment.alerts.length ? `${assessment.alerts.length} hit(s)` : '0 matched'}
+              </div>
+              <div className="text-[#788b9e]">Carrier:</div>
+              <div className="text-cyan-200 truncate text-right">{activeCarrierLabel}</div>
+              <div className="text-[#788b9e]">Physics:</div>
+              <div className="text-[#e4ebf2] text-right">{nano.particleSizeNm}nm · {nano.zetaPotentialMv >= 0 ? '+' : ''}{nano.zetaPotentialMv}mV · {nano.pdi.toFixed(2)}</div>
+              <div className="text-[#788b9e]">Excipients:</div>
+              <div className="text-[#e4ebf2] text-right">
+                {excipients.length} ({excipients.reduce((a, e) => a + e.concentrationPct, 0).toFixed(1)}% w/w)
+              </div>
+              <div className="text-[#788b9e]">Dose / Regimen:</div>
+              <div className="text-[#e4ebf2] text-right">{nano.dailyApiDoseMg}mg/d ({doseMgKg}/kg) · {nano.dosingFrequency || 'QD'}</div>
+              <div className="text-[#788b9e]">Route:</div>
+              <div className="text-[#F5A623] font-semibold text-right">{activeRouteMeta.label.split(' ')[0]}</div>
+              <div className="text-[#788b9e]">ML / QSAR:</div>
+              <div className="text-emerald-300 text-right">
+                {qsarReport ? `${qsarReport.predictions.length} live models` : 'Load SMILES'}
+              </div>
+            </div>
+
+            {/* Mini Stage Progression Strip */}
+            <div className="flex items-center justify-between gap-1 text-[8px] px-1.5 py-1 border border-[#19515a] bg-[#071c21]">
+              <span className="text-[#9cb7c0]">API <strong className="text-sky-300">{assessment.api_risk_score}</strong></span>
+              <span className="text-[#5a7782]">→</span>
+              <span className="text-[#9cb7c0]">+Nano <strong className="text-cyan-300">{apiPlusNanoScore}</strong></span>
+              <span className="text-[#5a7782]">→</span>
+              <span className="text-[#9cb7c0]">Final <strong className={assessment.composite_level === 'HIGH' ? 'text-rose-400' : assessment.composite_level === 'MODERATE' ? 'text-[#F5A623]' : 'text-emerald-300'}>{assessment.composite_risk_score}</strong></span>
+            </div>
+          </div>
         </div>
 
         {/* RIGHT COLUMN — Pinned Verdict + Graphs & Visual Tabs */}
