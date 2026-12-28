@@ -2,12 +2,16 @@ import React, { useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Download,
   Eye,
+  FileText,
   FlaskConical,
   Lock,
   Plus,
+  Search,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -33,6 +37,7 @@ import {
   MODULE4_PRESETS,
   ROUTE_CATALOG,
 } from './toxicityEngine';
+import { exportAcademicResultPDF } from '../../utils/exporters';
 
 interface Module4ToxicityWorkbenchProps {
   ledger: ExperimentLedger;
@@ -40,8 +45,10 @@ interface Module4ToxicityWorkbenchProps {
   updateLedger: (updater: (prev: ExperimentLedger) => ExperimentLedger) => void;
 }
 
-type LeftTab = 'api' | 'excipients' | 'nano';
+type LeftTab = 'api' | 'nano' | 'excipients' | 'dose' | 'route' | 'summary';
 type RightTab = 'overview' | 'endpoints' | 'formulation' | 'aop' | 'wetlab';
+
+const STEP_ORDER: LeftTab[] = ['api', 'nano', 'excipients', 'dose', 'route', 'summary'];
 
 const CUSTOM_CATEGORIES: ExcipientCategory[] = [
   'API',
@@ -73,15 +80,15 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
   manualId = 'MAN-2026-01',
   updateLedger,
 }) => {
-  const m2Mol = useMemo(() => {
-    const list = ledger.module2_molecules || [];
-    return (
-      list.find((m) => m.mol_id === ledger.locked_mol_id) ||
-      list.find((m) => m.mol_id === ledger.active_mol_id) ||
-      list[0] ||
-      null
-    );
-  }, [ledger.module2_molecules, ledger.locked_mol_id, ledger.active_mol_id]);
+  const m2List = ledger.module2_molecules || [];
+  const m2Mol = useMemo(
+    () =>
+      m2List.find((m) => m.mol_id === ledger.locked_mol_id) ||
+      m2List.find((m) => m.mol_id === ledger.active_mol_id) ||
+      m2List[0] ||
+      null,
+    [m2List, ledger.locked_mol_id, ledger.active_mol_id]
+  );
 
   const m3Context = useMemo(() => {
     const runs = ledger.module3_runs || [];
@@ -109,6 +116,9 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
       ledger.m2?.smiles ||
       'COc1cc(/C=C/C(=O)CC(=O)/C=C/c2ccc(O)c(OC)c2)ccc1O'
   );
+  const [apiSearch, setApiSearch] = useState<string>('');
+  const [searchingApi, setSearchingApi] = useState<boolean>(false);
+
   const [route, setRoute] = useState<AdministrationRoute>('ORAL');
   const [nano, setNano] = useState<NanoConfig>({
     carrierType: 'SLN',
@@ -119,12 +129,16 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
     pegylated: false,
     biodegradable: true,
     dailyApiDoseMg: 250,
+    dosingFrequency: 'QD',
+    exposureDuration: 'SUBACUTE',
+    patientWeightKg: 70,
   });
   const [excipients, setExcipients] = useState<FormulationExcipient[]>([
     buildExcipientInstance('compritol', 4.0, 250, 'ORAL'),
     buildExcipientInstance('poloxamer188', 1.2, 250, 'ORAL'),
     buildExcipientInstance('lecithin', 1.5, 250, 'ORAL'),
   ]);
+  const [excFilter, setExcFilter] = useState<string>('');
   const [addExcId, setAddExcId] = useState<string>('tween80');
   const [showCustomForm, setShowCustomForm] = useState<boolean>(false);
   const [customDraft, setCustomDraft] = useState({
@@ -138,7 +152,6 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
     biodegradable: true,
   });
 
-  // Dual mode: null = Complete Formulation, 'API' or excipient.id = Solo Ingredient
   const [soloTargetId, setSoloTargetId] = useState<string | null>(null);
   const [leftTab, setLeftTab] = useState<LeftTab>('api');
   const [rightTab, setRightTab] = useState<RightTab>('overview');
@@ -170,18 +183,38 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
     [linkedMolId, moleculeName, smiles, route, nano, evaluatedExcipients, m3Context]
   );
 
+  // Quick Route Comparison across 5 representative market routes
+  const routeCompare = useMemo(() => {
+    const sampleRoutes: AdministrationRoute[] = ['ORAL', 'IV', 'TOPICAL', 'OCULAR', 'INHALATION'];
+    return sampleRoutes.map((rt) => {
+      const ex = excipients.map((e) =>
+        e.isCustom ? evaluateCustomExcipient(e, rt, nano.dailyApiDoseMg) : buildExcipientInstance(e.id, e.concentrationPct, nano.dailyApiDoseMg, rt)
+      );
+      const res = evaluateModule4Toxicity({
+        linkedMolId,
+        moleculeName,
+        smiles,
+        route: rt,
+        nano,
+        excipients: ex,
+        m3HergDg: m3Context.hergDg,
+        m3BestDg: m3Context.bestDg,
+      });
+      return { id: rt, label: getRouteMeta(rt).label.split(' ')[0], score: res.composite_risk_score, level: res.composite_level };
+    });
+  }, [excipients, nano, linkedMolId, moleculeName, smiles, m3Context]);
+
+  // Intermediate stage score (API + Nano without Excipients) for Progression Graph
+  const apiPlusNanoScore = useMemo(() => {
+    const isNano = CARRIER_META[nano.carrierType].isNano;
+    return Math.round(assessment.api_risk_score * (isNano ? 0.6 : 0.85) + assessment.nano_risk_score * (isNano ? 0.4 : 0.15));
+  }, [assessment.api_risk_score, assessment.nano_risk_score, nano.carrierType]);
+
   const soloReport: SoloIngredientReport | null = useMemo(() => {
     if (!soloTargetId) return null;
     if (soloTargetId === '__API__') {
       return evaluateSoloIngredient(
-        {
-          type: 'api',
-          name: moleculeName,
-          smiles,
-          dailyDoseMg: nano.dailyApiDoseMg,
-          apiRiskScore: assessment.api_risk_score,
-          alerts: assessment.alerts,
-        },
+        { type: 'api', name: moleculeName, smiles, dailyDoseMg: nano.dailyApiDoseMg, apiRiskScore: assessment.api_risk_score, alerts: assessment.alerts },
         route
       );
     }
@@ -196,13 +229,50 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
       ? nano.customCarrierName.trim()
       : CARRIER_META[nano.carrierType].label;
 
+  const doseMgKg = (nano.dailyApiDoseMg / Math.max(10, nano.patientWeightKg || 70)).toFixed(2);
+  const stepIdx = STEP_ORDER.indexOf(leftTab);
+
+  // Live PubChem name search -> Canonical SMILES auto-fill
+  const handlePubChemSearch = async () => {
+    const q = apiSearch.trim();
+    if (!q) return;
+    setSearchingApi(true);
+    setBanner(null);
+    try {
+      const resp = await fetch(
+        `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(q)}/property/CanonicalSMILES,IUPACName/JSON`
+      );
+      if (!resp.ok) throw new Error('Compound not found in PubChem.');
+      const data = await resp.json();
+      const prop = data?.PropertyTable?.Properties?.[0];
+      if (!prop?.CanonicalSMILES) throw new Error('No canonical SMILES returned.');
+      setMoleculeName(q);
+      setSmiles(prop.CanonicalSMILES);
+      setLinkedMolId('PUBCHEM');
+      setBanner(`Loaded "${q}" canonical SMILES from PubChem (${prop.CanonicalSMILES.slice(0, 28)}…).`);
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : 'PubChem lookup failed — paste SMILES manually.');
+    } finally {
+      setSearchingApi(false);
+    }
+  };
+
+  const applyModule2Ligand = (molId: string) => {
+    const found = m2List.find((m) => m.mol_id === molId);
+    if (!found) return;
+    setLinkedMolId(found.mol_id);
+    setMoleculeName(found.identity?.common_name || found.mol_id);
+    setSmiles(found.identity?.canonical_smiles || '');
+    setBanner(`Synced ${found.mol_id} (${found.identity?.common_name || 'Ligand'}) from Module 2.`);
+  };
+
   const applyPreset = (presetId: string) => {
     const p = MODULE4_PRESETS.find((x) => x.id === presetId);
     if (!p) return;
     setMoleculeName(p.name);
     setSmiles(p.smiles);
     setRoute(p.route);
-    setNano({ ...p.nano });
+    setNano({ ...p.nano, dosingFrequency: 'QD', exposureDuration: 'SUBACUTE', patientWeightKg: 70 });
     setExcipients(p.excipientIds.map((e) => buildExcipientInstance(e.id, e.conc, p.nano.dailyApiDoseMg, p.route)));
     setLinkedMolId(p.id === 'curcumin_sln' ? m2Mol?.mol_id || 'L-1' : 'PRESET');
     setSoloTargetId(null);
@@ -247,21 +317,12 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
       nano.dailyApiDoseMg
     );
     setExcipients((prev) => [...prev, item]);
-    setCustomDraft({
-      name: '',
-      category: 'Surfactant',
-      smiles: '',
-      concPct: 1.0,
-      dailyDoseMg: 25,
-      hemolysisRisk: false,
-      carpaRisk: false,
-      biodegradable: true,
-    });
+    setCustomDraft({ name: '', category: 'Surfactant', smiles: '', concPct: 1.0, dailyDoseMg: 25, hemolysisRisk: false, carpaRisk: false, biodegradable: true });
     setShowCustomForm(false);
-    setBanner(`Added custom ingredient "${name}" (flagged NOVEL for wet-lab qualification).`);
+    setBanner(`Added custom ingredient "${name}" (NOVEL).`);
   };
 
-  const lockToLedger = () => {
+  const buildUpdatedLedger = (): ExperimentLedger => {
     const legacyAlerts: ToxicityAlert[] = [
       ...assessment.endpoints.slice(0, 5).map((e) => ({
         id: e.id,
@@ -280,12 +341,25 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
         caveat: assessment.nano_factors[0]?.mitigation || 'Confirm ISO 10993-4/5 assays.',
       },
     ];
-    updateLedger((prev) => ({
-      ...prev,
+    return {
+      ...ledger,
       m4: legacyAlerts,
+      module4_assessment: { ...assessment, locked_for_downstream: true },
       updated_at: new Date().toISOString(),
-    }));
-    setBanner(`Locked ${assessment.assessment_id} (${assessment.composite_level} composite risk) to ledger ${ledger.experiment_id}.`);
+    };
+  };
+
+  const lockToLedger = () => {
+    const next = buildUpdatedLedger();
+    updateLedger(() => next);
+    setBanner(`Locked ${assessment.assessment_id} (${assessment.composite_level}) to ${ledger.experiment_id} & Result PDF.`);
+  };
+
+  const handleExportPDF = () => {
+    const next = buildUpdatedLedger();
+    updateLedger(() => next);
+    exportAcademicResultPDF(next);
+    setBanner(`Generated Result PDF with full Module 4 graphs, tables & comparisons for ${ledger.experiment_id}.`);
   };
 
   const exportJSON = () => {
@@ -318,6 +392,11 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
     URL.revokeObjectURL(url);
   };
 
+  const filteredCatalog = useMemo(
+    () => EXCIPIENT_CATALOG.filter((p) => !excFilter.trim() || `${p.name} ${p.category}`.toLowerCase().includes(excFilter.toLowerCase())),
+    [excFilter]
+  );
+
   const radarData = [
     { label: 'Liver', api: assessment.organ_scores.liver.api, form: assessment.organ_scores.liver.formulated },
     { label: 'Heart', api: assessment.organ_scores.heart.api, form: assessment.organ_scores.heart.formulated },
@@ -327,7 +406,7 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
   ];
   const rCx = 135;
   const rCy = 112;
-  const rMax = 76;
+  const rMax = 74;
   const polarPt = (i: number, val: number) => {
     const ang = -Math.PI / 2 + (i * Math.PI * 2) / radarData.length;
     const rad = (Math.max(6, Math.min(100, val)) / 100) * rMax;
@@ -341,67 +420,54 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
       {/* Telemetry Header Strip */}
       <div className="ws-panel px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="px-1.5 py-0.5 bg-[#0B2A30] border border-[#19515a] text-[#72dce5] font-semibold">
+          <span className="px-1.5 py-0.5 bg-[#0B2A30] border border-[#19515a] text-[#72dce5] font-semibold" title="Module 4: 6-step Formulation & Nanotoxicology Safety Engine">
             04/19 · TOX &amp; NANOTOX
           </span>
           <span className="text-[#8fa9b3]">{manualId}</span>
           <span className="text-[#e4ebf2] font-semibold">{ledger.experiment_id}</span>
-          <span className="px-1.5 py-0.5 border border-[#263340] bg-[#0b1117] text-[#F5A623]">
+          <span className="px-1.5 py-0.5 border border-[#263340] bg-[#0b1117] text-[#F5A623]" title="Currently active drug/API source">
             API: {linkedMolId} ({moleculeName})
           </span>
           {m3Context.runId && (
-            <span className="px-1.5 py-0.5 border border-cyan-500/40 bg-cyan-950/40 text-cyan-200">
+            <span className="px-1.5 py-0.5 border border-cyan-500/40 bg-cyan-950/40 text-cyan-200" title="Linked off-target docking run from Module 3">
               M3 LINK: {m3Context.runId}
             </span>
           )}
-          <span className="px-1.5 py-0.5 border border-[#263340] bg-[#0b1117] text-slate-300">
-            {activeRouteMeta.label} · {activeCarrierLabel}
-          </span>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
-          <button type="button" onClick={exportCSV} className="flex items-center gap-1 px-2 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] hover:border-[#F5A623] hover:text-[#F5A623]">
+          <button type="button" onClick={handleExportPDF} className="flex items-center gap-1 px-2 py-1 border border-emerald-500/50 bg-emerald-950/60 text-emerald-200 hover:border-[#F5A623] hover:text-[#F5A623]" title="Save Module 4 to ledger and export Result PDF with graphs & tables">
+            <FileText className="w-3 h-3" /> Result PDF
+          </button>
+          <button type="button" onClick={exportCSV} className="flex items-center gap-1 px-2 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] hover:border-[#F5A623] hover:text-[#F5A623]" title="Export 19 endpoints + nanotox factors as CSV">
             <Download className="w-3 h-3" /> CSV
           </button>
-          <button type="button" onClick={exportJSON} className="flex items-center gap-1 px-2 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] hover:border-[#F5A623] hover:text-[#F5A623]">
+          <button type="button" onClick={exportJSON} className="flex items-center gap-1 px-2 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] hover:border-[#F5A623] hover:text-[#F5A623]" title="Export full Module 4 JSON record">
             <Download className="w-3 h-3" /> JSON
           </button>
-          <button type="button" onClick={lockToLedger} className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] border border-[#f9c870] font-bold hover:bg-[#ffb73a]">
-            <Lock className="w-3 h-3" /> Lock Safety Profile for Modules 5–19
+          <button type="button" onClick={lockToLedger} className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] border border-[#f9c870] font-bold hover:bg-[#ffb73a]" title="Lock complete toxicity profile to ledger for Modules 5–19 & PDF">
+            <Lock className="w-3 h-3" /> Lock Profile
           </button>
         </div>
       </div>
 
-      {/* Scenario Preset Bar + Mode Indicator */}
+      {/* Scenario Preset Bar + Mode Toggle */}
       <div className="ws-panel px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[#788b9e] flex items-center gap-1 mr-1">
             <Sparkles className="w-3 h-3 text-[#F5A623]" /> SCENARIOS:
           </span>
           {MODULE4_PRESETS.map((p) => (
-            <button key={p.id} type="button" onClick={() => applyPreset(p.id)} className="px-2 py-0.5 border border-[#263340] bg-[#0e151d] text-[#c8d6e3] hover:border-[#F5A623] hover:text-[#F5A623]">
+            <button key={p.id} type="button" onClick={() => applyPreset(p.id)} className="px-2 py-0.5 border border-[#263340] bg-[#0e151d] text-[#c8d6e3] hover:border-[#F5A623] hover:text-[#F5A623]" title={`Load ${p.label} benchmark formulation`}>
               {p.label}
             </button>
           ))}
         </div>
-
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setSoloTargetId(null)}
-            className={`px-2 py-0.5 border text-[9px] ${
-              !soloTargetId ? 'border-[#F5A623] bg-[#2D1F0B] text-[#F5A623] font-bold' : 'border-[#263340] bg-[#0b1117] text-slate-300'
-            }`}
-          >
+          <button type="button" onClick={() => setSoloTargetId(null)} className={`px-2 py-0.5 border text-[9px] ${!soloTargetId ? 'border-[#F5A623] bg-[#2D1F0B] text-[#F5A623] font-bold' : 'border-[#263340] bg-[#0b1117] text-slate-300'}`} title="Evaluate complete assembled formulation">
             Complete Formulation
           </button>
-          <button
-            type="button"
-            onClick={() => setSoloTargetId('__API__')}
-            className={`px-2 py-0.5 border text-[9px] ${
-              soloTargetId === '__API__' ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200 font-bold' : 'border-[#263340] bg-[#0b1117] text-slate-300'
-            }`}
-          >
+          <button type="button" onClick={() => setSoloTargetId('__API__')} className={`px-2 py-0.5 border text-[9px] ${soloTargetId === '__API__' ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200 font-bold' : 'border-[#263340] bg-[#0b1117] text-slate-300'}`} title="Evaluate bare API alone without nano/excipients">
             API Solo
           </button>
         </div>
@@ -414,67 +480,112 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
         </div>
       )}
 
+      {/* 6-Tab Guided Stepper Header */}
+      <div className="ws-panel p-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1">
+          {([
+            { id: 'api', label: '1. API Source' },
+            { id: 'nano', label: '2. Nano Approach' },
+            { id: 'excipients', label: `3. Excipients (${excipients.length})` },
+            { id: 'dose', label: '4. Dose & Regimen' },
+            { id: 'route', label: '5. Route' },
+            { id: 'summary', label: '6. Summary & PDF' },
+          ] as Array<{ id: LeftTab; label: string }>).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setLeftTab(t.id)}
+              className={`px-2.5 py-1 text-[9.5px] font-mono border rounded-[2px] whitespace-nowrap transition-colors ${
+                leftTab === t.id
+                  ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
+                  : 'bg-[#10171f] text-[#b5c3d1] border-[#263340] hover:border-[#F5A623]/60'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-1 text-[9px] font-mono">
+          <button
+            type="button"
+            disabled={stepIdx <= 0}
+            onClick={() => setLeftTab(STEP_ORDER[Math.max(0, stepIdx - 1)])}
+            className="flex items-center gap-0.5 px-2 py-1 border border-[#263340] bg-[#0d141c] text-slate-300 disabled:opacity-35 hover:border-[#F5A623]"
+          >
+            <ArrowLeft className="w-3 h-3" /> Prev
+          </button>
+          <button
+            type="button"
+            disabled={stepIdx >= STEP_ORDER.length - 1}
+            onClick={() => setLeftTab(STEP_ORDER[Math.min(STEP_ORDER.length - 1, stepIdx + 1)])}
+            className="flex items-center gap-0.5 px-2 py-1 border border-[#F5A623]/60 bg-[#2A1D0A] text-[#F5A623] disabled:opacity-35 hover:bg-[#3a280e]"
+          >
+            Next <ArrowRight className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+
       {/* Main 2-Column Workbench */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
-        {/* LEFT COLUMN — 3-Layer Custom Formulation Designer */}
+        {/* LEFT COLUMN — Active Step Panel */}
         <div className="lg:col-span-5 space-y-2">
-          <div className="ws-panel p-2.5 space-y-2.5">
-            <div className="flex flex-wrap gap-1 border-b border-[#263340] pb-2">
-              {([
-                { id: 'api', label: '1. API & Route' },
-                { id: 'excipients', label: `2. Ingredients (${excipients.length})` },
-                { id: 'nano', label: '3. Dosage & Nano' },
-              ] as Array<{ id: LeftTab; label: string }>).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setLeftTab(t.id)}
-                  className={`px-2 py-1 text-[9.5px] font-mono border rounded-[2px] ${
-                    leftTab === t.id
-                      ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
-                      : 'bg-[#10171f] text-[#b5c3d1] border-[#263340] hover:border-[#F5A623]/60'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Tab 1: API & 14 Market Routes */}
+          <div className="ws-panel p-3 space-y-2.5 text-[10px] font-mono">
+            {/* STEP 1: API SOURCE */}
             {leftTab === 'api' && (
-              <div className="space-y-2.5 text-[10px] font-mono">
-                <div className="grid grid-cols-2 gap-2">
+              <>
+                <div className="text-[9.5px] text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                  Step 1 · Source API (Module 2, Search, or SMILES)
+                </div>
+
+                {m2List.length > 0 && (
                   <div>
-                    <label className="text-[#788b9e] block text-[8.5px] mb-1">COMPOUND / API NAME</label>
-                    <input type="text" value={moleculeName} onChange={(e) => setMoleculeName(e.target.value)} className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] focus:border-[#F5A623] focus:outline-none" />
+                    <label className="text-[#788b9e] block text-[8.5px] mb-1">IMPORT FROM MODULE 2 LEDGER</label>
+                    <select
+                      value={m2List.some((m) => m.mol_id === linkedMolId) ? linkedMolId : ''}
+                      onChange={(e) => applyModule2Ligand(e.target.value)}
+                      className="w-full px-2 py-1.5 bg-[#0a0f14] border border-cyan-500/40 text-cyan-200"
+                    >
+                      <option value="">— Select Module 2 Molecule (L-series) —</option>
+                      {m2List.map((m) => (
+                        <option key={m.mol_id} value={m.mol_id}>
+                          {m.mol_id}: {m.identity?.common_name || 'Ligand'} {m.mol_id === ledger.locked_mol_id ? '[LOCKED]' : ''}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                  <div>
-                    <label className="text-[#788b9e] block text-[8.5px] mb-1">DAILY API DOSE (mg)</label>
-                    <input type="number" min={1} max={5000} value={nano.dailyApiDoseMg} onChange={(e) => setNano((n) => ({ ...n, dailyApiDoseMg: Math.max(1, Number(e.target.value) || 1) }))} className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] focus:border-[#F5A623] focus:outline-none" />
+                )}
+
+                <div>
+                  <label className="text-[#788b9e] block text-[8.5px] mb-1">SEARCH COMPOUND BY NAME (AUTO-FILLS SMILES)</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="e.g., Ibuprofen, Doxorubicin, Curcumin…"
+                      value={apiSearch}
+                      onChange={(e) => setApiSearch(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handlePubChemSearch()}
+                      className="flex-1 px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] focus:border-[#F5A623] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={searchingApi}
+                      onClick={handlePubChemSearch}
+                      className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870] disabled:opacity-50"
+                      title="Resolve canonical SMILES from PubChem"
+                    >
+                      <Search className="w-3 h-3" /> {searchingApi ? '…' : 'Find'}
+                    </button>
                   </div>
+                </div>
+
+                <div>
+                  <label className="text-[#788b9e] block text-[8.5px] mb-1">COMPOUND / API DISPLAY NAME</label>
+                  <input type="text" value={moleculeName} onChange={(e) => setMoleculeName(e.target.value)} className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] focus:border-[#F5A623] focus:outline-none" />
                 </div>
 
                 <div>
                   <label className="text-[#788b9e] block text-[8.5px] mb-1">CANONICAL SMILES (Live Structural Alert Scan)</label>
                   <textarea rows={2} value={smiles} onChange={(e) => setSmiles(e.target.value)} className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#72dce5] focus:border-[#F5A623] focus:outline-none text-[10px]" />
-                </div>
-
-                <div>
-                  <label className="text-[#788b9e] block text-[8.5px] mb-1">ADMINISTRATION ROUTE (14 Market Routes)</label>
-                  <select
-                    value={route}
-                    onChange={(e) => setRoute(e.target.value as AdministrationRoute)}
-                    className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#F5A623] font-semibold"
-                  >
-                    {(['Enteral', 'Parenteral', 'Mucosal / Local'] as const).map((grp) => (
-                      <optgroup key={grp} label={`── ${grp} ──`}>
-                        {ROUTE_CATALOG.filter((r) => r.group === grp).map((r) => (
-                          <option key={r.id} value={r.id}>{r.label}</option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                  <div className="text-[8.5px] text-[#8fa9b3] mt-1">{activeRouteMeta.note}</div>
                 </div>
 
                 <div className="border-t border-[#263340] pt-2 space-y-1">
@@ -500,15 +611,115 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                     ))
                   )}
                 </div>
-              </div>
+              </>
             )}
 
-            {/* Tab 2: Built-In + Custom Ingredient Builder */}
+            {/* STEP 2: NANO APPROACH */}
+            {leftTab === 'nano' && (
+              <>
+                <div className="text-[9.5px] text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                  Step 2 · Nanotechnological / Carrier Strategy
+                </div>
+                <div className="text-[9px] text-[#9bb0be] leading-snug">
+                  If the bare API has toxicity, solubility, or stability issues, select a nanocarrier approach first before adding excipients.
+                </div>
+                <div>
+                  <label className="text-[#788b9e] block text-[8.5px] mb-1">DOSAGE FORM / NANOCARRIER (21 Systems)</label>
+                  <select
+                    value={nano.carrierType}
+                    onChange={(e) => {
+                      const ct = e.target.value as CarrierType;
+                      setNano((n) => ({ ...n, carrierType: ct, biodegradable: CARRIER_META[ct].biodegradableDefault }));
+                    }}
+                    className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]"
+                  >
+                    {(['Nanotech', 'Conventional', 'Custom'] as const).map((grp) => (
+                      <optgroup key={grp} label={`── ${grp} ──`}>
+                        {(Object.keys(CARRIER_META) as CarrierType[])
+                          .filter((k) => CARRIER_META[k].group === grp)
+                          .map((k) => <option key={k} value={k}>{CARRIER_META[k].label}</option>)}
+                      </optgroup>
+                    ))}
+                  </select>
+                  {nano.carrierType === 'CUSTOM_CARRIER' && (
+                    <input
+                      type="text"
+                      placeholder="Name your custom carrier (e.g., Hybrid Cubosome)…"
+                      value={nano.customCarrierName || ''}
+                      onChange={(e) => setNano((n) => ({ ...n, customCarrierName: e.target.value }))}
+                      className="mt-1.5 w-full px-2 py-1 bg-[#0a0f14] border border-cyan-500/50 text-cyan-200"
+                    />
+                  )}
+                  <div className="text-[8.5px] text-[#8fa9b3] mt-1">{CARRIER_META[nano.carrierType].note}</div>
+                </div>
+
+                {CARRIER_META[nano.carrierType].isNano && (
+                  <div className="space-y-2.5 border-t border-[#263340] pt-2">
+                    <div>
+                      <div className="flex justify-between text-[9px] mb-0.5">
+                        <span className="text-[#b5c3d1]">Particle Size (Free Scroll)</span>
+                        <span className="text-[#F5A623] font-semibold">{nano.particleSizeNm} nm</span>
+                      </div>
+                      <input type="range" min={5} max={850} step={1} value={nano.particleSizeNm} onChange={(e) => setNano((n) => ({ ...n, particleSizeNm: Number(e.target.value) }))} className="w-full accent-[#F5A623] h-1.5 cursor-pointer" title="Drag freely from 5 nm to 850 nm" />
+                      <div className="flex justify-between text-[8px] text-[#788b9e]"><span>5nm (ROS/Renal)</span><span>100–300nm (Optimal)</span><span>&gt;500nm (IV Risk)</span></div>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-[9px] mb-0.5">
+                        <span className="text-[#b5c3d1]">Zeta Potential (Free Scroll)</span>
+                        <span className={nano.zetaPotentialMv > 25 ? 'text-rose-400 font-semibold' : 'text-cyan-300 font-semibold'}>
+                          {nano.zetaPotentialMv >= 0 ? '+' : ''}{nano.zetaPotentialMv} mV
+                        </span>
+                      </div>
+                      <input type="range" min={-55} max={55} step={1} value={nano.zetaPotentialMv} onChange={(e) => setNano((n) => ({ ...n, zetaPotentialMv: Number(e.target.value) }))} className="w-full accent-cyan-400 h-1.5 cursor-pointer" title="Drag freely from -55 mV (anionic) to +55 mV (cationic)" />
+                      <div className="flex justify-between text-[8px] text-[#788b9e]"><span>-55mV (Stable)</span><span>0 (Neutral)</span><span>+55mV (Hemolytic)</span></div>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-[9px] mb-0.5">
+                        <span className="text-[#b5c3d1]">Polydispersity Index (PDI)</span>
+                        <span className={nano.pdi > 0.3 ? 'text-rose-400 font-semibold' : 'text-emerald-300 font-semibold'}>{nano.pdi.toFixed(2)}</span>
+                      </div>
+                      <input type="range" min={0.05} max={0.65} step={0.01} value={nano.pdi} onChange={(e) => setNano((n) => ({ ...n, pdi: Number(e.target.value) }))} className="w-full accent-emerald-400 h-1.5 cursor-pointer" title="PDI < 0.20 = monodisperse & safer biodistribution" />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <button type="button" onClick={() => setNano((n) => ({ ...n, pegylated: !n.pegylated }))} className={`py-1.5 border text-[9px] ${nano.pegylated ? 'border-cyan-400 bg-cyan-950/50 text-cyan-200 font-semibold' : 'border-[#263340] bg-[#0b1117] text-slate-400'}`}>
+                        PEGylated Stealth: {nano.pegylated ? 'ON' : 'OFF'}
+                      </button>
+                      <button type="button" onClick={() => setNano((n) => ({ ...n, biodegradable: !n.biodegradable }))} className={`py-1.5 border text-[9px] ${nano.biodegradable ? 'border-emerald-500/60 bg-emerald-950/45 text-emerald-200 font-semibold' : 'border-rose-500/60 bg-rose-950/50 text-rose-300 font-semibold'}`}>
+                        Biodegradable: {nano.biodegradable ? 'YES' : 'NO'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="p-2 border border-[#19515a] bg-[#071c21] flex items-center justify-between text-[9.5px]">
+                  <span className="text-[#a6bcc4]">Stage Impact (API → API + Nano):</span>
+                  <span>
+                    <strong className="text-sky-300">{assessment.api_risk_score}</strong> →{' '}
+                    <strong className={apiPlusNanoScore > assessment.api_risk_score ? 'text-rose-300' : 'text-emerald-300'}>{apiPlusNanoScore}</strong>
+                  </span>
+                </div>
+              </>
+            )}
+
+            {/* STEP 3: EXCIPIENTS */}
             {leftTab === 'excipients' && (
-              <div className="space-y-2 text-[10px] font-mono">
+              <>
+                <div className="text-[9.5px] text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                  Step 3 · Add Excipients &amp; Scroll Amount
+                </div>
+                <input
+                  type="text"
+                  placeholder="Filter excipient catalog (e.g., Lipid, Tween, PEG)…"
+                  value={excFilter}
+                  onChange={(e) => setExcFilter(e.target.value)}
+                  className="w-full px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] text-[9.5px]"
+                />
                 <div className="flex gap-1.5">
                   <select value={addExcId} onChange={(e) => setAddExcId(e.target.value)} className="flex-1 px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] text-[9.5px]">
-                    {EXCIPIENT_CATALOG.map((p) => (
+                    {filteredCatalog.map((p) => (
                       <option key={p.id} value={p.id}>{p.name} ({p.category} · {p.fdaIidStatus})</option>
                     ))}
                   </select>
@@ -517,11 +728,7 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowCustomForm((v) => !v)}
-                  className="w-full py-1 border border-dashed border-cyan-500/50 bg-cyan-950/25 text-cyan-200 hover:border-[#F5A623] hover:text-[#F5A623] text-[9px]"
-                >
+                <button type="button" onClick={() => setShowCustomForm((v) => !v)} className="w-full py-1 border border-dashed border-cyan-500/50 bg-cyan-950/25 text-cyan-200 hover:border-[#F5A623] hover:text-[#F5A623] text-[9px]">
                   {showCustomForm ? '− Close Custom Ingredient Creator' : '+ Create Custom Ingredient (Any Name / Optional SMILES)'}
                 </button>
 
@@ -543,13 +750,11 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                       <label className="flex items-center gap-1"><input type="checkbox" checked={customDraft.carpaRisk} onChange={(e) => setCustomDraft((d) => ({ ...d, carpaRisk: e.target.checked }))} /> CARPA</label>
                       <label className="flex items-center gap-1"><input type="checkbox" checked={customDraft.biodegradable} onChange={(e) => setCustomDraft((d) => ({ ...d, biodegradable: e.target.checked }))} /> Biodegradable</label>
                     </div>
-                    <button type="button" onClick={addCustomIngredient} className="w-full py-1 bg-cyan-600 text-white font-semibold hover:bg-cyan-500">
-                      Add Custom Ingredient to Formulation
-                    </button>
+                    <button type="button" onClick={addCustomIngredient} className="w-full py-1 bg-cyan-600 text-white font-semibold hover:bg-cyan-500">Add Custom Ingredient</button>
                   </div>
                 )}
 
-                <div className="space-y-1.5 max-h-[300px] overflow-y-auto pr-0.5">
+                <div className="space-y-1.5 max-h-[280px] overflow-y-auto pr-0.5">
                   {evaluatedExcipients.map((exc) => {
                     const isSolo = soloTargetId === exc.id;
                     return (
@@ -557,31 +762,19 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                         <div className="flex items-center justify-between gap-1.5">
                           <div className="min-w-0">
                             <span className="text-[#e4ebf2] font-semibold">{exc.name}</span>
-                            <span className="text-[#788b9e] text-[8.5px] ml-1">{exc.category} · {exc.fdaIidStatus}</span>
+                            <span className="text-[#788b9e] text-[8.5px] ml-1">{exc.fdaIidStatus}</span>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => setSoloTargetId(isSolo ? null : exc.id)}
-                              className={`px-1 py-0.5 text-[8px] border ${
-                                isSolo ? 'border-cyan-400 bg-cyan-900 text-cyan-100' : 'border-[#2b4052] text-cyan-300 hover:border-[#F5A623]'
-                              }`}
-                              title="Inspect solo ingredient toxicity"
-                            >
-                              Solo
-                            </button>
+                            <button type="button" onClick={() => setSoloTargetId(isSolo ? null : exc.id)} className={`px-1 py-0.5 text-[8px] border ${isSolo ? 'border-cyan-400 bg-cyan-900 text-cyan-100' : 'border-[#2b4052] text-cyan-300 hover:border-[#F5A623]'}`}>Solo</button>
                             <span className={`px-1 py-0.5 text-[8px] border ${levelBadge(exc.riskLevel)}`}>{exc.riskLevel}</span>
-                            <button type="button" onClick={() => { if (soloTargetId === exc.id) setSoloTargetId(null); setExcipients((prev) => prev.filter((x) => x.id !== exc.id)); }} className="p-0.5 text-slate-500 hover:text-rose-400">
-                              <Trash2 className="w-3 h-3" />
-                            </button>
+                            <button type="button" onClick={() => { if (soloTargetId === exc.id) setSoloTargetId(null); setExcipients((prev) => prev.filter((x) => x.id !== exc.id)); }} className="p-0.5 text-slate-500 hover:text-rose-400"><Trash2 className="w-3 h-3" /></button>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 text-[9px]">
-                          <span className="text-[#8fa9b3]">Conc:</span>
-                          <input type="range" min={0.05} max={10} step={0.05} value={exc.concentrationPct} onChange={(e) => {
+                          <input type="range" min={0.05} max={20} step={0.05} value={exc.concentrationPct} onChange={(e) => {
                             const val = Number(e.target.value);
                             setExcipients((prev) => prev.map((x) => (x.id === exc.id ? { ...x, concentrationPct: val } : x)));
-                          }} className="flex-1 accent-[#F5A623] h-1" />
+                          }} className="flex-1 accent-[#F5A623] h-1.5 cursor-pointer" title="Free scroll bar: adjust ingredient % w/w (0.05% – 20%)" />
                           <span className="text-[#F5A623] w-12 text-right">{exc.concentrationPct.toFixed(2)}%</span>
                           <span className="text-[#788b9e] w-14 text-right">{exc.dailyDoseMg}mg</span>
                         </div>
@@ -589,85 +782,126 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                     );
                   })}
                 </div>
-              </div>
+              </>
             )}
 
-            {/* Tab 3: Conventional + Nanotech + Custom Carrier */}
-            {leftTab === 'nano' && (
-              <div className="space-y-2.5 text-[10px] font-mono">
+            {/* STEP 4: DOSE & REGIMEN */}
+            {leftTab === 'dose' && (
+              <>
+                <div className="text-[9.5px] text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                  Step 4 · Finalized Dose &amp; Exposure Regimen
+                </div>
                 <div>
-                  <label className="text-[#788b9e] block text-[8.5px] mb-1">DOSAGE FORM / NANOCARRIER (21 Systems)</label>
-                  <select
-                    value={nano.carrierType}
-                    onChange={(e) => {
-                      const ct = e.target.value as CarrierType;
-                      setNano((n) => ({ ...n, carrierType: ct, biodegradable: CARRIER_META[ct].biodegradableDefault }));
-                    }}
-                    className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]"
-                  >
-                    {(['Conventional', 'Nanotech', 'Custom'] as const).map((grp) => (
-                      <optgroup key={grp} label={`── ${grp} ──`}>
-                        {(Object.keys(CARRIER_META) as CarrierType[])
-                          .filter((k) => CARRIER_META[k].group === grp)
-                          .map((k) => <option key={k} value={k}>{CARRIER_META[k].label}</option>)}
-                      </optgroup>
-                    ))}
-                  </select>
-                  {nano.carrierType === 'CUSTOM_CARRIER' && (
-                    <input
-                      type="text"
-                      placeholder="Name your custom carrier (e.g., Hybrid Cubosome-Gel)…"
-                      value={nano.customCarrierName || ''}
-                      onChange={(e) => setNano((n) => ({ ...n, customCarrierName: e.target.value }))}
-                      className="mt-1.5 w-full px-2 py-1 bg-[#0a0f14] border border-cyan-500/50 text-cyan-200"
-                    />
-                  )}
-                  <div className="text-[8.5px] text-[#8fa9b3] mt-1">{CARRIER_META[nano.carrierType].note}</div>
+                  <div className="flex justify-between text-[9px] mb-1">
+                    <span className="text-[#b5c3d1]">Daily API Dose (Free Scroll)</span>
+                    <span className="text-[#F5A623] font-bold">{nano.dailyApiDoseMg} mg/day</span>
+                  </div>
+                  <input type="range" min={1} max={2500} step={5} value={Math.min(2500, nano.dailyApiDoseMg)} onChange={(e) => setNano((n) => ({ ...n, dailyApiDoseMg: Number(e.target.value) }))} className="w-full accent-[#F5A623] h-1.5 cursor-pointer" title="Drag freely from 1 mg to 2,500 mg/day" />
+                  <input type="number" min={1} max={10000} value={nano.dailyApiDoseMg} onChange={(e) => setNano((n) => ({ ...n, dailyApiDoseMg: Math.max(1, Number(e.target.value) || 1) }))} className="mt-1.5 w-full px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
                 </div>
 
-                {CARRIER_META[nano.carrierType].isNano && (
-                  <>
-                    <div className="space-y-2 border-t border-[#263340] pt-2">
-                      <div>
-                        <div className="flex justify-between text-[9px] mb-0.5">
-                          <span className="text-[#b5c3d1]">Particle Size</span>
-                          <span className="text-[#F5A623] font-semibold">{nano.particleSizeNm} nm</span>
-                        </div>
-                        <input type="range" min={5} max={850} step={1} value={nano.particleSizeNm} onChange={(e) => setNano((n) => ({ ...n, particleSizeNm: Number(e.target.value) }))} className="w-full accent-[#F5A623] h-1" />
+                <div>
+                  <div className="flex justify-between text-[9px] mb-1">
+                    <span className="text-[#b5c3d1]">Reference Body Weight</span>
+                    <span className="text-cyan-300 font-bold">{nano.patientWeightKg || 70} kg</span>
+                  </div>
+                  <input type="range" min={30} max={130} step={1} value={nano.patientWeightKg || 70} onChange={(e) => setNano((n) => ({ ...n, patientWeightKg: Number(e.target.value) }))} className="w-full accent-cyan-400 h-1.5 cursor-pointer" title="Adjust patient reference weight (kg) to calculate mg/kg/day" />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[#788b9e] block text-[8.5px] mb-1">FREQUENCY</label>
+                    <select value={nano.dosingFrequency || 'QD'} onChange={(e) => setNano((n) => ({ ...n, dosingFrequency: e.target.value as NanoConfig['dosingFrequency'] }))} className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
+                      <option value="SINGLE">Single Bolus</option>
+                      <option value="QD">QD (Once Daily)</option>
+                      <option value="BID">BID (Twice Daily)</option>
+                      <option value="TID">TID (3× Daily)</option>
+                      <option value="QID">QID (4× Daily)</option>
+                      <option value="WEEKLY">Weekly</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[#788b9e] block text-[8.5px] mb-1">DURATION</label>
+                    <select value={nano.exposureDuration || 'SUBACUTE'} onChange={(e) => setNano((n) => ({ ...n, exposureDuration: e.target.value as NanoConfig['exposureDuration'] }))} className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
+                      <option value="ACUTE">Acute (&lt;24 h)</option>
+                      <option value="SUBACUTE">Sub-Acute (14–28 d)</option>
+                      <option value="CHRONIC">Chronic (&gt;90 d)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="p-2.5 border border-[#19515a] bg-[#071c21] space-y-1 text-[9.5px]">
+                  <div className="flex justify-between"><span className="text-[#8fa9b3]">Normalized Daily Exposure:</span><strong className="text-[#F5A623]">{doseMgKg} mg/kg/day</strong></div>
+                  <div className="flex justify-between"><span className="text-[#8fa9b3]">Est. Oral LD₅₀ Band:</span><strong className="text-[#e4ebf2]">{assessment.estimated_ld50_range_mg_kg}</strong></div>
+                  <div className="flex justify-between"><span className="text-[#8fa9b3]">Total Excipient Burden:</span><strong className="text-cyan-300">{evaluatedExcipients.reduce((a, b) => a + b.dailyDoseMg, 0)} mg/day</strong></div>
+                </div>
+              </>
+            )}
+
+            {/* STEP 5: ROUTE */}
+            {leftTab === 'route' && (
+              <>
+                <div className="text-[9.5px] text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                  Step 5 · Route of Administration (14 Market Routes)
+                </div>
+                <select value={route} onChange={(e) => setRoute(e.target.value as AdministrationRoute)} className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#F5A623] font-semibold">
+                  {(['Enteral', 'Parenteral', 'Mucosal / Local'] as const).map((grp) => (
+                    <optgroup key={grp} label={`── ${grp} ──`}>
+                      {ROUTE_CATALOG.filter((r) => r.group === grp).map((r) => (
+                        <option key={r.id} value={r.id}>{r.label}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <div className="text-[9px] text-[#9bb0be] bg-[#0a1016] border border-[#263340] p-2">{activeRouteMeta.note}</div>
+
+                {/* Live Route Comparison Mini-Chart */}
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[9px] text-[#788b9e] uppercase">Live Route Risk Comparison (Lower = Safer)</div>
+                  {routeCompare.map((rc) => (
+                    <button key={rc.id} type="button" onClick={() => setRoute(rc.id)} className={`w-full text-left p-1.5 border ${route === rc.id ? 'border-[#F5A623] bg-[#241908]' : 'border-[#223240] bg-[#0b1117]'}`}>
+                      <div className="flex justify-between text-[9px] mb-0.5">
+                        <span className="text-[#e4ebf2]">{rc.label}</span>
+                        <span className={rc.level === 'HIGH' ? 'text-rose-400' : rc.level === 'MODERATE' ? 'text-[#F5A623]' : 'text-emerald-300'}>{rc.score}/100 ({rc.level})</span>
                       </div>
-                      <div>
-                        <div className="flex justify-between text-[9px] mb-0.5">
-                          <span className="text-[#b5c3d1]">Zeta Potential</span>
-                          <span className={nano.zetaPotentialMv > 25 ? 'text-rose-400 font-semibold' : 'text-cyan-300 font-semibold'}>
-                            {nano.zetaPotentialMv >= 0 ? '+' : ''}{nano.zetaPotentialMv} mV
-                          </span>
-                        </div>
-                        <input type="range" min={-55} max={55} step={1} value={nano.zetaPotentialMv} onChange={(e) => setNano((n) => ({ ...n, zetaPotentialMv: Number(e.target.value) }))} className="w-full accent-cyan-400 h-1" />
-                      </div>
-                      <div>
-                        <div className="flex justify-between text-[9px] mb-0.5">
-                          <span className="text-[#b5c3d1]">Polydispersity (PDI)</span>
-                          <span className={nano.pdi > 0.3 ? 'text-rose-400 font-semibold' : 'text-emerald-300 font-semibold'}>{nano.pdi.toFixed(2)}</span>
-                        </div>
-                        <input type="range" min={0.05} max={0.65} step={0.01} value={nano.pdi} onChange={(e) => setNano((n) => ({ ...n, pdi: Number(e.target.value) }))} className="w-full accent-emerald-400 h-1" />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      <button type="button" onClick={() => setNano((n) => ({ ...n, pegylated: !n.pegylated }))} className={`py-1.5 border text-[9px] ${nano.pegylated ? 'border-cyan-400 bg-cyan-950/50 text-cyan-200 font-semibold' : 'border-[#263340] bg-[#0b1117] text-slate-400'}`}>
-                        PEGylated: {nano.pegylated ? 'ON' : 'OFF'}
-                      </button>
-                      <button type="button" onClick={() => setNano((n) => ({ ...n, biodegradable: !n.biodegradable }))} className={`py-1.5 border text-[9px] ${nano.biodegradable ? 'border-emerald-500/60 bg-emerald-950/45 text-emerald-200 font-semibold' : 'border-rose-500/60 bg-rose-950/50 text-rose-300 font-semibold'}`}>
-                        Biodegradable: {nano.biodegradable ? 'YES' : 'NO'}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
+                      <div className="h-1.5 bg-[#15202b] overflow-hidden"><div className="h-full" style={{ width: `${rc.score}%`, backgroundColor: barColor(rc.level) }} /></div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* STEP 6: SUMMARY & PDF */}
+            {leftTab === 'summary' && (
+              <>
+                <div className="text-[9.5px] text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                  Step 6 · Final Formulation Summary &amp; Report Export
+                </div>
+                <div className="space-y-1 text-[9px] bg-[#0a1016] border border-[#263340] p-2">
+                  <div><span className="text-[#788b9e]">API:</span> <strong className="text-[#e4ebf2]">{moleculeName}</strong> ({nano.dailyApiDoseMg} mg/d, {doseMgKg} mg/kg/d)</div>
+                  <div><span className="text-[#788b9e]">Carrier:</span> <strong className="text-[#F5A623]">{activeCarrierLabel}</strong> ({nano.particleSizeNm} nm, ζ {nano.zetaPotentialMv} mV, PDI {nano.pdi.toFixed(2)})</div>
+                  <div><span className="text-[#788b9e]">Excipients:</span> {evaluatedExcipients.map((e) => `${e.name} ${e.concentrationPct.toFixed(1)}%`).join(', ') || 'None'}</div>
+                  <div><span className="text-[#788b9e]">Route / Regimen:</span> {activeRouteMeta.label} · {nano.dosingFrequency || 'QD'} · {nano.exposureDuration || 'SUBACUTE'}</div>
+                  <div><span className="text-[#788b9e]">Composite Risk:</span> <strong className={assessment.composite_level === 'HIGH' ? 'text-rose-400' : assessment.composite_level === 'MODERATE' ? 'text-[#F5A623]' : 'text-emerald-300'}>{assessment.composite_level} ({assessment.composite_risk_score}/100)</strong></div>
+                </div>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button type="button" onClick={handleExportPDF} className="w-full py-2 bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-500">
+                    <FileText className="w-3.5 h-3.5" /> Save &amp; Export Result PDF (Graphs + Tables)
+                  </button>
+                  <button type="button" onClick={lockToLedger} className="w-full py-1.5 bg-[#F5A623] text-[#101316] font-bold flex items-center justify-center gap-1.5 hover:bg-[#ffb73a]">
+                    <Lock className="w-3.5 h-3.5" /> Lock Profile for Modules 5–19
+                  </button>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button type="button" onClick={exportCSV} className="py-1.5 border border-[#263340] bg-[#10171f] text-slate-200 hover:border-[#F5A623]">Export CSV</button>
+                    <button type="button" onClick={exportJSON} className="py-1.5 border border-[#263340] bg-[#10171f] text-slate-200 hover:border-[#F5A623]">Export JSON</button>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         </div>
 
-        {/* RIGHT COLUMN — Solo Report OR Complete Formulation Verdict + 5 Tabs */}
+        {/* RIGHT COLUMN — Pinned Verdict + Graphs & Visual Tabs */}
         <div className="lg:col-span-7 space-y-2">
           {soloReport ? (
             <div className="ws-summary-phosphor p-3 space-y-2.5 border-l-4 border-l-cyan-400">
@@ -676,27 +910,21 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                   <div className="text-[9px] font-mono text-cyan-300 uppercase">SINGLE-INGREDIENT SOLO AUDIT</div>
                   <div className="text-sm font-mono font-bold text-[#e4ebf2]">{soloReport.name}</div>
                 </div>
-                <button type="button" onClick={() => setSoloTargetId(null)} className="px-2 py-1 text-[9px] font-mono border border-[#F5A623] bg-[#2D1F0B] text-[#F5A623] hover:bg-[#3e2a0f]">
-                  ← Back to Complete Formulation
-                </button>
+                <button type="button" onClick={() => setSoloTargetId(null)} className="px-2 py-1 text-[9px] font-mono border border-[#F5A623] bg-[#2D1F0B] text-[#F5A623]">← Back to Complete Formulation</button>
               </div>
               <div className="grid grid-cols-3 gap-2 text-[10px] font-mono border-t border-[#19515a] pt-2">
-                <div><span className="text-[#788b9e] block text-[8.5px]">SOLO RISK SCORE</span><strong className="text-sm text-[#F5A623]">{soloReport.soloRiskScore}/100</strong></div>
+                <div><span className="text-[#788b9e] block text-[8.5px]">SOLO RISK</span><strong className="text-sm text-[#F5A623]">{soloReport.soloRiskScore}/100</strong></div>
                 <div><span className="text-[#788b9e] block text-[8.5px]">STATUS</span><span className={`inline-block mt-0.5 px-1.5 py-0.5 text-[9px] font-bold border ${levelBadge(soloReport.soloLevel)}`}>{soloReport.soloLevel}</span></div>
                 <div><span className="text-[#788b9e] block text-[8.5px]">REGULATORY</span><strong className="text-cyan-200">{soloReport.fdaIidStatus}</strong></div>
               </div>
-              <div className="flex flex-wrap gap-1">
-                {soloReport.flags.map((f) => (
-                  <span key={f} className="px-1.5 py-0.5 text-[8.5px] font-mono border border-[#2b5660] bg-[#071d24] text-cyan-200">{f}</span>
-                ))}
-              </div>
-              <div className="text-[9.5px] text-[#c8dce2] bg-[#071c21] border border-[#19515a] p-2 leading-snug">
+              <div className="flex flex-wrap gap-1">{soloReport.flags.map((f) => <span key={f} className="px-1.5 py-0.5 text-[8.5px] font-mono border border-[#2b5660] bg-[#071d24] text-cyan-200">{f}</span>)}</div>
+              <div className="text-[9.5px] text-[#c8dce2] bg-[#071c21] border border-[#19515a] p-2">
                 <strong>Route &amp; Safety Note:</strong> {soloReport.routeNote}
                 <div className="text-[#F5A623] mt-1">↳ Recommended Assay: {soloReport.recommendedAssay}</div>
               </div>
             </div>
           ) : (
-            <div className="ws-summary-phosphor p-3 space-y-2.5">
+            <div className="ws-summary-phosphor p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="ws-phosphor-label">{assessment.assessment_id} · {moleculeName} ({activeRouteMeta.label})</span>
                 <span className="px-1.5 py-0.5 text-[8.5px] font-mono ws-chip-warn">IN-SILICO RULE-BASED SCREENING — WET-LAB REQUIRED</span>
@@ -707,44 +935,30 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                 <div><span className="text-[#788b9e] block text-[8.5px]">NANO-BIO RISK</span><strong className="text-sm text-[#F5A623]">{assessment.nano_risk_score}/100</strong></div>
                 <div><span className="text-[#788b9e] block text-[8.5px]">COMPOSITE</span><span className={`inline-block mt-0.5 px-1.5 py-0.5 text-[9.5px] font-bold border ${levelBadge(assessment.composite_level)}`}>{assessment.composite_level} ({assessment.composite_risk_score})</span></div>
               </div>
-
-              {/* Risk Contributor Breakdown Bar */}
               <div className="space-y-1">
                 <div className="flex justify-between text-[8.5px] font-mono text-[#a6bcc4]">
                   <span>RISK CONTRIBUTOR BREAKDOWN</span>
-                  <span>
-                    <span className="text-sky-300">API {assessment.risk_contributors.apiPct}%</span> ·{' '}
-                    <span className="text-purple-300">Excipients {assessment.risk_contributors.excipientsPct}%</span> ·{' '}
-                    <span className="text-[#F5A623]">Carrier/Nano {assessment.risk_contributors.nanoPct}%</span>
-                  </span>
+                  <span><span className="text-sky-300">API {assessment.risk_contributors.apiPct}%</span> · <span className="text-purple-300">Excipients {assessment.risk_contributors.excipientsPct}%</span> · <span className="text-[#F5A623]">Nano {assessment.risk_contributors.nanoPct}%</span></span>
                 </div>
-                <div className="h-2.5 flex overflow-hidden border border-[#19515a] bg-[#071c21]">
-                  <div style={{ width: `${assessment.risk_contributors.apiPct}%` }} className="bg-sky-400 transition-all" />
-                  <div style={{ width: `${assessment.risk_contributors.excipientsPct}%` }} className="bg-purple-400 transition-all" />
-                  <div style={{ width: `${assessment.risk_contributors.nanoPct}%` }} className="bg-[#F5A623] transition-all" />
+                <div className="h-2 flex overflow-hidden border border-[#19515a] bg-[#071c21]">
+                  <div style={{ width: `${assessment.risk_contributors.apiPct}%` }} className="bg-sky-400" />
+                  <div style={{ width: `${assessment.risk_contributors.excipientsPct}%` }} className="bg-purple-400" />
+                  <div style={{ width: `${assessment.risk_contributors.nanoPct}%` }} className="bg-[#F5A623]" />
                 </div>
               </div>
-
-              {/* GHS Class I–VI Gauge */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-[9px] font-mono text-[#a6bcc4]">
-                  <span>EST. ACUTE ORAL GHS CLASS: <strong className="text-[#F5A623]">CLASS {assessment.ghs_class}</strong></span>
-                  <span>Est. LD₅₀ Band: <strong className="text-[#e4ebf2]">{assessment.estimated_ld50_range_mg_kg}</strong></span>
-                </div>
-                <div className="grid grid-cols-6 gap-1">
-                  {([1, 2, 3, 4, 5, 6] as const).map((cls) => (
-                    <div key={cls} className={`h-2 rounded-[1px] ${cls === assessment.ghs_class ? 'ring-1 ring-white opacity-100' : 'opacity-30'}`} style={{ backgroundColor: GHS_COLORS[cls - 1] }} />
-                  ))}
-                </div>
+              <div className="grid grid-cols-6 gap-1" title={`Estimated Acute Oral GHS Class ${assessment.ghs_class} (${assessment.estimated_ld50_range_mg_kg})`}>
+                {([1, 2, 3, 4, 5, 6] as const).map((cls) => (
+                  <div key={cls} className={`h-2 rounded-[1px] ${cls === assessment.ghs_class ? 'ring-1 ring-white opacity-100' : 'opacity-30'}`} style={{ backgroundColor: GHS_COLORS[cls - 1] }} />
+                ))}
               </div>
             </div>
           )}
 
-          {/* Inspector Tabs */}
+          {/* Right Inspector Tabs */}
           <div className="ws-panel p-2.5 space-y-2.5">
             <div className="flex flex-wrap gap-1 border-b border-[#263340] pb-2">
               {([
-                { id: 'overview', label: 'Overview & Radar' },
+                { id: 'overview', label: 'Overview & Graphs' },
                 { id: 'endpoints', label: `API Endpoints (${assessment.endpoints.length})` },
                 { id: 'formulation', label: 'Formulation & Nano' },
                 { id: 'aop', label: 'AOP Network' },
@@ -757,80 +971,113 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
             </div>
 
             {rightTab === 'overview' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
+              <div className="space-y-3">
+                {/* NEW Stage Progression Bar Chart */}
                 <div className="bg-[#0a1016] border border-[#263340] p-2">
-                  <div className="text-[9px] font-mono text-[#788b9e] uppercase mb-1 flex justify-between">
-                    <span>API vs. Formulated Radar</span>
-                    <span><span className="text-cyan-300 mr-2">● API</span><span className="text-[#F5A623]">● Form</span></span>
-                  </div>
-                  <svg viewBox="0 0 270 225" className="w-full h-auto block">
-                    {[25, 50, 75, 100].map((lvl) => (
-                      <polygon key={lvl} points={radarData.map((_, i) => polarPt(i, lvl).join(',')).join(' ')} fill="none" stroke="#223240" strokeWidth="1" />
-                    ))}
-                    {radarData.map((d, i) => {
-                      const [lx, ly] = polarPt(i, 118);
-                      const [ox, oy] = polarPt(i, 100);
+                  <div className="text-[9px] font-mono text-[#788b9e] uppercase mb-1">Formulation Progression (Bare API → API + Nano → Complete Formulation)</div>
+                  <svg viewBox="0 0 460 96" className="w-full h-auto block font-mono">
+                    {[
+                      { label: '1. Bare API', val: assessment.api_risk_score, col: '#38bdf8', x: 38 },
+                      { label: '2. API + Nano', val: apiPlusNanoScore, col: '#a855f7', x: 185 },
+                      { label: '3. Final Form.', val: assessment.composite_risk_score, col: '#F5A623', x: 332 },
+                    ].map((b) => {
+                      const h = Math.max(8, (b.val / 100) * 54);
+                      const y = 68 - h;
                       return (
-                        <g key={d.label}>
-                          <line x1={rCx} y1={rCy} x2={ox} y2={oy} stroke="#1d2b38" strokeWidth="1" />
-                          <text x={lx} y={ly + 3} textAnchor="middle" fontSize="9.5" fill="#b5c3d1" fontFamily="IBM Plex Mono, monospace">{d.label}</text>
+                        <g key={b.label}>
+                          <rect x={b.x} y={y} width="90" height={h} fill={b.col} opacity="0.88" rx="1" />
+                          <text x={b.x + 45} y={y - 4} textAnchor="middle" fill="#e4ebf2" fontSize="9.5" fontWeight="bold">{b.val}/100</text>
+                          <text x={b.x + 45} y="84" textAnchor="middle" fill="#9eb4c2" fontSize="8.5">{b.label}</text>
                         </g>
                       );
                     })}
-                    <polygon points={apiPoly} fill="rgba(56,189,248,0.18)" stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="4 2" />
-                    <polygon points={formPoly} fill="rgba(245,166,35,0.22)" stroke="#F5A623" strokeWidth="2" />
+                    <line x1="20" y1="68" x2="440" y2="68" stroke="#263340" strokeWidth="1" />
                   </svg>
                 </div>
 
-                <div className="space-y-2">
-                  <div className="text-[9.5px] font-mono uppercase text-[#788b9e]">Organ Risk Shift (API → Formulated)</div>
-                  {radarData.map((d) => {
-                    const delta = d.form - d.api;
-                    const lvl = d.form >= 60 ? 'HIGH' : d.form >= 34 ? 'MODERATE' : 'LOW';
-                    return (
-                      <div key={d.label} className="space-y-0.5 text-[9.5px] font-mono">
-                        <div className="flex justify-between">
-                          <span className="text-[#e4ebf2]">{d.label}</span>
-                          <span>
-                            <span className="text-cyan-300">{d.api}</span> →{' '}
-                            <strong className={lvl === 'HIGH' ? 'text-rose-400' : lvl === 'MODERATE' ? 'text-[#F5A623]' : 'text-emerald-300'}>{d.form}</strong>
-                            <span className="text-[#788b9e] text-[8.5px] ml-1">({delta >= 0 ? `+${delta}` : delta})</span>
-                          </span>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
+                  <div className="bg-[#0a1016] border border-[#263340] p-2">
+                    <div className="text-[9px] font-mono text-[#788b9e] uppercase mb-1 flex justify-between">
+                      <span>5-Organ Radar</span>
+                      <span><span className="text-cyan-300 mr-2">● API</span><span className="text-[#F5A623]">● Form</span></span>
+                    </div>
+                    <svg viewBox="0 0 270 220" className="w-full h-auto block">
+                      {[25, 50, 75, 100].map((lvl) => (
+                        <polygon key={lvl} points={radarData.map((_, i) => polarPt(i, lvl).join(',')).join(' ')} fill="none" stroke="#223240" strokeWidth="1" />
+                      ))}
+                      {radarData.map((d, i) => {
+                        const [lx, ly] = polarPt(i, 118);
+                        const [ox, oy] = polarPt(i, 100);
+                        return (
+                          <g key={d.label}>
+                            <line x1={rCx} y1={rCy} x2={ox} y2={oy} stroke="#1d2b38" strokeWidth="1" />
+                            <text x={lx} y={ly + 3} textAnchor="middle" fontSize="9.5" fill="#b5c3d1" fontFamily="IBM Plex Mono, monospace">{d.label}</text>
+                          </g>
+                        );
+                      })}
+                      <polygon points={apiPoly} fill="rgba(56,189,248,0.18)" stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="4 2" />
+                      <polygon points={formPoly} fill="rgba(245,166,35,0.22)" stroke="#F5A623" strokeWidth="2" />
+                    </svg>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-[9.5px] font-mono uppercase text-[#788b9e]">Organ Risk Shift (API → Formulated)</div>
+                    {radarData.map((d) => {
+                      const delta = d.form - d.api;
+                      const lvl = d.form >= 60 ? 'HIGH' : d.form >= 34 ? 'MODERATE' : 'LOW';
+                      return (
+                        <div key={d.label} className="space-y-0.5 text-[9.5px] font-mono">
+                          <div className="flex justify-between">
+                            <span className="text-[#e4ebf2]">{d.label}</span>
+                            <span>
+                              <span className="text-cyan-300">{d.api}</span> →{' '}
+                              <strong className={lvl === 'HIGH' ? 'text-rose-400' : lvl === 'MODERATE' ? 'text-[#F5A623]' : 'text-emerald-300'}>{d.form}</strong>
+                              <span className="text-[#788b9e] text-[8.5px] ml-1">({delta >= 0 ? `+${delta}` : delta})</span>
+                            </span>
+                          </div>
+                          <div className="h-2 bg-[#131d27] overflow-hidden border border-[#223240]">
+                            <div className="h-full transition-all duration-300" style={{ width: `${d.form}%`, backgroundColor: barColor(lvl) }} />
+                          </div>
                         </div>
-                        <div className="h-2 bg-[#131d27] overflow-hidden border border-[#223240]">
-                          <div className="h-full transition-all duration-300" style={{ width: `${d.form}%`, backgroundColor: barColor(lvl) }} />
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
 
             {rightTab === 'endpoints' && (
-              <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
-                <table className="w-full text-[9.5px] font-mono text-left">
-                  <thead className="sticky top-0 bg-[#0d141c] text-[#788b9e] border-b border-[#263340]">
-                    <tr>
-                      <th className="py-1.5 pr-2">Layer</th>
-                      <th className="py-1.5 pr-2">Endpoint</th>
-                      <th className="py-1.5 pr-2">Score</th>
-                      <th className="py-1.5 pr-2">Status</th>
-                      <th className="py-1.5">Source / Basis</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {assessment.endpoints.map((ep) => (
-                      <tr key={ep.id} className="border-b border-[#1b2733] hover:bg-[#101821]">
-                        <td className="py-1.5 pr-2 text-[#788b9e]">{ep.category}</td>
-                        <td className="py-1.5 pr-2 text-[#e4ebf2]">{ep.label}</td>
-                        <td className="py-1.5 pr-2">{ep.score}</td>
-                        <td className="py-1.5 pr-2"><span className={`px-1 py-0.5 text-[8px] border ${levelBadge(ep.level)}`}>{ep.level}</span></td>
-                        <td className="py-1.5 text-[#8fa9b3] text-[8.5px]">{ep.rationale}</td>
-                      </tr>
+              <div className="space-y-2.5">
+                {/* Sorted Endpoint Distribution Chart */}
+                <div className="bg-[#0a1016] border border-[#263340] p-2">
+                  <div className="text-[9px] font-mono text-[#788b9e] uppercase mb-1">Top Endpoint Risk Ranking (0–100)</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1 text-[8.5px] font-mono">
+                    {[...assessment.endpoints].sort((a, b) => b.score - a.score).slice(0, 9).map((ep) => (
+                      <div key={ep.id}>
+                        <div className="flex justify-between"><span className="text-[#dce5ee] truncate">{ep.shortCode}</span><span className="text-[#9bb0be]">{ep.score}</span></div>
+                        <div className="h-1.5 bg-[#15202b]"><div className="h-full" style={{ width: `${ep.score}%`, backgroundColor: barColor(ep.level) }} /></div>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                </div>
+                <div className="overflow-x-auto max-h-[300px] overflow-y-auto">
+                  <table className="w-full text-[9.5px] font-mono text-left">
+                    <thead className="sticky top-0 bg-[#0d141c] text-[#788b9e] border-b border-[#263340]">
+                      <tr><th className="py-1.5 pr-2">Layer</th><th className="py-1.5 pr-2">Endpoint</th><th className="py-1.5 pr-2">Score</th><th className="py-1.5 pr-2">Status</th><th className="py-1.5">Basis</th></tr>
+                    </thead>
+                    <tbody>
+                      {assessment.endpoints.map((ep) => (
+                        <tr key={ep.id} className="border-b border-[#1b2733] hover:bg-[#101821]">
+                          <td className="py-1.5 pr-2 text-[#788b9e]">{ep.category}</td>
+                          <td className="py-1.5 pr-2 text-[#e4ebf2]">{ep.label}</td>
+                          <td className="py-1.5 pr-2">{ep.score}</td>
+                          <td className="py-1.5 pr-2"><span className={`px-1 py-0.5 text-[8px] border ${levelBadge(ep.level)}`}>{ep.level}</span></td>
+                          <td className="py-1.5 text-[#8fa9b3] text-[8.5px]">{ep.rationale}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
@@ -850,7 +1097,7 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                 </div>
                 {evaluatedExcipients.length > 0 && (
                   <div className="border border-[#263340] bg-[#0b1117] p-2">
-                    <div className="text-[9px] font-mono uppercase text-[#788b9e] mb-1.5">Ingredient Audit ({activeRouteMeta.label}) — Click Solo to Inspect</div>
+                    <div className="text-[9px] font-mono uppercase text-[#788b9e] mb-1.5">Ingredient Audit ({activeRouteMeta.label})</div>
                     <div className="space-y-1 text-[9px] font-mono">
                       {evaluatedExcipients.map((e) => (
                         <div key={e.id} className="flex items-center justify-between gap-2 border-b border-[#182430] pb-1">
@@ -880,7 +1127,7 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                   ))}
                   {[
                     { y: 24, t: `API: ${moleculeName.slice(0, 12)}`, sub: `${assessment.risk_contributors.apiPct}% share`, col: '#38bdf8' },
-                    { y: 87, t: `Ingredients (${excipients.length})`, sub: `${assessment.risk_contributors.excipientsPct}% share`, col: '#a855f7' },
+                    { y: 87, t: `Excipients (${excipients.length})`, sub: `${assessment.risk_contributors.excipientsPct}% share`, col: '#a855f7' },
                     { y: 150, t: activeCarrierLabel.slice(0, 16), sub: `${assessment.risk_contributors.nanoPct}% share`, col: '#F5A623' },
                   ].map((n) => (
                     <g key={n.t}>
@@ -925,8 +1172,7 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-1.5 text-[#e4ebf2] font-semibold">
                         <FlaskConical className="w-3 h-3 text-[#F5A623]" />
-                        {item.assay}
-                        <span className="text-cyan-300 text-[8.5px]">({item.standard})</span>
+                        {item.assay} <span className="text-cyan-300 text-[8.5px]">({item.standard})</span>
                       </div>
                       <div className="text-[8.5px] text-[#8fa9b3]">{item.reason}</div>
                     </div>
@@ -943,9 +1189,9 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
       <div className="ws-panel px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[9px] font-mono text-[#788b9e]">
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1 text-emerald-300"><CheckCircle2 className="w-3 h-3" /> Engine: 19Bench Local</span>
+          <span>| 6-Step Guided Flow</span>
           <span>| 14 Routes</span>
-          <span>| 21 Carriers</span>
-          <span>| Solo &amp; Full Formulation Mode</span>
+          <span>| Hover Tips Active</span>
         </div>
         <div className="flex items-center gap-1 text-amber-300">
           {assessment.composite_level === 'HIGH' ? <ShieldAlert className="w-3 h-3 text-rose-400" /> : <AlertTriangle className="w-3 h-3" />}

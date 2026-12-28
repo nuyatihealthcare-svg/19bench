@@ -866,6 +866,174 @@ function buildAcademicExperimentHTML(
         <ul class="m2-small-list">${run.results_summary.assay_checklist.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
       </div>`;
     })()}
+    ${(() => {
+      const m4 = ledger.module4_assessment;
+      if (!m4) return '';
+      const freq = m4.nano.dosingFrequency || 'QD';
+      const dur = m4.nano.exposureDuration || 'SUBACUTE';
+      const wtKg = m4.nano.patientWeightKg && m4.nano.patientWeightKg > 0 ? m4.nano.patientWeightKg : 70;
+      const mgPerKgDay = m4.nano.dailyApiDoseMg / wtKg;
+      const carrierLabel =
+        m4.nano.carrierType === 'CUSTOM_CARRIER'
+          ? m4.nano.customCarrierName || 'Custom Carrier'
+          : m4.nano.carrierType.replace(/_/g, ' ');
+      const apiPlusNanoScore = Math.min(100, Math.round((m4.api_risk_score * 0.55) + (m4.nano_risk_score * 0.45)));
+      const levelColor = (lvl: string) =>
+        lvl === 'HIGH' ? '#dc2626' : lvl === 'MODERATE' ? '#d97706' : '#059669';
+      const levelBg = (lvl: string) =>
+        lvl === 'HIGH' ? '#fef2f2' : lvl === 'MODERATE' ? '#fffbeb' : '#ecfdf5';
+
+      // SVG 1: Stage Progression Bar Chart (1. Bare API -> 2. API + Nano -> 3. Final Formulation)
+      const stages = [
+        { label: '1. Bare API', val: m4.api_risk_score, color: '#64748b' },
+        { label: '2. API + Nano', val: apiPlusNanoScore, color: '#0284c7' },
+        { label: '3. Final Form.', val: m4.composite_risk_score, color: levelColor(m4.composite_level) },
+      ];
+      const stageSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 135" style="width:100%;max-width:540px;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;">
+        <text x="14" y="18" font-size="10" font-weight="700" fill="#0f172a">STAGE PROGRESSION: COMPOSITE RISK SCORE (0&ndash;100, LOWER = SAFER)</text>
+        ${stages
+          .map((s, idx) => {
+            const y = 34 + idx * 31;
+            const w = Math.max(4, Math.round((Math.max(0, Math.min(100, s.val)) / 100) * 320));
+            return `<text x="14" y="${y + 13}" font-size="9.5" font-weight="600" fill="#334155">${esc(s.label)}</text>
+              <rect x="112" y="${y}" width="320" height="18" rx="3" fill="#e2e8f0" />
+              <rect x="112" y="${y}" width="${w}" height="18" rx="3" fill="${s.color}" />
+              <text x="442" y="${y + 13}" font-size="9.5" font-weight="700" fill="${s.color}">${s.val}/100</text>`;
+          })
+          .join('')}
+        <text x="14" y="128" font-size="8" fill="#64748b">Deterministic rule-based screening comparison across formulation stages &middot; Low &lt; 35 | Moderate 35&ndash;64 | High &ge; 65</text>
+      </svg>`;
+
+      // SVG 2: 5-Organ Risk Comparison Bar Chart (API vs. Formulated)
+      const organs = [
+        { name: 'Liver', api: m4.organ_scores.liver.api, form: m4.organ_scores.liver.formulated },
+        { name: 'Heart', api: m4.organ_scores.heart.api, form: m4.organ_scores.heart.formulated },
+        { name: 'Brain', api: m4.organ_scores.brain.api, form: m4.organ_scores.brain.formulated },
+        { name: 'Kidney', api: m4.organ_scores.kidney.api, form: m4.organ_scores.kidney.formulated },
+        { name: 'Lung', api: m4.organ_scores.lung.api, form: m4.organ_scores.lung.formulated },
+      ];
+      const organSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 165" style="width:100%;max-width:540px;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;">
+        <text x="14" y="18" font-size="10" font-weight="700" fill="#0f172a">5-ORGAN RISK COMPARISON (API SOLO vs. FINAL FORMULATION)</text>
+        <rect x="372" y="9" width="9" height="9" fill="#94a3b8" rx="1" />
+        <text x="385" y="17" font-size="8.5" fill="#475569">API Solo</text>
+        <rect x="438" y="9" width="9" height="9" fill="#d97706" rx="1" />
+        <text x="451" y="17" font-size="8.5" fill="#475569">Formulated</text>
+        ${[0, 25, 50, 75, 100]
+          .map((t) => {
+            const y = 128 - Math.round((t / 100) * 90);
+            return `<line x1="40" y1="${y}" x2="518" y2="${y}" stroke="#e2e8f0" stroke-width="1" />
+              <text x="34" y="${y + 3}" font-size="8" text-anchor="end" fill="#64748b">${t}</text>`;
+          })
+          .join('')}
+        ${organs
+          .map((o, idx) => {
+            const gx = 68 + idx * 92;
+            const hApi = Math.max(2, Math.round((Math.max(0, Math.min(100, o.api)) / 100) * 90));
+            const hForm = Math.max(2, Math.round((Math.max(0, Math.min(100, o.form)) / 100) * 90));
+            return `<rect x="${gx}" y="${128 - hApi}" width="22" height="${hApi}" rx="2" fill="#94a3b8" />
+              <text x="${gx + 11}" y="${124 - hApi}" font-size="8" text-anchor="middle" fill="#475569">${o.api}</text>
+              <rect x="${gx + 26}" y="${128 - hForm}" width="22" height="${hForm}" rx="2" fill="#d97706" />
+              <text x="${gx + 37}" y="${124 - hForm}" font-size="8" text-anchor="middle" font-weight="700" fill="#b45309">${o.form}</text>
+              <text x="${gx + 24}" y="144" font-size="9.5" font-weight="600" text-anchor="middle" fill="#1e293b">${o.name}</text>`;
+          })
+          .join('')}
+        <text x="14" y="159" font-size="7.8" fill="#64748b">Estimated organ-liability scores incorporating route bioavailability, excipient burden, and nanocarrier biodistribution cues.</text>
+      </svg>`;
+
+      // SVG 3: Risk Contributor Breakdown Stacked Bar
+      const rc = m4.risk_contributors;
+      const sumRc = Math.max(1, rc.apiPct + rc.excipientsPct + rc.nanoPct);
+      const wApi = Math.round((rc.apiPct / sumRc) * 512);
+      const wExc = Math.round((rc.excipientsPct / sumRc) * 512);
+      const wNano = Math.max(0, 512 - wApi - wExc);
+      const contribSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 68" style="width:100%;max-width:540px;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;">
+        <text x="14" y="17" font-size="9.5" font-weight="700" fill="#0f172a">RISK CONTRIBUTOR BREAKDOWN (API ${rc.apiPct}% &middot; EXCIPIENTS ${rc.excipientsPct}% &middot; NANO / CARRIER ${rc.nanoPct}%)</text>
+        <rect x="14" y="27" width="${wApi}" height="20" fill="#334155" />
+        <rect x="${14 + wApi}" y="27" width="${wExc}" height="20" fill="#d97706" />
+        <rect x="${14 + wApi + wExc}" y="27" width="${wNano}" height="20" fill="#0284c7" />
+        <text x="14" y="60" font-size="8" fill="#475569">&#9632; API Intrinsic Liability (${rc.apiPct}%) &nbsp;&nbsp; <tspan fill="#b45309">&#9632; Excipients (${rc.excipientsPct}%)</tspan> &nbsp;&nbsp; <tspan fill="#0369a1">&#9632; Nanocarrier / Size / Zeta (${rc.nanoPct}%)</tspan></text>
+      </svg>`;
+
+      const excRows = m4.excipients
+        .map(
+          (e) => `<tr>
+            <td><strong>${esc(e.name)}</strong>${e.isCustom ? ' <em>(Custom)</em>' : ''}</td>
+            <td>${esc(e.category)}</td>
+            <td>${e.concentrationPct.toFixed(2)}%</td>
+            <td>${e.dailyDoseMg.toFixed(1)} mg</td>
+            <td>${esc(e.fdaIidStatus)}</td>
+            <td style="color:${levelColor(e.riskLevel)};font-weight:700;">${esc(e.riskLevel)}</td>
+          </tr>`
+        )
+        .join('');
+
+      const endpointRows = m4.endpoints
+        .map(
+          (ep) => `<tr>
+            <td>${esc(ep.category)}</td>
+            <td><strong>${esc(ep.label)}</strong> (${esc(ep.shortCode)})</td>
+            <td>${ep.score}/100</td>
+            <td style="background:${levelBg(ep.level)};color:${levelColor(ep.level)};font-weight:700;">${esc(ep.level)}</td>
+            <td>${esc(ep.rationale)}</td>
+          </tr>`
+        )
+        .join('');
+
+      const nanoRows = m4.nano_factors
+        .map(
+          (nf) => `<tr>
+            <td><strong>${esc(nf.label)}</strong></td>
+            <td>${esc(nf.valueLabel)}</td>
+            <td>${nf.score}/100</td>
+            <td style="color:${levelColor(nf.level)};font-weight:700;">${esc(nf.level)}</td>
+            <td>${esc(nf.mechanism)} <em>Mitigation: ${esc(nf.mitigation)}</em></td>
+          </tr>`
+        )
+        .join('');
+
+      return `
+      <div class="m2-entity-dossier">
+        <div class="m2-subhead">2C. Virtual Toxicity, Formulation Safety &amp; Nanotoxicology (Module 4 &middot; ${esc(m4.assessment_id)}) ${m2StatusBadge('ESTIMATED')}</div>
+        <p class="m2-small-p"><strong>Screening Gate:</strong> <code>IN-SILICO RULE-BASED SCREENING &mdash; WET-LAB REQUIRED</code>. This dossier consolidates intrinsic API structural-alert liability, custom nanocarrier physics, excipient daily burden, dosing regimen, and route-specific bioavailability risk. It is a pre-experimental prioritization tool and not a substitute for GLP toxicology or regulatory submissions.</p>
+        <div class="m2-kv-grid">
+          <div><strong>Assessment ID:</strong> ${esc(m4.assessment_id)}</div>
+          <div><strong>API / Linked Mol:</strong> ${esc(m4.molecule_name)} (<code>${esc(m4.linked_mol_id)}</code>)</div>
+          <div><strong>Route of Admin:</strong> ${esc(m4.route.replace(/_/g, ' '))}</div>
+          <div><strong>Carrier &amp; Physics:</strong> ${esc(carrierLabel)} (${m4.nano.particleSizeNm} nm, &zeta; ${m4.nano.zetaPotentialMv} mV, PDI ${m4.nano.pdi.toFixed(2)})</div>
+          <div><strong>Dose &amp; Regimen:</strong> ${m4.nano.dailyApiDoseMg} mg/day &middot; ${esc(freq)} &middot; ${esc(dur)} (${mgPerKgDay.toFixed(2)} mg/kg/day @ ${wtKg} kg)</div>
+          <div><strong>GHS Class &amp; Est. LD<sub>50</sub>:</strong> Class ${m4.ghs_class} (${esc(m4.estimated_ld50_range_mg_kg)} mg/kg)</div>
+          <div><strong>Composite Risk Tier:</strong> <span style="color:${levelColor(m4.composite_level)};font-weight:700;">${esc(m4.composite_level)} (${m4.composite_risk_score}/100)</span></div>
+          <div><strong>PEG / Biodegradable:</strong> ${m4.nano.pegylated ? 'PEGylated' : 'Non-PEG'} / ${m4.nano.biodegradable ? 'Biodegradable' : 'Non-degradable'}</div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr;gap:8px;margin:10px 0;">
+          ${stageSvg}
+          ${organSvg}
+          ${contribSvg}
+        </div>
+        <p class="m2-small-p"><strong>Excipients &amp; Custom Ingredients (${m4.excipients.length}):</strong></p>
+        <table class="m2-compact-table">
+          <thead><tr><th>Name</th><th>Category</th><th>Conc %</th><th>Daily mg</th><th>Status</th><th>Risk</th></tr></thead>
+          <tbody>${excRows || '<tr><td colspan="6">No excipients added (bare API formulation).</td></tr>'}</tbody>
+        </table>
+        <p class="m2-small-p"><strong>API 19-Endpoint Toxicity Profile (${m4.endpoints.length} endpoints):</strong></p>
+        <table class="m2-compact-table">
+          <thead><tr><th>Layer</th><th>Endpoint</th><th>Score</th><th>Status</th><th>Rationale</th></tr></thead>
+          <tbody>${endpointRows}</tbody>
+        </table>
+        <p class="m2-small-p"><strong>Nanotoxicology &amp; Carrier Risk Factors:</strong></p>
+        <table class="m2-compact-table">
+          <thead><tr><th>Factor</th><th>Value</th><th>Score</th><th>Level</th><th>Mechanism &amp; Mitigation</th></tr></thead>
+          <tbody>${nanoRows}</tbody>
+        </table>
+        <p class="m2-small-p"><strong>OECD / ISO 10993 Wet-Lab Validation Checklist:</strong></p>
+        <ul class="m2-small-list">${m4.wet_lab_checklist
+          .map(
+            (item) =>
+              `<li><strong>${esc(item.assay)}</strong> (<code>${esc(item.standard)}</code> &middot; ${esc(item.priority)}): ${esc(item.reason)}</li>`
+          )
+          .join('')}</ul>
+      </div>`;
+    })()}
     ${
       ledger.m5.entries.length
         ? `<table>

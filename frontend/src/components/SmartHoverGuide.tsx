@@ -64,8 +64,19 @@ const GLOSSARY: Array<{ match: RegExp; title: string; desc: string }> = [
   { match: /72 bpm/i, title: 'Live Physiology Animation', desc: 'Toggles animated cardiac heartbeat, breathing lung shimmer, and vascular flow.' },
   { match: /\.glb/i, title: 'Upload Custom .GLB Rig', desc: 'Load your own Blender, Z-Anatomy, or BodyParts3D .glb 3D model into the PBR viewer.' },
 
-  // Modules 4–19 (Preformulation, DOE, Characterization, Kinetics, Export)
-  { match: /toxicity/i, title: 'Virtual Toxicity', desc: 'Screens hepatotoxicity, cardiotoxicity (hERG), mutagenicity, and LD₅₀ risk flags.' },
+  // Module 4 — Virtual Toxicity, Formulation & Nanotoxicology
+  { match: /1\. api source/i, title: 'Step 1: API Source', desc: 'Import a locked ligand from Module 2, search PubChem by name, or paste a canonical SMILES string.' },
+  { match: /2\. nano approach/i, title: 'Step 2: Nano Approach', desc: 'Convert a problematic API into a nanocarrier first (SLN, NLC, Liposome, PLGA, etc.) and tune size, zeta & PDI.' },
+  { match: /3\. excipients/i, title: 'Step 3: Excipients', desc: 'Add GRAS/FDA-IID or custom ingredients with free concentration sliders and check individual Solo risk.' },
+  { match: /4\. dose & regimen/i, title: 'Step 4: Dose & Regimen', desc: 'Finalize daily API dose (mg), dosing frequency, exposure duration, and body weight safety margin.' },
+  { match: /5\. route/i, title: 'Step 5: Route of Administration', desc: 'Choose from 14 market routes and compare route-specific embolism, CARPA, corneal, or alveolar safety.' },
+  { match: /6\. summary & pdf/i, title: 'Step 6: Summary & Result PDF', desc: 'Review the Bare API → Nano → Final Formulation progression, lock to ledger, and export PDF/CSV/JSON.' },
+  { match: /zeta/i, title: 'Zeta Potential (mV)', desc: 'Surface charge of nanocarriers. Strongly cationic (> +30 mV) increases hemolysis & CARPA risk IV.' },
+  { match: /ghs class/i, title: 'GHS Acute Oral Class (I–VI)', desc: 'Estimated hazard class from LD₅₀ band: I (≤5 mg/kg, most toxic) to VI (>5000 mg/kg, non-toxic).' },
+  { match: /aop network/i, title: 'AOP Causal Network', desc: 'Visual Adverse Outcome Pathway linking API/excipients/nano triggers to MIEs and target organs.' },
+  { match: /\bsolo\b/i, title: 'Solo Ingredient Audit', desc: 'Isolates one ingredient (API or excipient) to inspect its standalone risk score, alerts & required assays.' },
+  { match: /wet-lab plan/i, title: 'OECD / ISO 10993 Plan', desc: 'Auto-generated validation checklist mapping flagged risks to exact regulatory lab assays.' },
+  { match: /toxicity/i, title: 'Virtual Toxicity', desc: 'Screens hepatotoxicity, cardiotoxicity (hERG), mutagenicity, formulation excipients & nanotoxicology.' },
   { match: /solubility/i, title: 'Solubility Screening', desc: 'Tracks saturation solubility across aqueous, buffer, lipid, and surfactant media.' },
   { match: /compatibility/i, title: 'Compatibility Matrix', desc: 'Logs drug–excipient physical stability, assay retention, and stress-condition status.' },
   { match: /doe|anova/i, title: 'DOE & ANOVA Analyzer', desc: 'Computes F-values, p-values, Lack-of-Fit, and optimal formulation settings deterministically.' },

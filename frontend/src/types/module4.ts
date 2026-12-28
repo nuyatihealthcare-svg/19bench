@@ -78,6 +78,9 @@ export interface NanoConfig {
   pegylated: boolean;
   biodegradable: boolean;
   dailyApiDoseMg: number;
+  dosingFrequency?: 'SINGLE' | 'QD' | 'BID' | 'TID' | 'QID' | 'WEEKLY';
+  exposureDuration?: 'ACUTE' | 'SUBACUTE' | 'CHRONIC';
+  patientWeightKg?: number;
 }
 
 export interface ToxEndpointRow {

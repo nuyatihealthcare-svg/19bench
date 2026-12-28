@@ -527,6 +527,7 @@ export interface ExperimentLedger {
   active_m3_run_id?: string;
   locked_m3_run_id?: string;
   m4: ToxicityAlert[];
+  module4_assessment?: import('./module4').Module4Assessment;
   m5: { mw: number; baselineMgMl: number; entries: SolubilityEntry[] };
   m6: CompatibilityRow[];
   m7: DoeData;
