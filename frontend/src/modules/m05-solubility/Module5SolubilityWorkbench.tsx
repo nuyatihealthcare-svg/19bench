@@ -22,7 +22,6 @@ import type {
   PhysicalState,
   SampleCategory,
   SimulatorInputs,
-  SolubilityMethod,
   SolventSelection,
   WetLabProtocol,
   WetLabSampleRow,
@@ -78,6 +77,8 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
   const saved = ledger.module5_assessment || null;
 
   const [section, setSection] = useState<M5Section>('simulator');
+  const [simStep, setSimStep] = useState<'method' | 'sample' | 'metrics' | 'solvents'>('method');
+  const [showAllMetrics, setShowAllMetrics] = useState<boolean>(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [searchingLit, setSearchingLit] = useState(false);
   const [litHits, setLitHits] = useState<LiteratureSolubilityHit[]>(saved?.literature_hits || []);
@@ -486,186 +487,356 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
       {/* SECTION 1: IN-SILICO SIMULATOR */}
       {section === 'simulator' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
-          {/* LEFT INPUTS */}
+          {/* LEFT INPUTS — Clean 4-Step Guided Wizard */}
           <div className="lg:col-span-5 space-y-2">
+            {/* Stepper Pills */}
+            <div className="ws-panel p-1.5 grid grid-cols-4 gap-1 font-mono text-[8.5px]">
+              {([
+                { id: 'method' as const, label: '1. Method', ok: Boolean(inputs.method) },
+                { id: 'sample' as const, label: '2. Sample', ok: Boolean(inputs.sampleName.trim()) },
+                { id: 'metrics' as const, label: '3. Metrics', ok: inputs.mw > 0 },
+                { id: 'solvents' as const, label: `4. Solvents (${inputs.solvents.length})`, ok: inputs.solvents.length > 0 },
+              ]).map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setSimStep(st.id)}
+                  className={`px-1 py-1.5 border text-center truncate ${
+                    simStep === st.id
+                      ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
+                      : st.ok
+                        ? 'bg-emerald-950/35 text-emerald-300 border-emerald-500/40'
+                        : 'bg-[#0b1117] text-[#8fa9b3] border-[#263340]'
+                  }`}
+                >
+                  {st.label} {st.ok && simStep !== st.id ? '✓' : ''}
+                </button>
+              ))}
+            </div>
+
             <div className="ws-panel p-3 space-y-2.5 text-[9.5px] font-mono">
-              <div className="text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
-                1A · Method, Sample &amp; Physicochemical Inputs
-              </div>
+              {/* STEP 1: CHOOSE METHOD (Switches the Simulation Engine!) */}
+              {simStep === 'method' && (
+                <>
+                  <div className="text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                    Step 1 · Choose Solubility Method (Switches Engine)
+                  </div>
+                  <div className="space-y-1.5">
+                    {SOLUBILITY_METHODS.map((m) => {
+                      const active = inputs.method === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setInputs((p) => ({ ...p, method: m.id }))}
+                          className={`w-full text-left p-2 border transition-colors ${
+                            active
+                              ? 'border-[#F5A623] bg-[#2A1D0A]/80 text-[#e4ebf2]'
+                              : 'border-[#223240] bg-[#0b1117] text-[#b5c3d1] hover:border-cyan-500/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`font-semibold text-[9px] ${active ? 'text-[#F5A623]' : 'text-[#e4ebf2]'}`}>
+                              {active ? '● ' : '○ '}{m.label}
+                            </span>
+                          </div>
+                          <div className="text-[7.5px] text-[#8fa9b3] mt-0.5 leading-snug">{m.note}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
 
-              <div>
-                <label className="text-[#788b9e] block text-[8.5px] mb-1">SOLUBILITY METHOD</label>
-                <select title="Select the experimental or simulated solubility method (shake-flask, UV, HPLC, turbidimetric, potentiometric, dialysis)" value={inputs.method} onChange={(e) => setInputs((p) => ({ ...p, method: e.target.value as SolubilityMethod }))} className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
-                  {SOLUBILITY_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                </select>
-                <div className="text-[8px] text-[#8fa9b3] mt-0.5">{SOLUBILITY_METHODS.find((m) => m.id === inputs.method)?.note}</div>
-              </div>
+              {/* STEP 2: SAMPLE & LIVE AUTO-FILL */}
+              {simStep === 'sample' && (
+                <>
+                  <div className="text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                    Step 2 · Select Sample &amp; Auto-Fill Properties
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <label className="text-[#788b9e] block text-[8.5px] mb-0.5">SAMPLE TYPE</label>
+                      <select
+                        title="Choose whether you are studying a pure API, an excipient, or a nanocarrier formulation (enables Ostwald–Freundlich boost)"
+                        value={inputs.sampleCategory}
+                        onChange={(e) => setInputs((p) => ({ ...p, sampleCategory: e.target.value as SampleCategory }))}
+                        className="w-full px-1.5 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]"
+                      >
+                        <option value="API">API / Drug</option>
+                        <option value="EXCIPIENT">Excipient</option>
+                        <option value="NANO_FORMULA">Nano Formula (Carrier + API)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[#788b9e] block text-[8.5px] mb-0.5">PHYSICAL STATE</label>
+                      <select
+                        title="Physical state of the test material (solids/semisolids include equilibration kinetics; liquids equilibrate immediately)"
+                        value={inputs.physicalState}
+                        onChange={(e) => setInputs((p) => ({ ...p, physicalState: e.target.value as PhysicalState }))}
+                        className="w-full px-1.5 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]"
+                      >
+                        <option value="SOLID">Solid / Powder</option>
+                        <option value="SEMISOLID">Semisolid / Gel</option>
+                        <option value="LIQUID">Liquid / Solution</option>
+                      </select>
+                    </div>
+                  </div>
 
-              <div className="grid grid-cols-2 gap-1.5">
-                <div>
-                  <label className="text-[#788b9e] block text-[8.5px] mb-0.5">SAMPLE TYPE</label>
-                  <select title="Choose whether you are studying a pure API, an excipient, or a nanocarrier formulation (enables Ostwald–Freundlich boost)" value={inputs.sampleCategory} onChange={(e) => setInputs((p) => ({ ...p, sampleCategory: e.target.value as SampleCategory }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
-                    <option value="API">API / Drug</option>
-                    <option value="EXCIPIENT">Excipient</option>
-                    <option value="NANO_FORMULA">Nano Formula (Carrier + API)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[#788b9e] block text-[8.5px] mb-0.5">PHYSICAL STATE</label>
-                  <select title="Physical state of the test material (solids/semisolids include equilibration kinetics; liquids equilibrate immediately)" value={inputs.physicalState} onChange={(e) => setInputs((p) => ({ ...p, physicalState: e.target.value as PhysicalState }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
-                    <option value="SOLID">Solid / Powder</option>
-                    <option value="SEMISOLID">Semisolid / Gel</option>
-                    <option value="LIQUID">Liquid / Solution</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="grid grid-cols-3 gap-1.5">
-                  <div className="col-span-2">
-                    <label className="text-[#788b9e] block text-[8.5px] mb-0.5">SAMPLE NAME (PUBCHEM + CHEMBL AUTO-FILL)</label>
-                    <div className="flex gap-1">
+                  <div className="space-y-1.5">
+                    <label className="text-[#788b9e] block text-[8.5px]">SAMPLE NAME (PUBCHEM + CHEMBL AUTO-FILL)</label>
+                    <div className="flex gap-1.5">
                       <input
                         title="Type any compound name (e.g. beta-sitosterol, Ibuprofen, Metformin) and click Find & Auto-Fill to populate real MW, cLogP, SMILES & ionization"
                         type="text"
-                        placeholder="e.g., beta-sitosterol…"
+                        placeholder="e.g., beta-sitosterol, Acetaminophen…"
                         value={inputs.sampleName}
                         onChange={(e) => setInputs((p) => ({ ...p, sampleName: e.target.value }))}
                         onKeyDown={(e) => e.key === 'Enter' && handleFindAndAutoFill()}
-                        className="flex-1 min-w-0 px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] focus:border-[#F5A623] focus:outline-none"
+                        className="flex-1 min-w-0 px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] focus:border-[#F5A623] focus:outline-none"
                       />
                       <button
                         type="button"
                         disabled={resolvingSample}
                         onClick={handleFindAndAutoFill}
                         title="Fetch real MW, XLogP/ALogP, SMILES, and ionization guess live from PubChem & ChEMBL"
-                        className="px-2 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870] text-[8.5px] shrink-0 flex items-center gap-0.5 disabled:opacity-50"
+                        className="px-2.5 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870] text-[8.5px] shrink-0 flex items-center gap-1 disabled:opacity-50"
                       >
-                        <Search className="w-2.5 h-2.5" /> {resolvingSample ? 'Live…' : 'Find & Auto-Fill'}
+                        <Search className="w-3 h-3" /> {resolvingSample ? 'Live…' : 'Find'}
                       </button>
                     </div>
+
+                    {compoundHits.length > 0 && (
+                      <div className="max-h-[125px] overflow-y-auto border border-cyan-500/35 bg-[#070e14] p-1 space-y-1">
+                        {compoundHits.map((hit) => (
+                          <button
+                            key={hit.id}
+                            type="button"
+                            onClick={() => {
+                              applyCompoundHit(hit);
+                              setCompoundHits([]);
+                            }}
+                            className="w-full text-left px-1.5 py-1 border border-[#223240] bg-[#0b131b] hover:border-[#F5A623] flex items-center justify-between gap-2 text-[8.5px]"
+                          >
+                            <div className="min-w-0 truncate">
+                              <span className="text-[#e4ebf2] font-semibold">{hit.name}</span>
+                              <span className="text-[#788b9e] ml-1.5">MW {hit.mw} {hit.logP != null ? `· cLogP ${hit.logP}` : ''} · {hit.ionizableGuess}</span>
+                            </div>
+                            <span className={`px-1 py-0.5 text-[7px] border shrink-0 ${hit.source === 'PUBCHEM' ? 'border-emerald-500/50 text-emerald-300' : 'border-cyan-500/50 text-cyan-300'}`}>
+                              {hit.source}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <label className="text-[#788b9e] block text-[8.5px] mb-0.5">AMOUNT</label>
-                    <div className="flex gap-1">
-                      <input title="Amount of sample added to the solubility vial" type="number" min={0} step="any" value={inputs.sampleAmount} onChange={(e) => setInputs((p) => ({ ...p, sampleAmount: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
-                      <select title="Unit of sample amount (mg, g, µg, mL, µL)" value={inputs.sampleAmountUnit} onChange={(e) => setInputs((p) => ({ ...p, sampleAmountUnit: e.target.value as AmountUnit }))} className="px-0.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]">
-                        {AMOUNT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
-                      </select>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <label className="text-[#788b9e] block text-[8.5px] mb-0.5">SAMPLE AMOUNT</label>
+                      <div className="flex gap-1">
+                        <input title="Amount of sample added to the solubility vial" type="number" min={0} step="any" value={inputs.sampleAmount} onChange={(e) => setInputs((p) => ({ ...p, sampleAmount: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                        <select title="Unit of sample amount (mg, g, µg, mL, µL)" value={inputs.sampleAmountUnit} onChange={(e) => setInputs((p) => ({ ...p, sampleAmountUnit: e.target.value as AmountUnit }))} className="px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]">
+                          {AMOUNT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                    <div title="Highest single therapeutic dose (mg) used to compute BCS Dose Number Do = (Dose/250 mL) ÷ Cs and Sink volume">
+                      <label className="text-[#788b9e] block text-[8.5px] mb-0.5">TARGET DOSE (mg)</label>
+                      <input type="number" min={1} value={inputs.doseMg} onChange={(e) => setInputs((p) => ({ ...p, doseMg: Number(e.target.value) }))} className="w-full px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]" />
                     </div>
                   </div>
-                </div>
-                {compoundHits.length > 0 && (
-                  <div className="max-h-[115px] overflow-y-auto border border-cyan-500/35 bg-[#070e14] p-1 space-y-1">
-                    {compoundHits.map((hit) => (
+                </>
+              )}
+
+              {/* STEP 3: DYNAMIC METHOD-SPECIFIC METRICS */}
+              {simStep === 'metrics' && (() => {
+                const m = inputs.method;
+                const need = {
+                  ion: showAllMetrics || ['SHAKE_FLASK', 'HPLC_EQUILIBRIUM', 'UV_SPECTRO', 'POTENTIOMETRIC', 'MICRO_DISSOLUTION', 'CUSTOM'].includes(m),
+                  time: showAllMetrics || ['SHAKE_FLASK', 'HPLC_EQUILIBRIUM', 'MICRO_DISSOLUTION', 'NANO_DIALYSIS', 'CUSTOM'].includes(m),
+                  porosity: showAllMetrics || ['SHAKE_FLASK', 'CUSTOM'].includes(m),
+                  enthalpy: showAllMetrics || ['SHAKE_FLASK', 'UV_SPECTRO', 'CUSTOM'].includes(m),
+                  nano: showAllMetrics || m === 'NANO_DIALYSIS' || inputs.sampleCategory === 'NANO_FORMULA',
+                  kineticNote: m === 'TURBIDIMETRIC',
+                };
+                return (
+                  <>
+                    <div className="flex items-center justify-between border-b border-[#263340] pb-1">
+                      <span className="text-[#F5A623] font-semibold uppercase">Step 3 · {sim.methodEval.shortLabel} Metrics</span>
                       <button
-                        key={hit.id}
                         type="button"
-                        onClick={() => applyCompoundHit(hit)}
-                        className="w-full text-left px-1.5 py-1 border border-[#223240] bg-[#0b131b] hover:border-[#F5A623] flex items-center justify-between gap-2 text-[8.5px]"
+                        onClick={() => setShowAllMetrics((v) => !v)}
+                        className="text-[8px] text-cyan-300 hover:text-[#F5A623]"
                       >
-                        <div className="min-w-0 truncate">
-                          <span className="text-[#e4ebf2] font-semibold">{hit.name}</span>
-                          <span className="text-[#788b9e] ml-1.5">MW {hit.mw} {hit.logP != null ? `· cLogP ${hit.logP}` : ''} · {hit.ionizableGuess}</span>
-                        </div>
-                        <span className={`px-1 py-0.5 text-[7px] border shrink-0 ${hit.source === 'PUBCHEM' ? 'border-emerald-500/50 text-emerald-300' : 'border-cyan-500/50 text-cyan-300'}`}>
-                          {hit.source}
-                        </span>
+                        {showAllMetrics ? 'Method-Only View' : 'Show All Params'}
                       </button>
+                    </div>
+                    <div className="text-[8px] text-[#8fa9b3] leading-snug">
+                      Showing the exact metrics that drive <strong className="text-cyan-200">{sim.methodEval.label}</strong> ({sim.methodEval.regime}).
+                    </div>
+
+                    {/* Core Molecular Properties (always shown) */}
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <div title="Molecular weight (g/mol) used to convert mol/L ↔ mg/mL ↔ µg/mL ↔ mM"><label className="text-[#788b9e] block text-[8px]">MW (g/mol)</label><input type="number" step="0.01" value={inputs.mw} onChange={(e) => setInputs((p) => ({ ...p, mw: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                      <div title="Octanol–water partition coefficient (cLogP). Each +1 cLogP drops water solubility ~10× in Yalkowsky GSE"><label className="text-[#788b9e] block text-[8px]">cLogP</label><input type="number" step="0.1" value={inputs.logP} onChange={(e) => setInputs((p) => ({ ...p, logP: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                      <div title="Melting point Tm (°C). Higher Tm means stronger crystal lattice energy and lower aqueous solubility"><label className="text-[#788b9e] block text-[8px]">Tm (°C)</label><input type="number" value={inputs.meltingPointC} onChange={(e) => setInputs((p) => ({ ...p, meltingPointC: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                    </div>
+
+                    {need.ion && (
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <div title="Ionization class controlling Henderson–Hasselbalch pH-solubility profile">
+                          <label className="text-[#788b9e] block text-[8px]">IONIZATION</label>
+                          <select value={inputs.ionizableType} onChange={(e) => setInputs((p) => ({ ...p, ionizableType: e.target.value as IonizableType }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
+                            <option value="NEUTRAL">Neutral</option>
+                            <option value="WEAK_ACID">Weak Acid</option>
+                            <option value="WEAK_BASE">Weak Base</option>
+                            <option value="AMPHOLYTE">Ampholyte</option>
+                          </select>
+                        </div>
+                        <div title="Primary dissociation constant pKa1"><label className="text-[#788b9e] block text-[8px]">pKa1</label><input type="number" step="0.1" value={inputs.pka1} onChange={(e) => setInputs((p) => ({ ...p, pka1: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                        {inputs.ionizableType === 'AMPHOLYTE' ? (
+                          <div title="Secondary dissociation constant pKa2 for ampholytes"><label className="text-[#788b9e] block text-[8px]">pKa2</label><input type="number" step="0.1" value={inputs.pka2} onChange={(e) => setInputs((p) => ({ ...p, pka2: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                        ) : (
+                          <div title="Test temperature (°C) scaled via van ’t Hoff equation"><label className="text-[#788b9e] block text-[8px]">Temp °C</label><input type="number" value={inputs.tempC} onChange={(e) => setInputs((p) => ({ ...p, tempC: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {!need.ion && (
+                        <div title="Test temperature (°C) scaled via van ’t Hoff equation"><label className="text-[#788b9e] block text-[8px]">Temp °C</label><input type="number" value={inputs.tempC} onChange={(e) => setInputs((p) => ({ ...p, tempC: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                      )}
+                      {need.time && (
+                        <div title="Equilibration contact time in hours (OECD 105 shake-flask target ≥ 24 h)"><label className="text-[#788b9e] block text-[8px]">Contact Time (h)</label><input type="number" min={0.5} step="0.5" value={inputs.contactTimeH} onChange={(e) => setInputs((p) => ({ ...p, contactTimeH: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                      )}
+                      {need.porosity && (
+                        <div title="Estimated powder porosity (%)"><label className="text-[#788b9e] block text-[8px]">Porosity %</label><input type="number" min={5} max={95} value={inputs.porosityPct} onChange={(e) => setInputs((p) => ({ ...p, porosityPct: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                      )}
+                      {need.enthalpy && (
+                        <div title="Enthalpy of solution ΔH (kJ/mol) for van ’t Hoff scaling"><label className="text-[#788b9e] block text-[8px]">ΔH (kJ/mol)</label><input type="number" value={inputs.enthalpyKjMol} onChange={(e) => setInputs((p) => ({ ...p, enthalpyKjMol: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                      )}
+                    </div>
+
+                    {need.kineticNote && (
+                      <div className="p-2 border border-rose-500/40 bg-rose-950/30 text-[8px] text-rose-200">
+                        Turbidimetric kinetic screening bypasses solid equilibration lag — <strong>cLogP</strong> and <strong>Tm (°C)</strong> directly drive the supersaturation factor ({sim.methodEval.factor}×).
+                      </div>
+                    )}
+
+                    {need.nano && (
+                      <div className="p-2 border border-cyan-500/40 bg-[#071c21] space-y-1.5">
+                        <div className="text-[8.5px] text-cyan-200 font-semibold">Particle Size &amp; Ostwald–Freundlich Boost</div>
+                        <div className="flex items-center gap-2">
+                          <input type="range" min={15} max={800} value={inputs.nanoParticleSizeNm} onChange={(e) => setInputs((p) => ({ ...p, nanoParticleSizeNm: Number(e.target.value) }))} className="flex-1 accent-cyan-400 h-1.5" />
+                          <span className="text-cyan-300 font-bold w-24 text-right">{inputs.nanoParticleSizeNm} nm ({sim.nanoBoostFactor}×)</span>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+
+              {/* STEP 4: n SOLVENTS & LITERATURE VERIFY */}
+              {simStep === 'solvents' && (
+                <>
+                  <div className="text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                    Step 4 · Solvent &amp; Buffer Panel (n = {inputs.solvents.length})
+                  </div>
+                  <div className="flex gap-1.5">
+                    <select value={addSolventId} onChange={(e) => setAddSolventId(e.target.value)} className="flex-1 px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] text-[9px]">
+                      {SOLVENT_CATALOG.map((s) => <option key={s.id} value={s.id}>{s.name} (pH {s.ph})</option>)}
+                    </select>
+                    <button type="button" onClick={handleAddSolvent} className="px-2 py-1 bg-[#F5A623] text-[#101316] font-bold flex items-center gap-0.5"><Plus className="w-3 h-3" /> Add</button>
+                  </div>
+                  <button type="button" onClick={() => setShowCustomSolvent((v) => !v)} className="w-full py-1 border border-dashed border-cyan-500/40 text-cyan-200 text-[8.5px]">
+                    {showCustomSolvent ? '− Close Custom Solvent' : '+ Add Custom Solvent / Buffer'}
+                  </button>
+                  {showCustomSolvent && (
+                    <div className="p-2 border border-cyan-500/30 bg-[#071620] grid grid-cols-2 gap-1.5 text-[8.5px]">
+                      <input type="text" placeholder="Solvent name…" value={customSolvent.name} onChange={(e) => setCustomSolvent((c) => ({ ...c, name: e.target.value }))} className="col-span-2 px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                      <input type="number" step="0.1" placeholder="pH" value={customSolvent.ph} onChange={(e) => setCustomSolvent((c) => ({ ...c, ph: Number(e.target.value) }))} className="px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                      <input type="number" step="0.1" placeholder="σ cosolvent" value={customSolvent.sigma} onChange={(e) => setCustomSolvent((c) => ({ ...c, sigma: Number(e.target.value) }))} className="px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                      <button type="button" onClick={handleAddCustomSolvent} className="col-span-2 py-1 bg-cyan-600 text-white font-semibold">Add Custom Solvent</button>
+                    </div>
+                  )}
+                  <div className="max-h-[190px] overflow-y-auto space-y-1">
+                    {inputs.solvents.map((s) => (
+                      <div key={s.id} className="px-2 py-1 border border-[#223240] bg-[#0b1117] flex items-center justify-between gap-2 text-[8.5px]">
+                        <div className="min-w-0 truncate">
+                          <span className="text-[#e4ebf2] font-semibold">{s.name}</span>
+                          <span className="text-[#788b9e] ml-1">pH {s.ph}</span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <input type="number" min={1} value={s.volumeMl} onChange={(e) => setInputs((p) => ({ ...p, solvents: p.solvents.map((x) => x.id === s.id ? { ...x, volumeMl: Number(e.target.value) } : x) }))} className="w-12 px-1 py-0.5 bg-[#0a0f14] border border-[#263340] text-[#F5A623] text-right" />
+                          <span className="text-[#788b9e]">mL</span>
+                          <button type="button" onClick={() => setInputs((p) => ({ ...p, solvents: p.solvents.filter((x) => x.id !== s.id) }))} className="text-slate-500 hover:text-rose-400"><Trash2 className="w-3 h-3" /></button>
+                        </div>
+                      </div>
                     ))}
                   </div>
+                  <button type="button" onClick={handleLitSearch} disabled={searchingLit} className="w-full py-1.5 border border-cyan-500/50 bg-cyan-950/40 text-cyan-200 hover:border-[#F5A623] hover:text-[#F5A623] flex items-center justify-center gap-1.5">
+                    <Search className="w-3 h-3" /> {searchingLit ? 'Searching Europe PMC…' : 'Cross-Verify Reported Solubility (Europe PMC)'}
+                  </button>
+                  {litHits.length > 0 && (
+                    <div className="max-h-[110px] overflow-y-auto border border-[#19515a] bg-[#07161a] p-1.5 space-y-1 text-[8px]">
+                      {litHits.map((h, i) => (
+                        <div key={i} className="border-b border-[#14333b] pb-1">
+                          <span className="text-[#F5A623]">[{h.year}]</span> <span className="text-[#e4ebf2]">{h.title}</span>
+                          {h.extractedMgMl && <span className="ml-1 px-1 bg-emerald-950/60 border border-emerald-500/40 text-emerald-300">{h.extractedMgMl}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Prev / Next Wizard Footer */}
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#263340]">
+                <button
+                  type="button"
+                  disabled={simStep === 'method'}
+                  onClick={() => {
+                    const order: Array<'method' | 'sample' | 'metrics' | 'solvents'> = ['method', 'sample', 'metrics', 'solvents'];
+                    setSimStep(order[Math.max(0, order.indexOf(simStep) - 1)]);
+                  }}
+                  className="px-2.5 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] disabled:opacity-35 hover:border-[#F5A623]"
+                >
+                  ← Prev
+                </button>
+                {simStep !== 'solvents' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const order: Array<'method' | 'sample' | 'metrics' | 'solvents'> = ['method', 'sample', 'metrics', 'solvents'];
+                      setSimStep(order[Math.min(3, order.indexOf(simStep) + 1)]);
+                    }}
+                    className="px-3 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870]"
+                  >
+                    Next →
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSection('compare')}
+                    className="px-2.5 py-1 bg-cyan-600 text-white font-bold hover:bg-cyan-500"
+                  >
+                    Compare All 7 Methods →
+                  </button>
                 )}
               </div>
-
-              <div className="grid grid-cols-3 gap-1.5">
-                <div title="Molecular weight (g/mol) used to convert mol/L ↔ mg/mL ↔ µg/mL ↔ mM"><label className="text-[#788b9e] block text-[8px]">MW (g/mol)</label><input type="number" step="0.01" value={inputs.mw} onChange={(e) => setInputs((p) => ({ ...p, mw: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div title="Octanol–water partition coefficient (cLogP). Each +1 cLogP drops water solubility ~10× in Yalkowsky GSE"><label className="text-[#788b9e] block text-[8px]">cLogP</label><input type="number" step="0.1" value={inputs.logP} onChange={(e) => setInputs((p) => ({ ...p, logP: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div title="Melting point Tm (°C). Higher Tm means stronger crystal lattice energy and lower aqueous solubility"><label className="text-[#788b9e] block text-[8px]">Tm (°C)</label><input type="number" value={inputs.meltingPointC} onChange={(e) => setInputs((p) => ({ ...p, meltingPointC: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-1.5">
-                <div title="Ionization class controlling Henderson–Hasselbalch pH-solubility profile">
-                  <label className="text-[#788b9e] block text-[8px]">IONIZATION</label>
-                  <select value={inputs.ionizableType} onChange={(e) => setInputs((p) => ({ ...p, ionizableType: e.target.value as IonizableType }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
-                    <option value="NEUTRAL">Neutral</option>
-                    <option value="WEAK_ACID">Weak Acid</option>
-                    <option value="WEAK_BASE">Weak Base</option>
-                    <option value="AMPHOLYTE">Ampholyte</option>
-                  </select>
-                </div>
-                <div title="Primary acid/base dissociation constant pKa1 used in Henderson–Hasselbalch equation"><label className="text-[#788b9e] block text-[8px]">pKa1</label><input type="number" step="0.1" value={inputs.pka1} onChange={(e) => setInputs((p) => ({ ...p, pka1: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div title="Highest single therapeutic dose (mg) used to compute BCS Dose Number Do = (Dose/250 mL) ÷ Cs and Sink volume"><label className="text-[#788b9e] block text-[8px]">Dose (mg)</label><input type="number" min={1} value={inputs.doseMg} onChange={(e) => setInputs((p) => ({ ...p, doseMg: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]" /></div>
-              </div>
-
-              <div className="grid grid-cols-4 gap-1.5">
-                <div title="Test temperature (°C) scaled via van ’t Hoff equation relative to 25 °C"><label className="text-[#788b9e] block text-[8px]">Temp °C</label><input type="number" value={inputs.tempC} onChange={(e) => setInputs((p) => ({ ...p, tempC: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div title="Solute–solvent contact / equilibration time in hours (shake-flask typically reaches equilibrium at ≥ 24 h)"><label className="text-[#788b9e] block text-[8px]">Time (h)</label><input type="number" min={0.5} step="0.5" value={inputs.contactTimeH} onChange={(e) => setInputs((p) => ({ ...p, contactTimeH: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div title="Estimated powder porosity (%). Higher porosity speeds wetting and contact-time equilibration"><label className="text-[#788b9e] block text-[8px]">Porosity %</label><input type="number" min={5} max={95} value={inputs.porosityPct} onChange={(e) => setInputs((p) => ({ ...p, porosityPct: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div title="Enthalpy of solution ΔH (kJ/mol) controlling temperature sensitivity in the van ’t Hoff equation"><label className="text-[#788b9e] block text-[8px]">ΔH (kJ/mol)</label><input type="number" value={inputs.enthalpyKjMol} onChange={(e) => setInputs((p) => ({ ...p, enthalpyKjMol: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-              </div>
-
-              {inputs.sampleCategory === 'NANO_FORMULA' && (
-                <div className="p-2 border border-cyan-500/40 bg-[#071c21] space-y-1.5">
-                  <div className="text-[8.5px] text-cyan-200 font-semibold">Ostwald–Freundlich Nano Apparent Solubility Boost (ESTIMATED)</div>
-                  <div className="flex items-center gap-2">
-                    <input type="range" min={15} max={800} value={inputs.nanoParticleSizeNm} onChange={(e) => setInputs((p) => ({ ...p, nanoParticleSizeNm: Number(e.target.value) }))} className="flex-1 accent-cyan-400 h-1.5" />
-                    <span className="text-cyan-300 font-bold w-24 text-right">{inputs.nanoParticleSizeNm} nm ({sim.nanoBoostFactor}×)</span>
-                  </div>
-                </div>
-              )}
-
-              <button type="button" onClick={handleLitSearch} disabled={searchingLit} className="w-full py-1.5 border border-cyan-500/50 bg-cyan-950/40 text-cyan-200 hover:border-[#F5A623] hover:text-[#F5A623] flex items-center justify-center gap-1.5">
-                <Search className="w-3 h-3" /> {searchingLit ? 'Searching Europe PMC…' : 'Cross-Verify Reported Solubility (Europe PMC)'}
-              </button>
-              {litHits.length > 0 && (
-                <div className="max-h-[110px] overflow-y-auto border border-[#19515a] bg-[#07161a] p-1.5 space-y-1 text-[8px]">
-                  {litHits.map((h, i) => (
-                    <div key={i} className="border-b border-[#14333b] pb-1">
-                      <span className="text-[#F5A623]">[{h.year}]</span> <span className="text-[#e4ebf2]">{h.title}</span>
-                      {h.extractedMgMl && <span className="ml-1 px-1 bg-emerald-950/60 border border-emerald-500/40 text-emerald-300">{h.extractedMgMl}</span>}
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
 
-            {/* 1B: n Solvents Selector */}
-            <div className="ws-panel p-3 space-y-2 text-[9.5px] font-mono">
-              <div className="text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
-                1B · Solvent &amp; Buffer Panel (n = {inputs.solvents.length})
-              </div>
-              <div className="flex gap-1.5">
-                <select value={addSolventId} onChange={(e) => setAddSolventId(e.target.value)} className="flex-1 px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] text-[9px]">
-                  {SOLVENT_CATALOG.map((s) => <option key={s.id} value={s.id}>{s.name} (pH {s.ph})</option>)}
-                </select>
-                <button type="button" onClick={handleAddSolvent} className="px-2 py-1 bg-[#F5A623] text-[#101316] font-bold flex items-center gap-0.5"><Plus className="w-3 h-3" /> Add</button>
-              </div>
-              <button type="button" onClick={() => setShowCustomSolvent((v) => !v)} className="w-full py-1 border border-dashed border-cyan-500/40 text-cyan-200 text-[8.5px]">
-                {showCustomSolvent ? '− Close Custom Solvent' : '+ Add Custom Solvent / Buffer'}
-              </button>
-              {showCustomSolvent && (
-                <div className="p-2 border border-cyan-500/30 bg-[#071620] grid grid-cols-2 gap-1.5 text-[8.5px]">
-                  <input type="text" placeholder="Solvent name…" value={customSolvent.name} onChange={(e) => setCustomSolvent((c) => ({ ...c, name: e.target.value }))} className="col-span-2 px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
-                  <input type="number" step="0.1" placeholder="pH" value={customSolvent.ph} onChange={(e) => setCustomSolvent((c) => ({ ...c, ph: Number(e.target.value) }))} className="px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
-                  <input type="number" step="0.1" placeholder="σ cosolvent" value={customSolvent.sigma} onChange={(e) => setCustomSolvent((c) => ({ ...c, sigma: Number(e.target.value) }))} className="px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
-                  <button type="button" onClick={handleAddCustomSolvent} className="col-span-2 py-1 bg-cyan-600 text-white font-semibold">Add Custom Solvent</button>
-                </div>
-              )}
-              <div className="max-h-[190px] overflow-y-auto space-y-1">
-                {inputs.solvents.map((s) => (
-                  <div key={s.id} className="px-2 py-1 border border-[#223240] bg-[#0b1117] flex items-center justify-between gap-2 text-[8.5px]">
-                    <div className="min-w-0 truncate">
-                      <span className="text-[#e4ebf2] font-semibold">{s.name}</span>
-                      <span className="text-[#788b9e] ml-1">pH {s.ph}</span>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <input type="number" min={1} value={s.volumeMl} onChange={(e) => setInputs((p) => ({ ...p, solvents: p.solvents.map((x) => x.id === s.id ? { ...x, volumeMl: Number(e.target.value) } : x) }))} className="w-12 px-1 py-0.5 bg-[#0a0f14] border border-[#263340] text-[#F5A623] text-right" />
-                      <span className="text-[#788b9e]">mL</span>
-                      <button type="button" onClick={() => setInputs((p) => ({ ...p, solvents: p.solvents.filter((x) => x.id !== s.id) }))} className="text-slate-500 hover:text-rose-400"><Trash2 className="w-3 h-3" /></button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+            {/* Compact Live Setup Summary */}
+            <div className="ws-panel p-2.5 text-[8.5px] font-mono grid grid-cols-2 gap-x-2 gap-y-1">
+              <div className="text-[#788b9e]">Method:</div>
+              <div className="text-[#F5A623] font-semibold text-right truncate">{sim.methodEval.shortLabel} ({sim.methodEval.factor}×)</div>
+              <div className="text-[#788b9e]">Sample:</div>
+              <div className="text-[#e4ebf2] text-right truncate">{inputs.sampleName || '—'} ({inputs.sampleCategory})</div>
+              <div className="text-[#788b9e]">MW / cLogP / Tm:</div>
+              <div className="text-cyan-200 text-right">{inputs.mw} · {inputs.logP} · {inputs.meltingPointC}°C</div>
+              <div className="text-[#788b9e]">Dose / T°C / t:</div>
+              <div className="text-[#e4ebf2] text-right">{inputs.doseMg} mg · {inputs.tempC}°C · {inputs.contactTimeH} h</div>
             </div>
           </div>
 
@@ -750,7 +921,7 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
             {/* Henderson-Hasselbalch pH-Solubility Curve SVG */}
             <div className="ws-panel p-2.5 font-mono" title="Exact Henderson–Hasselbalch pH-solubility curve across pH 1.0–10.0 with physiological markers (1.2, 4.5, 6.8, 7.4) and red BCS Do=1 threshold">
               <div className="text-[9px] text-[#F5A623] uppercase font-semibold mb-1">Henderson–Hasselbalch pH–Solubility Curve (pH 1.0 → 10.0 · {inputs.ionizableType})</div>
-              <svg viewBox="0 0 500 135" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
+              <svg viewBox="0 0 500 138" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
                 {(() => {
                   const logs = sim.phCurve.map((p) => Math.log10(Math.max(1e-5, p.mgMl)));
                   const minL = Math.min(...logs, -4);
@@ -764,22 +935,26 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
                     })
                     .join(' ');
                   const bcsY = 108 - ((Math.log10(Math.max(1e-5, inputs.doseMg / 250)) - minL) / range) * 86;
+                  const bcsLabel = `BCS Do=1 Threshold (${(inputs.doseMg / 250).toFixed(2)} mg/mL)`;
+                  const bcsLabelWidth = Math.min(200, bcsLabel.length * 4.55 + 10);
+                  const bcsLabelAbove = bcsY >= 30;
+                  const bcsPillY = bcsLabelAbove ? bcsY - 14 : bcsY + 3;
                   return (
                     <>
                       {[1.2, 4.5, 6.8, 7.4].map((ph) => {
                         const x = 44 + ((ph - 1) / 9) * 432;
+                        const labelX = ph === 6.8 ? x - 3 : ph === 7.4 ? x + 3 : x;
+                        const anchor = ph === 6.8 ? 'end' : ph === 7.4 ? 'start' : 'middle';
                         return (
                           <g key={ph}>
-                            <line x1={x} y1={16} x2={x} y2={108} stroke="#1c2a36" strokeDasharray="3,2" />
-                            <text x={x} y={122} fontSize="8" fill="#788b9e" textAnchor="middle">pH {ph}</text>
+                            <line x1={x} y1={16} x2={x} y2={111} stroke="#1c2a36" strokeDasharray="3,2" />
+                            <line x1={x} y1={108} x2={x} y2={113} stroke="#385066" strokeWidth="1" />
+                            <text x={labelX} y={124} fontSize="7.8" fill="#788b9e" textAnchor={anchor}>pH {ph}</text>
                           </g>
                         );
                       })}
                       {bcsY >= 16 && bcsY <= 108 && (
-                        <>
-                          <line x1={44} y1={bcsY} x2={476} y2={bcsY} stroke="#f43f5e" strokeWidth="1" strokeDasharray="4,2" />
-                          <text x={474} y={bcsY - 3} fontSize="7.5" fill="#fb7185" textAnchor="end">BCS Do=1 Threshold ({(inputs.doseMg / 250).toFixed(2)} mg/mL)</text>
-                        </>
+                        <line x1={44} y1={bcsY} x2={476} y2={bcsY} stroke="#f43f5e" strokeWidth="1" strokeDasharray="4,2" />
                       )}
                       <polyline fill="none" stroke="#F5A623" strokeWidth="2.2" points={pts} />
                       {sim.phCurve.map((p, i) => {
@@ -787,6 +962,23 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
                         const y = 108 - ((logs[i] - minL) / range) * 86;
                         return <circle key={p.ph} cx={x} cy={y} r="2.8" fill="#38bdf8" />;
                       })}
+                      {bcsY >= 16 && bcsY <= 108 && (
+                        <g>
+                          <rect
+                            x={474 - bcsLabelWidth}
+                            y={bcsPillY}
+                            width={bcsLabelWidth}
+                            height={11.5}
+                            rx={2}
+                            fill="#0a1016"
+                            fillOpacity="0.94"
+                            stroke="#f43f5e"
+                            strokeOpacity="0.45"
+                            strokeWidth="0.6"
+                          />
+                          <text x={470} y={bcsPillY + 8.3} fontSize="7.2" fill="#fb7185" textAnchor="end">{bcsLabel}</text>
+                        </g>
+                      )}
                       <text x={40} y={24} fontSize="7.5" fill="#788b9e" textAnchor="end">10^{maxL.toFixed(0)}</text>
                       <text x={40} y={108} fontSize="7.5" fill="#788b9e" textAnchor="end">10^{minL.toFixed(0)}</text>
                     </>
