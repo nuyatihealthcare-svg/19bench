@@ -368,27 +368,30 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
       {/* Top Telemetry Strip */}
       <div className="ws-panel px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="px-1.5 py-0.5 border border-[#F5A623]/60 bg-[#2A1D0A] text-[#F5A623] font-bold">05/19</span>
-          <span className="text-[#e4ebf2] font-semibold">Solubility, BCS &amp; Units Workbench</span>
+          <span className="px-1.5 py-0.5 border border-[#F5A623]/60 bg-[#2A1D0A] text-[#F5A623] font-bold" title="Active module index (05 of 19): Solubility, BCS & Units Workbench">05/19</span>
+          <span className="text-[#e4ebf2] font-semibold" title="Pre-experimental solubility simulator + wet-lab Beer–Lambert & calibration analyzer">Solubility, BCS &amp; Units Workbench</span>
           <span className="text-[#788b9e]">|</span>
-          <span className="text-cyan-300">{manualId}</span>
+          <span className="text-cyan-300" title="Active Lab Manual ID">{manualId}</span>
           <span className="text-[#788b9e]">·</span>
-          <span className="text-[#e4ebf2]">{ledger.experiment_id}</span>
-          <span className={`px-1.5 py-0.5 border text-[8.5px] font-bold ${sim.bcsClass.startsWith('HIGH') ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300' : 'border-rose-500/50 bg-rose-950/60 text-rose-300'}`}>
+          <span className="text-[#e4ebf2]" title="Active Experiment Ledger ID">{ledger.experiment_id}</span>
+          <span
+            className={`px-1.5 py-0.5 border text-[8.5px] font-bold ${sim.bcsClass.startsWith('HIGH') ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300' : 'border-rose-500/50 bg-rose-950/60 text-rose-300'}`}
+            title="FDA/USP BCS solubility classification based on worst-case Dose Number Do across pH 1.2–6.8 (Do ≤ 1 = HIGH, Do > 1 = LOW)"
+          >
             BCS: {sim.bcsClass}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={handleExportPDF} className="flex items-center gap-1 px-2 py-1 border border-emerald-500/50 bg-emerald-950/60 text-emerald-200 hover:border-[#F5A623] hover:text-[#F5A623]">
+          <button type="button" onClick={handleExportPDF} className="flex items-center gap-1 px-2 py-1 border border-emerald-500/50 bg-emerald-950/60 text-emerald-200 hover:border-[#F5A623] hover:text-[#F5A623]" title="Save Module 5 and export Academic Result PDF with all 3 solubility & calibration charts">
             <FileText className="w-3 h-3" /> Result PDF
           </button>
-          <button type="button" onClick={exportCSV} className="flex items-center gap-1 px-2 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] hover:border-[#F5A623]">
+          <button type="button" onClick={exportCSV} className="flex items-center gap-1 px-2 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] hover:border-[#F5A623]" title="Download simulated and wet-lab solubility matrix as CSV">
             <Download className="w-3 h-3" /> CSV
           </button>
-          <button type="button" onClick={exportJSON} className="flex items-center gap-1 px-2 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] hover:border-[#F5A623]">
+          <button type="button" onClick={exportJSON} className="flex items-center gap-1 px-2 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] hover:border-[#F5A623]" title="Download full Module 5 JSON snapshot">
             <Download className="w-3 h-3" /> JSON
           </button>
-          <button type="button" onClick={lockToLedger} className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] border border-[#f9c870] font-bold hover:bg-[#ffb73a]">
+          <button type="button" onClick={lockToLedger} className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] border border-[#f9c870] font-bold hover:bg-[#ffb73a]" title="Lock Module 5 assessment and sync entries into m5.entries for Modules 6–14 and PDF">
             <Lock className="w-3 h-3" /> Lock &amp; Sync m5
           </button>
         </div>
@@ -398,14 +401,15 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
       <div className="ws-panel px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono">
         <div className="flex flex-wrap gap-1.5">
           {([
-            { id: 'simulator' as M5Section, label: 'Section 1 · In-Silico Simulator (GSE / pH / BCS / Sink)' },
-            { id: 'wetlab' as M5Section, label: `Section 2 · Wet-Lab Analyzer (Abs / Calibration / R²)` },
-            { id: 'compare' as M5Section, label: 'Compare · Simulated vs. Wet-Lab' },
+            { id: 'simulator' as M5Section, label: 'Section 1 · In-Silico Simulator (GSE / pH / BCS / Sink)', tip: 'Simulate solubility across n solvents using Yalkowsky GSE, Henderson–Hasselbalch pH curves, cosolvent σ, temperature, and nano boost' },
+            { id: 'wetlab' as M5Section, label: `Section 2 · Wet-Lab Analyzer (Abs / Calibration / R²)`, tip: 'Enter real lab absorbance, calibration standards, molar ε or A(1%,1cm), dilution factor DF, and protocol text to compute R² & saturated solubility' },
+            { id: 'compare' as M5Section, label: 'Compare · Simulated vs. Wet-Lab', tip: 'Compare Section 1 simulated predictions side-by-side against Section 2 wet-lab measurements and inspect % deviation' },
           ]).map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setSection(t.id)}
+              title={t.tip}
               className={`px-2.5 py-1 border flex items-center gap-1.5 ${
                 section === t.id
                   ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
@@ -417,7 +421,7 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
             </button>
           ))}
         </div>
-        <span className="text-[8.5px] text-[#8fa9b3]">
+        <span className="text-[8.5px] text-[#8fa9b3]" title="Live count of configured solvents in Section 1 and wet-lab sample rows in Section 2">
           Solvents: <strong className="text-[#F5A623]">{inputs.solvents.length}</strong> · Wet-Lab Samples: <strong className="text-cyan-300">{rawSamples.length}</strong>
         </span>
       </div>
@@ -441,7 +445,7 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
 
               <div>
                 <label className="text-[#788b9e] block text-[8.5px] mb-1">SOLUBILITY METHOD</label>
-                <select value={inputs.method} onChange={(e) => setInputs((p) => ({ ...p, method: e.target.value as SolubilityMethod }))} className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
+                <select title="Select the experimental or simulated solubility method (shake-flask, UV, HPLC, turbidimetric, potentiometric, dialysis)" value={inputs.method} onChange={(e) => setInputs((p) => ({ ...p, method: e.target.value as SolubilityMethod }))} className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
                   {SOLUBILITY_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
                 </select>
                 <div className="text-[8px] text-[#8fa9b3] mt-0.5">{SOLUBILITY_METHODS.find((m) => m.id === inputs.method)?.note}</div>
@@ -450,7 +454,7 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
               <div className="grid grid-cols-2 gap-1.5">
                 <div>
                   <label className="text-[#788b9e] block text-[8.5px] mb-0.5">SAMPLE TYPE</label>
-                  <select value={inputs.sampleCategory} onChange={(e) => setInputs((p) => ({ ...p, sampleCategory: e.target.value as SampleCategory }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
+                  <select title="Choose whether you are studying a pure API, an excipient, or a nanocarrier formulation (enables Ostwald–Freundlich boost)" value={inputs.sampleCategory} onChange={(e) => setInputs((p) => ({ ...p, sampleCategory: e.target.value as SampleCategory }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
                     <option value="API">API / Drug</option>
                     <option value="EXCIPIENT">Excipient</option>
                     <option value="NANO_FORMULA">Nano Formula (Carrier + API)</option>
@@ -458,7 +462,7 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
                 </div>
                 <div>
                   <label className="text-[#788b9e] block text-[8.5px] mb-0.5">PHYSICAL STATE</label>
-                  <select value={inputs.physicalState} onChange={(e) => setInputs((p) => ({ ...p, physicalState: e.target.value as PhysicalState }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
+                  <select title="Physical state of the test material (solids/semisolids include equilibration kinetics; liquids equilibrate immediately)" value={inputs.physicalState} onChange={(e) => setInputs((p) => ({ ...p, physicalState: e.target.value as PhysicalState }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
                     <option value="SOLID">Solid / Powder</option>
                     <option value="SEMISOLID">Semisolid / Gel</option>
                     <option value="LIQUID">Liquid / Solution</option>
@@ -469,13 +473,13 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
               <div className="grid grid-cols-3 gap-1.5">
                 <div className="col-span-2">
                   <label className="text-[#788b9e] block text-[8.5px] mb-0.5">SAMPLE NAME</label>
-                  <input type="text" value={inputs.sampleName} onChange={(e) => setInputs((p) => ({ ...p, sampleName: e.target.value }))} className="w-full px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                  <input title="Name of the API, excipient, or nano-formulation (used for live Europe PMC literature lookup)" type="text" value={inputs.sampleName} onChange={(e) => setInputs((p) => ({ ...p, sampleName: e.target.value }))} className="w-full px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
                 </div>
                 <div>
                   <label className="text-[#788b9e] block text-[8.5px] mb-0.5">AMOUNT</label>
                   <div className="flex gap-1">
-                    <input type="number" min={0} step="any" value={inputs.sampleAmount} onChange={(e) => setInputs((p) => ({ ...p, sampleAmount: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
-                    <select value={inputs.sampleAmountUnit} onChange={(e) => setInputs((p) => ({ ...p, sampleAmountUnit: e.target.value as AmountUnit }))} className="px-0.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]">
+                    <input title="Amount of sample added to the solubility vial" type="number" min={0} step="any" value={inputs.sampleAmount} onChange={(e) => setInputs((p) => ({ ...p, sampleAmount: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                    <select title="Unit of sample amount (mg, g, µg, mL, µL)" value={inputs.sampleAmountUnit} onChange={(e) => setInputs((p) => ({ ...p, sampleAmountUnit: e.target.value as AmountUnit }))} className="px-0.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]">
                       {AMOUNT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                     </select>
                   </div>
@@ -483,13 +487,13 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
               </div>
 
               <div className="grid grid-cols-3 gap-1.5">
-                <div><label className="text-[#788b9e] block text-[8px]">MW (g/mol)</label><input type="number" step="0.01" value={inputs.mw} onChange={(e) => setInputs((p) => ({ ...p, mw: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div><label className="text-[#788b9e] block text-[8px]">cLogP</label><input type="number" step="0.1" value={inputs.logP} onChange={(e) => setInputs((p) => ({ ...p, logP: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div><label className="text-[#788b9e] block text-[8px]">Tm (°C)</label><input type="number" value={inputs.meltingPointC} onChange={(e) => setInputs((p) => ({ ...p, meltingPointC: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div title="Molecular weight (g/mol) used to convert mol/L ↔ mg/mL ↔ µg/mL ↔ mM"><label className="text-[#788b9e] block text-[8px]">MW (g/mol)</label><input type="number" step="0.01" value={inputs.mw} onChange={(e) => setInputs((p) => ({ ...p, mw: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div title="Octanol–water partition coefficient (cLogP). Each +1 cLogP drops water solubility ~10× in Yalkowsky GSE"><label className="text-[#788b9e] block text-[8px]">cLogP</label><input type="number" step="0.1" value={inputs.logP} onChange={(e) => setInputs((p) => ({ ...p, logP: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div title="Melting point Tm (°C). Higher Tm means stronger crystal lattice energy and lower aqueous solubility"><label className="text-[#788b9e] block text-[8px]">Tm (°C)</label><input type="number" value={inputs.meltingPointC} onChange={(e) => setInputs((p) => ({ ...p, meltingPointC: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
               </div>
 
               <div className="grid grid-cols-3 gap-1.5">
-                <div>
+                <div title="Ionization class controlling Henderson–Hasselbalch pH-solubility profile">
                   <label className="text-[#788b9e] block text-[8px]">IONIZATION</label>
                   <select value={inputs.ionizableType} onChange={(e) => setInputs((p) => ({ ...p, ionizableType: e.target.value as IonizableType }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
                     <option value="NEUTRAL">Neutral</option>
@@ -498,15 +502,15 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
                     <option value="AMPHOLYTE">Ampholyte</option>
                   </select>
                 </div>
-                <div><label className="text-[#788b9e] block text-[8px]">pKa1</label><input type="number" step="0.1" value={inputs.pka1} onChange={(e) => setInputs((p) => ({ ...p, pka1: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div><label className="text-[#788b9e] block text-[8px]">Dose (mg)</label><input type="number" min={1} value={inputs.doseMg} onChange={(e) => setInputs((p) => ({ ...p, doseMg: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]" /></div>
+                <div title="Primary acid/base dissociation constant pKa1 used in Henderson–Hasselbalch equation"><label className="text-[#788b9e] block text-[8px]">pKa1</label><input type="number" step="0.1" value={inputs.pka1} onChange={(e) => setInputs((p) => ({ ...p, pka1: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div title="Highest single therapeutic dose (mg) used to compute BCS Dose Number Do = (Dose/250 mL) ÷ Cs and Sink volume"><label className="text-[#788b9e] block text-[8px]">Dose (mg)</label><input type="number" min={1} value={inputs.doseMg} onChange={(e) => setInputs((p) => ({ ...p, doseMg: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]" /></div>
               </div>
 
               <div className="grid grid-cols-4 gap-1.5">
-                <div><label className="text-[#788b9e] block text-[8px]">Temp °C</label><input type="number" value={inputs.tempC} onChange={(e) => setInputs((p) => ({ ...p, tempC: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div><label className="text-[#788b9e] block text-[8px]">Time (h)</label><input type="number" min={0.5} step="0.5" value={inputs.contactTimeH} onChange={(e) => setInputs((p) => ({ ...p, contactTimeH: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div><label className="text-[#788b9e] block text-[8px]">Porosity %</label><input type="number" min={5} max={95} value={inputs.porosityPct} onChange={(e) => setInputs((p) => ({ ...p, porosityPct: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
-                <div><label className="text-[#788b9e] block text-[8px]">ΔH (kJ/mol)</label><input type="number" value={inputs.enthalpyKjMol} onChange={(e) => setInputs((p) => ({ ...p, enthalpyKjMol: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div title="Test temperature (°C) scaled via van ’t Hoff equation relative to 25 °C"><label className="text-[#788b9e] block text-[8px]">Temp °C</label><input type="number" value={inputs.tempC} onChange={(e) => setInputs((p) => ({ ...p, tempC: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div title="Solute–solvent contact / equilibration time in hours (shake-flask typically reaches equilibrium at ≥ 24 h)"><label className="text-[#788b9e] block text-[8px]">Time (h)</label><input type="number" min={0.5} step="0.5" value={inputs.contactTimeH} onChange={(e) => setInputs((p) => ({ ...p, contactTimeH: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div title="Estimated powder porosity (%). Higher porosity speeds wetting and contact-time equilibration"><label className="text-[#788b9e] block text-[8px]">Porosity %</label><input type="number" min={5} max={95} value={inputs.porosityPct} onChange={(e) => setInputs((p) => ({ ...p, porosityPct: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div title="Enthalpy of solution ΔH (kJ/mol) controlling temperature sensitivity in the van ’t Hoff equation"><label className="text-[#788b9e] block text-[8px]">ΔH (kJ/mol)</label><input type="number" value={inputs.enthalpyKjMol} onChange={(e) => setInputs((p) => ({ ...p, enthalpyKjMol: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
               </div>
 
               {inputs.sampleCategory === 'NANO_FORMULA' && (
@@ -578,22 +582,22 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
           <div className="lg:col-span-7 space-y-2.5">
             {/* Phosphor Summary */}
             <div className="ws-summary-phosphor p-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[9.5px] font-mono">
-              <div>
+              <div title="Intrinsic aqueous solubility S₀ estimated via Yalkowsky GSE at 25 °C: log₁₀ S (mol/L) = 0.5 − 0.01·(Tm − 25) − cLogP">
                 <div className="text-[#8fb2bc] text-[8px]">INTRINSIC S₀ (GSE, 25°C)</div>
                 <div className="text-sm font-bold text-[#e4ebf2]">{fmtNum(sim.intrinsicMgMl, 4)} <span className="text-[9px] text-cyan-300">mg/mL</span></div>
                 <div className="text-[8px] text-[#8fa9b3]">{fmtNum(sim.intrinsicMgMl * 1000, 1)} µg/mL</div>
               </div>
-              <div>
+              <div title="Worst-case FDA/USP BCS Dose Number across GI pH 1.2–6.8: Do = (Dose / 250 mL) ÷ Solubility. ≤ 1 = HIGH solubility">
                 <div className="text-[#8fb2bc] text-[8px]">WORST BCS Do (pH 1.2–6.8)</div>
                 <div className={`text-sm font-bold ${sim.bcsWorstDo <= 1 ? 'text-emerald-300' : 'text-rose-300'}`}>{fmtNum(sim.bcsWorstDo, 2)}</div>
                 <div className="text-[8px] text-[#8fa9b3]">{sim.bcsClass}</div>
               </div>
-              <div>
+              <div title="Combined Ostwald–Freundlich nano apparent solubility multiplier, temperature, and equilibration time factor">
                 <div className="text-[#8fb2bc] text-[8px]">NANO / TEMP FACTOR</div>
                 <div className="text-sm font-bold text-[#F5A623]">{sim.nanoBoostFactor.toFixed(2)}×</div>
                 <div className="text-[8px] text-[#8fa9b3]">T={inputs.tempC}°C · t={inputs.contactTimeH}h</div>
               </div>
-              <div>
+              <div title="Honest scientific provenance gate — solid-state porosity, polymorphism & hydrates require wet-lab confirmation">
                 <div className="text-[#8fb2bc] text-[8px]">SCIENTIFIC GATE</div>
                 <div className="text-[10px] font-bold text-[#F5A623] mt-0.5">ESTIMATED</div>
                 <div className="text-[8px] text-[#8fa9b3]">Porosity/polymorph: wet-lab</div>
@@ -601,7 +605,7 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
             </div>
 
             {/* Multi-Solvent Bar Chart (Log10 Scale) */}
-            <div className="ws-panel p-2.5 space-y-1.5 font-mono">
+            <div className="ws-panel p-2.5 space-y-1.5 font-mono" title="Log₁₀ comparison of simulated solubility across all n selected solvents and buffers. Green = Sink condition met (≤33.3% sat)">
               <div className="text-[9px] text-[#F5A623] uppercase font-semibold">Multi-Solvent Solubility Profile (mg/mL · Log Scale)</div>
               <div className="space-y-1">
                 {sim.results.map((r) => {
@@ -623,7 +627,7 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
             </div>
 
             {/* Henderson-Hasselbalch pH-Solubility Curve SVG */}
-            <div className="ws-panel p-2.5 font-mono">
+            <div className="ws-panel p-2.5 font-mono" title="Exact Henderson–Hasselbalch pH-solubility curve across pH 1.0–10.0 with physiological markers (1.2, 4.5, 6.8, 7.4) and red BCS Do=1 threshold">
               <div className="text-[9px] text-[#F5A623] uppercase font-semibold mb-1">Henderson–Hasselbalch pH–Solubility Curve (pH 1.0 → 10.0 · {inputs.ionizableType})</div>
               <svg viewBox="0 0 500 135" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
                 {(() => {
@@ -780,7 +784,7 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
           {/* RIGHT: Calibration Curve + Wet-Lab Samples Table */}
           <div className="lg:col-span-7 space-y-2.5 font-mono">
             {fit && (
-              <div className="ws-panel p-2.5 space-y-2">
+              <div className="ws-panel p-2.5 space-y-2" title="Ordinary least-squares (OLS) calibration regression validated against the ICH Q2(R1) R² ≥ 0.995 linearity gate">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[9px]">
                   <span className="text-[#F5A623] font-semibold uppercase">OLS Linearity &amp; Regression (ICH Q2(R1))</span>
                   <span className={`px-1.5 py-0.5 border text-[8px] font-bold flex items-center gap-1 ${fit.ichQ2Pass ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300' : 'border-rose-500/50 bg-rose-950/60 text-rose-300'}`}>
@@ -789,10 +793,10 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
                   </span>
                 </div>
                 <div className="grid grid-cols-4 gap-2 text-[8.5px] bg-[#0a1016] border border-[#223240] p-1.5">
-                  <div><span className="text-[#788b9e] block">EQUATION</span><strong className="text-cyan-200">A = {fit.slope.toFixed(2)}C {fit.intercept >= 0 ? '+' : ''}{fit.intercept.toFixed(4)}</strong></div>
-                  <div><span className="text-[#788b9e] block">ADJ R²</span><strong className="text-[#e4ebf2]">{fit.adjR2.toFixed(5)}</strong></div>
-                  <div><span className="text-[#788b9e] block">LOD (mg/mL)</span><strong className="text-[#F5A623]">{fmtNum(fit.lod, 5)}</strong></div>
-                  <div><span className="text-[#788b9e] block">LOQ (mg/mL)</span><strong className="text-[#F5A623]">{fmtNum(fit.loq, 5)}</strong></div>
+                  <div title="Linear calibration equation: Absorbance = slope × Concentration + intercept"><span className="text-[#788b9e] block">EQUATION</span><strong className="text-cyan-200">A = {fit.slope.toFixed(2)}C {fit.intercept >= 0 ? '+' : ''}{fit.intercept.toFixed(4)}</strong></div>
+                  <div title="Adjusted coefficient of determination penalizing degrees of freedom"><span className="text-[#788b9e] block">ADJ R²</span><strong className="text-[#e4ebf2]">{fit.adjR2.toFixed(5)}</strong></div>
+                  <div title="Limit of Detection (3.3 × SE / slope)"><span className="text-[#788b9e] block">LOD (mg/mL)</span><strong className="text-[#F5A623]">{fmtNum(fit.lod, 5)}</strong></div>
+                  <div title="Limit of Quantification (10 × SE / slope)"><span className="text-[#788b9e] block">LOQ (mg/mL)</span><strong className="text-[#F5A623]">{fmtNum(fit.loq, 5)}</strong></div>
                 </div>
                 <svg viewBox="0 0 480 140" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
                   <line x1={42} y1={115} x2={460} y2={115} stroke="#334155" />
