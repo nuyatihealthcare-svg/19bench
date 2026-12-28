@@ -146,9 +146,204 @@ export function calcEquilibrationFraction(timeH: number, porosityPct: number): n
   return Math.max(0.15, Math.min(1.0, 1 - Math.exp(-k * t)));
 }
 
+export interface MethodEngineEvaluation {
+  method: SolubilityMethod;
+  label: string;
+  shortLabel: string;
+  regime: 'Thermodynamic' | 'Kinetic' | 'Biorelevant' | 'Free-Fraction' | 'Titration' | 'Assay-Specific' | 'Custom';
+  equationLabel: string;
+  factor: number;
+  eqFracOverride: number | null;
+  interpretation: string;
+  warnings: string[];
+  severity: 'OK' | 'WARN' | 'ALERT';
+}
+
+export interface MethodComparisonRow {
+  method: SolubilityMethod;
+  label: string;
+  shortLabel: string;
+  regime: MethodEngineEvaluation['regime'];
+  equationLabel: string;
+  factor: number;
+  mgMl: number;
+  ugMl: number;
+  mM: number;
+  doseNumberDo: number;
+  ratioVsShakeFlask: number;
+  severity: MethodEngineEvaluation['severity'];
+  interpretation: string;
+}
+
+/**
+ * Computes the REAL equation switch for the selected solubility method.
+ * SHAKE_FLASK is the canonical 1.00x thermodynamic reference (OECD 105).
+ */
+export function getMethodEngineEvaluation(inputs: SimulatorInputs): MethodEngineEvaluation {
+  const lp = Number.isFinite(inputs.logP) ? inputs.logP : 2;
+  const tm = Number.isFinite(inputs.meltingPointC) ? inputs.meltingPointC : 150;
+  const isNano = inputs.sampleCategory === 'NANO_FORMULA';
+  const t = Math.max(0, inputs.contactTimeH || 0);
+  const warnings: string[] = [];
+
+  switch (inputs.method) {
+    case 'SHAKE_FLASK': {
+      if (t < 24 && inputs.physicalState !== 'LIQUID') {
+        warnings.push(`Equilibration time is ${t} h (< 24 h) — solid may not yet have reached OECD 105 thermodynamic equilibrium.`);
+      }
+      if (isNano) {
+        warnings.push('Intact nanoparticles can pass through 0.45 µm filters; use Nano-Dialysis or ultracentrifugation to separate free API.');
+      }
+      return {
+        method: 'SHAKE_FLASK',
+        label: 'Shake-Flask Equilibrium (OECD 105)',
+        shortLabel: 'Shake-Flask',
+        regime: 'Thermodynamic',
+        equationLabel: 'S = S₀ × f(T) × f(pH) × f(σ) × f(t,ε)',
+        factor: 1.0,
+        eqFracOverride: null,
+        interpretation: 'Gold-standard thermodynamic saturation solubility at controlled T°C after equilibration.',
+        warnings,
+        severity: warnings.length > 0 ? 'WARN' : 'OK',
+      };
+    }
+    case 'HPLC_EQUILIBRIUM': {
+      if (t < 24 && inputs.physicalState !== 'LIQUID') {
+        warnings.push(`Contact time is ${t} h (< 24 h) — confirm plateau stability between two timepoints.`);
+      }
+      return {
+        method: 'HPLC_EQUILIBRIUM',
+        label: 'HPLC / UPLC Equilibrium',
+        shortLabel: 'HPLC Equil.',
+        regime: 'Thermodynamic',
+        equationLabel: 'S_true = 1.00 × S_eq (chromatographically separated)',
+        factor: 1.0,
+        eqFracOverride: null,
+        interpretation: 'Stability-indicating separation removes excipient, surfactant, and degradant interference.',
+        warnings: warnings.length ? warnings : ['Verify peak purity & retention match against reference standard.'],
+        severity: warnings.length > 0 ? 'WARN' : 'OK',
+      };
+    }
+    case 'UV_SPECTRO': {
+      const excBias = isNano ? 1.12 : inputs.sampleCategory === 'EXCIPIENT' ? 1.0 : 1.06;
+      warnings.push('UV-Vis measures total chromophore absorbance — excipients, cosolvents, or turbidity can inflate readings.');
+      if (isNano) warnings.push('Nanocarrier scattering inflates apparent UV reading (+12% modeled bias) unless corrected.');
+      return {
+        method: 'UV_SPECTRO',
+        label: 'UV-Vis Spectrophotometry',
+        shortLabel: 'UV-Vis',
+        regime: 'Assay-Specific',
+        equationLabel: `S_UV = ${excBias.toFixed(2)} × S_eq (chromophore bias factor)`,
+        factor: excBias,
+        eqFracOverride: null,
+        interpretation: 'Beer–Lambert total absorbance estimate; verify blank subtraction and keep raw Abs ≤ 1.2.',
+        warnings,
+        severity: 'WARN',
+      };
+    }
+    case 'TURBIDIMETRIC': {
+      // Kinetic DMSO-crash / precipitation screens typically overestimate crystalline thermodynamic S0 by ~1.8–2.8x
+      const crystalBias = Math.min(2.8, Math.max(1.6, 1.45 + Math.max(0, tm - 80) * 0.004 + Math.max(0, lp) * 0.06));
+      const f = Math.round(crystalBias * 100) / 100;
+      warnings.push(`KINETIC OVERESTIMATE RISK (${f}×): measures transient supersaturation before crystal nucleation.`);
+      warnings.push('Do NOT use turbidimetric values for final BCS Class or regulatory claims.');
+      return {
+        method: 'TURBIDIMETRIC',
+        label: 'Turbidimetric (Kinetic)',
+        shortLabel: 'Turbidimetric',
+        regime: 'Kinetic',
+        equationLabel: `S_kin = ${f.toFixed(2)} × S_thermo (no solid-eq lag)`,
+        factor: f,
+        eqFracOverride: 1.0,
+        interpretation: 'High-throughput kinetic precipitation screen — typically reads 1.6×–2.8× above equilibrium solubility.',
+        warnings,
+        severity: 'ALERT',
+      };
+    }
+    case 'POTENTIOMETRIC': {
+      if (inputs.ionizableType === 'NEUTRAL') {
+        warnings.push('Selected sample is NEUTRAL — potentiometric pH titration (CheqSol) gives limited pH-shift sensitivity.');
+      }
+      if (inputs.pka1 <= 1.5 || inputs.pka1 >= 12.5) {
+        warnings.push(`pKa1 (${inputs.pka1}) is outside the standard titration window (2–11).`);
+      }
+      return {
+        method: 'POTENTIOMETRIC',
+        label: 'Potentiometric (CheqSol / pKa)',
+        shortLabel: 'Potentiometric',
+        regime: 'Titration',
+        equationLabel: 'S_pot = S₀ × HH(pH, pKa) (full eq.)',
+        factor: 1.0,
+        eqFracOverride: 1.0,
+        interpretation: 'Extrapolates true intrinsic S₀ and full Henderson–Hasselbalch pH curve from supersaturated titration.',
+        warnings,
+        severity: warnings.length > 0 ? 'WARN' : 'OK',
+      };
+    }
+    case 'MICRO_DISSOLUTION': {
+      // Biorelevant bile-salt / mixed-micelle enhancement in aqueous GI fluids (strongest for lipophilic drugs)
+      const micelleBoost = lp > 1.5 ? Math.min(2.6, 1.0 + (lp - 1.0) * 0.28) : 1.08;
+      const f = Math.round(micelleBoost * 100) / 100;
+      warnings.push(`Biorelevant GI mixed-micelle factor (${f}×) applied based on cLogP = ${lp.toFixed(1)}.`);
+      return {
+        method: 'MICRO_DISSOLUTION',
+        label: 'Micro-Dissolution / Mini-Vessel',
+        shortLabel: 'Micro-Diss.',
+        regime: 'Biorelevant',
+        equationLabel: `S_bio = ${f.toFixed(2)} × S_eq (micellar solubilization)`,
+        factor: f,
+        eqFracOverride: 1.0,
+        interpretation: 'Approximates dynamic GI biorelevant media (FaSSIF/FeSSIF) micellar solubilization for lipophilic APIs.',
+        warnings,
+        severity: 'OK',
+      };
+    }
+    case 'NANO_DIALYSIS': {
+      // Dialysis / ultrafiltration quantifies FREE dissolved API separate from encapsulated carrier fraction
+      const freeFrac = isNano
+        ? Math.max(0.28, Math.min(0.82, 0.78 - Math.max(0, lp) * 0.06))
+        : 0.96;
+      const f = Math.round(freeFrac * 100) / 100;
+      if (isNano) {
+        warnings.push(`Measures FREE dissolved API only (~${Math.round(f * 100)}% of total apparent). Encapsulated drug stays inside the carrier.`);
+      } else {
+        warnings.push('Sample is not set to NANO_FORMULA — dialysis behaves near-equivalent to equilibrium filtration.');
+      }
+      return {
+        method: 'NANO_DIALYSIS',
+        label: 'Nano-Carrier Dialysis / Ultrafiltration',
+        shortLabel: 'Nano-Dialysis',
+        regime: 'Free-Fraction',
+        equationLabel: `S_free = ${f.toFixed(2)} × S_app (carrier-separated)`,
+        factor: f,
+        eqFracOverride: null,
+        interpretation: 'Quantifies bioavailable free drug released across membrane cutoff without intact nanocarrier carryover.',
+        warnings,
+        severity: isNano ? 'WARN' : 'OK',
+      };
+    }
+    case 'CUSTOM':
+    default:
+      warnings.push('Custom user method active — baseline 1.00× thermodynamic model applied. Document steps in Section 2.');
+      return {
+        method: 'CUSTOM',
+        label: 'Custom User Method',
+        shortLabel: 'Custom',
+        regime: 'Custom',
+        equationLabel: 'S_custom = 1.00 × S_eq (user-defined)',
+        factor: 1.0,
+        eqFracOverride: null,
+        interpretation: 'Uses standard thermodynamic baseline; verify method bias experimentally.',
+        warnings,
+        severity: 'WARN',
+      };
+  }
+}
+
 export function runSolubilitySimulation(inputs: SimulatorInputs): {
   intrinsicMgMl: number;
   nanoBoostFactor: number;
+  methodEval: MethodEngineEvaluation;
   results: SimulatedSolventResult[];
   phCurve: PhCurvePoint[];
   bcsWorstDo: number;
@@ -159,9 +354,11 @@ export function runSolubilitySimulation(inputs: SimulatorInputs): {
   const intrinsicMgMl = calcIntrinsicGseMgMl(inputs.logP, inputs.meltingPointC, mw);
   const tempMult = vantHoffMultiplier(inputs.tempC, inputs.enthalpyKjMol || 20);
   const nanoBoostFactor = calcNanoBoostFactor(inputs.sampleCategory, inputs.nanoParticleSizeNm);
-  const eqFrac = inputs.physicalState === 'LIQUID' ? 1.0 : calcEquilibrationFraction(inputs.contactTimeH, inputs.porosityPct);
+  const methodEval = getMethodEngineEvaluation(inputs);
+  const rawEqFrac = inputs.physicalState === 'LIQUID' ? 1.0 : calcEquilibrationFraction(inputs.contactTimeH, inputs.porosityPct);
+  const eqFrac = methodEval.eqFracOverride != null ? methodEval.eqFracOverride : rawEqFrac;
 
-  const waterBase = intrinsicMgMl * tempMult * nanoBoostFactor * eqFrac;
+  const waterBase = intrinsicMgMl * tempMult * nanoBoostFactor * eqFrac * methodEval.factor;
 
   const results: SimulatedSolventResult[] = inputs.solvents.map((sol) => {
     // Pure buffer/water uses Henderson-Hasselbalch; cosolvents/surfactants apply Yalkowsky log-linear boost
@@ -217,7 +414,57 @@ export function runSolubilitySimulation(inputs: SimulatorInputs): {
   const bcsWorstDo = bcsPts.length ? Math.max(...bcsPts.map((p) => p.doseNumberDo)) : 99;
   const bcsClass: 'HIGH (Do ≤ 1)' | 'LOW (Do > 1)' = bcsWorstDo <= 1.0 ? 'HIGH (Do ≤ 1)' : 'LOW (Do > 1)';
 
-  return { intrinsicMgMl, nanoBoostFactor, results, phCurve, bcsWorstDo, bcsClass };
+  return { intrinsicMgMl, nanoBoostFactor, methodEval, results, phCurve, bcsWorstDo, bcsClass };
+}
+
+/**
+ * Evaluates the EXACT SAME sample across all 7 scientific solubility methods
+ * for comparative trend analysis at the selected reference solvent.
+ */
+export function compareAllMethodsForSample(
+  inputs: SimulatorInputs,
+  refSolventId?: string
+): { referenceSolvent: string; rows: MethodComparisonRow[] } {
+  const refSol =
+    inputs.solvents.find((s) => s.id === refSolventId) ||
+    inputs.solvents.find((s) => s.ph === 6.8) ||
+    inputs.solvents[0] ||
+    DEFAULT_SOLVENTS[2];
+
+  const methods: SolubilityMethod[] = [
+    'SHAKE_FLASK',
+    'HPLC_EQUILIBRIUM',
+    'UV_SPECTRO',
+    'TURBIDIMETRIC',
+    'POTENTIOMETRIC',
+    'MICRO_DISSOLUTION',
+    'NANO_DIALYSIS',
+  ];
+
+  const shakeRun = runSolubilitySimulation({ ...inputs, method: 'SHAKE_FLASK', solvents: [refSol] });
+  const shakeMgMl = Math.max(1e-6, shakeRun.results[0]?.predMgMl || 1e-6);
+
+  const rows: MethodComparisonRow[] = methods.map((m) => {
+    const sim = runSolubilitySimulation({ ...inputs, method: m, solvents: [refSol] });
+    const r = sim.results[0];
+    return {
+      method: m,
+      label: sim.methodEval.label,
+      shortLabel: sim.methodEval.shortLabel,
+      regime: sim.methodEval.regime,
+      equationLabel: sim.methodEval.equationLabel,
+      factor: sim.methodEval.factor,
+      mgMl: r.predMgMl,
+      ugMl: r.predUgMl,
+      mM: r.predMM,
+      doseNumberDo: r.doseNumberDo,
+      ratioVsShakeFlask: r.predMgMl / shakeMgMl,
+      severity: sim.methodEval.severity,
+      interpretation: sim.methodEval.interpretation,
+    };
+  });
+
+  return { referenceSolvent: `${refSol.name} (pH ${refSol.ph})`, rows };
 }
 
 /**

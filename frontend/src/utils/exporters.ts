@@ -11,6 +11,7 @@ import {
   evaluateSoloIngredient,
   getRouteMeta,
 } from '../modules/m04-toxicity/toxicityEngine';
+import { compareAllMethodsForSample } from '../modules/m05-solubility/solubilityEngine';
 
 export function downloadBlob(content: string | Blob, filename: string, mimeType: string) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
@@ -1359,6 +1360,42 @@ function buildAcademicExperimentHTML(
           ${phSvg}
           ${calSvg}
         </div>
+        ${(() => {
+          const mc = compareAllMethodsForSample(m5.sim_inputs);
+          const maxM = Math.max(1e-6, ...mc.rows.map((r) => r.mgMl));
+          const mcSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 ${38 + mc.rows.length * 18}" style="width:100%;max-width:540px;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;">
+            <text x="14" y="17" font-size="9.5" font-weight="700" fill="#0f172a">4. CROSS-METHOD SOLUBILITY TREND (${esc(mc.referenceSolvent.slice(0, 34))})</text>
+            ${mc.rows
+              .map((r, i) => {
+                const y = 26 + i * 18;
+                const w = Math.max(4, Math.round((r.mgMl / maxM) * 230));
+                const col = r.severity === 'ALERT' ? '#dc2626' : r.severity === 'WARN' ? '#d97706' : '#059669';
+                return `<text x="14" y="${y + 10}" font-size="8" fill="#1e293b">${esc(r.shortLabel)}</text>
+                  <rect x="132" y="${y + 1}" width="230" height="11" rx="2" fill="#e2e8f0" />
+                  <rect x="132" y="${y + 1}" width="${w}" height="11" rx="2" fill="${col}" />
+                  <text x="368" y="${y + 10}" font-size="7.8" font-weight="700" fill="${col}">${fmt(r.mgMl, 4)} mg/mL (${r.ratioVsShakeFlask.toFixed(2)}&times;)</text>`;
+              })
+              .join('')}
+          </svg>`;
+          const mcRows = mc.rows
+            .map(
+              (r) => `<tr>
+                <td><strong>${esc(r.shortLabel)}</strong></td>
+                <td>${esc(r.regime)}</td>
+                <td><code>${esc(r.equationLabel)}</code></td>
+                <td>${fmt(r.mgMl, 4)}</td>
+                <td>${fmt(r.doseNumberDo, 2)}</td>
+                <td>${r.ratioVsShakeFlask.toFixed(2)}&times;</td>
+              </tr>`
+            )
+            .join('');
+          return `<div style="margin:8px 0;">${mcSvg}</div>
+            <p class="m2-small-p"><strong>Cross-Method Engine Comparison (${esc(mc.referenceSolvent)}):</strong></p>
+            <table class="m2-compact-table">
+              <thead><tr><th>Method</th><th>Regime</th><th>Active Equation</th><th>mg/mL</th><th>Do</th><th>vs. Shake-Flask</th></tr></thead>
+              <tbody>${mcRows}</tbody>
+            </table>`;
+        })()}
         <p class="m2-small-p"><strong>Section 1 &middot; Simulated Solubility Matrix (${m5.sim_results.length} solvents):</strong></p>
         <table class="m2-compact-table">
           <thead><tr><th>Solvent / Buffer</th><th>pH</th><th>mg/mL</th><th>&micro;g/mL</th><th>mM</th><th>Do</th><th>Sink</th><th>USP Class</th></tr></thead>

@@ -28,9 +28,11 @@ import type {
   WetLabSampleRow,
 } from '../../types/module5';
 import {
+  compareAllMethodsForSample,
   computeWetLabFit,
   DEFAULT_SOLVENTS,
   evaluateWetLabSample,
+  getMethodEngineEvaluation,
   parseWetLabProtocol,
   resolveCompoundForSolubility,
   runSolubilitySimulation,
@@ -188,8 +190,17 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
         ]
   );
 
+  const [compareRefSolventId, setCompareRefSolventId] = useState<string>('');
   const sim = useMemo(() => runSolubilitySimulation(inputs), [inputs]);
   const fit = useMemo(() => computeWetLabFit(protocol), [protocol]);
+  const methodComparison = useMemo(
+    () => compareAllMethodsForSample(inputs, compareRefSolventId || undefined),
+    [inputs, compareRefSolventId]
+  );
+  const wetLabMethodEval = useMemo(
+    () => getMethodEngineEvaluation({ ...inputs, method: protocol.method, contactTimeH: protocol.equilibrationTimeH }),
+    [inputs, protocol.method, protocol.equilibrationTimeH]
+  );
 
   const evaluatedSamples: WetLabSampleRow[] = useMemo(() => {
     return rawSamples.map((rs) => {
@@ -660,6 +671,36 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
 
           {/* RIGHT READOUT & GRAPHS */}
           <div className="lg:col-span-7 space-y-2.5">
+            {/* Live Method-Specific Engine & Warnings Banner */}
+            <div
+              className={`p-2.5 border font-mono text-[9px] space-y-1 ${
+                sim.methodEval.severity === 'ALERT'
+                  ? 'border-rose-500/60 bg-rose-950/45 text-rose-100'
+                  : sim.methodEval.severity === 'WARN'
+                    ? 'border-[#F5A623]/60 bg-[#2A1D0A]/75 text-[#fde6b8]'
+                    : 'border-emerald-500/45 bg-emerald-950/35 text-emerald-100'
+              }`}
+              title="Active solubility equation switches dynamically when you change the Solubility Method dropdown in 1A"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="font-bold uppercase tracking-wide flex items-center gap-1">
+                  {sim.methodEval.severity === 'OK' ? <CheckCircle2 className="w-3 h-3 text-emerald-400" /> : <AlertTriangle className="w-3 h-3 text-[#F5A623]" />}
+                  ACTIVE ENGINE: {sim.methodEval.label} [{sim.methodEval.regime}]
+                </span>
+                <span className="px-1.5 py-0.5 bg-[#0a0f14] border border-[#263340] text-cyan-300 text-[8px]">
+                  {sim.methodEval.equationLabel}
+                </span>
+              </div>
+              <div className="text-[8.5px] opacity-90">{sim.methodEval.interpretation}</div>
+              {sim.methodEval.warnings.length > 0 && (
+                <ul className="list-disc list-inside text-[8.5px] space-y-0.5 pt-0.5">
+                  {sim.methodEval.warnings.map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
             {/* Phosphor Summary */}
             <div className="ws-summary-phosphor p-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[9.5px] font-mono">
               <div title="Intrinsic aqueous solubility S₀ estimated via Yalkowsky GSE at 25 °C: log₁₀ S (mol/L) = 0.5 − 0.01·(Tm − 25) − cLogP">
@@ -863,6 +904,29 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
 
           {/* RIGHT: Calibration Curve + Wet-Lab Samples Table */}
           <div className="lg:col-span-7 space-y-2.5 font-mono">
+            {/* Live Wet-Lab Method & Equilibrium Warning Banner */}
+            <div
+              className={`p-2 border text-[8.5px] space-y-0.5 ${
+                wetLabMethodEval.severity === 'ALERT'
+                  ? 'border-rose-500/60 bg-rose-950/45 text-rose-100'
+                  : wetLabMethodEval.severity === 'WARN'
+                    ? 'border-[#F5A623]/60 bg-[#2A1D0A]/75 text-[#fde6b8]'
+                    : 'border-emerald-500/45 bg-emerald-950/35 text-emerald-100'
+              }`}
+              title="Reacts live to your parsed/selected wet-lab method, equilibration time, and filter protocol"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1 font-bold uppercase">
+                <span>WET-LAB PROTOCOL CHECK: {wetLabMethodEval.shortLabel} ({protocol.equilibrationTimeH} h · {protocol.separation})</span>
+                <span className="text-cyan-300 text-[8px]">{wetLabMethodEval.regime}</span>
+              </div>
+              <div className="opacity-90">{wetLabMethodEval.interpretation}</div>
+              {wetLabMethodEval.warnings.length > 0 && (
+                <ul className="list-disc list-inside opacity-95">
+                  {wetLabMethodEval.warnings.map((w, i) => <li key={i}>{w}</li>)}
+                </ul>
+              )}
+            </div>
+
             {fit && (
               <div className="ws-panel p-2.5 space-y-2" title="Ordinary least-squares (OLS) calibration regression validated against the ICH Q2(R1) R² ≥ 0.995 linearity gate">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[9px]">
@@ -951,36 +1015,132 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
         </div>
       )}
 
-      {/* COMPARE: SIMULATED VS WET-LAB */}
+      {/* COMPARE: CROSS-METHOD TREND + SIMULATED VS WET-LAB */}
       {section === 'compare' && (
-        <div className="ws-panel p-3 space-y-2.5 font-mono text-[9px]">
-          <div className="text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
-            Section 1 (Simulated GSE/HH) vs. Section 2 (Wet-Lab Measured) Parity Check
+        <div className="space-y-2.5 font-mono text-[9px]">
+          <div className="ws-panel p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#263340] pb-1.5">
+              <div>
+                <div className="text-[#F5A623] font-semibold uppercase">Cross-Method Solubility Trend — {inputs.sampleName || 'Active Sample'}</div>
+                <div className="text-[8px] text-[#8fa9b3]">Compares the exact same sample across all 7 solubility engine equations at the selected reference solvent.</div>
+              </div>
+              <div className="flex items-center gap-1.5 text-[8.5px]">
+                <span className="text-[#788b9e]">Reference Solvent:</span>
+                <select
+                  value={compareRefSolventId}
+                  onChange={(e) => setCompareRefSolventId(e.target.value)}
+                  className="px-2 py-1 bg-[#0a0f14] border border-[#263340] text-cyan-200"
+                  title="Choose which solvent/buffer to compare across all 7 solubility methods"
+                >
+                  <option value="">Auto ({methodComparison.referenceSolvent})</option>
+                  {inputs.solvents.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name} (pH {s.ph})</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Cross-Method Bar Chart */}
+            <div className="space-y-1.5 bg-[#0a1016] border border-[#223240] p-2.5">
+              {(() => {
+                const maxVal = Math.max(1e-6, ...methodComparison.rows.map((r) => r.mgMl));
+                return methodComparison.rows.map((r) => {
+                  const pct = Math.max(4, Math.min(100, (r.mgMl / maxVal) * 100));
+                  const isActive = inputs.method === r.method;
+                  const barCol = r.severity === 'ALERT' ? '#f43f5e' : r.severity === 'WARN' ? '#F5A623' : '#10b981';
+                  return (
+                    <div key={r.method} className="flex items-center gap-2 text-[8.5px]">
+                      <span className={`w-28 truncate ${isActive ? 'text-[#F5A623] font-bold' : 'text-[#c8d6e3]'}`}>
+                        {r.shortLabel}{isActive ? ' ★' : ''}
+                      </span>
+                      <div className="flex-1 h-3 bg-[#101922] border border-[#223240] overflow-hidden">
+                        <div style={{ width: `${pct}%`, background: barCol }} className="h-full" />
+                      </div>
+                      <span className="w-20 text-right text-[#e4ebf2] font-semibold">{fmtNum(r.mgMl, 4)} mg/mL</span>
+                      <span className="w-12 text-right text-cyan-300">{r.ratioVsShakeFlask.toFixed(2)}×</span>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+
+            {/* Cross-Method Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[8.5px]">
+                <thead className="bg-[#0e1620] text-[#788b9e] border-b border-[#263340]">
+                  <tr>
+                    <th className="p-1.5">Method</th>
+                    <th className="p-1.5">Regime</th>
+                    <th className="p-1.5">Active Equation</th>
+                    <th className="p-1.5">mg/mL</th>
+                    <th className="p-1.5">µg/mL</th>
+                    <th className="p-1.5">Do</th>
+                    <th className="p-1.5">vs. Shake-Flask</th>
+                    <th className="p-1.5">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1a2632]">
+                  {methodComparison.rows.map((r) => {
+                    const isActive = inputs.method === r.method;
+                    return (
+                      <tr key={r.method} className={isActive ? 'bg-[#2A1D0A]/45' : 'hover:bg-[#0f1822]'}>
+                        <td className="p-1.5 text-[#e4ebf2] font-semibold">{r.shortLabel}</td>
+                        <td className="p-1.5 text-cyan-300">{r.regime}</td>
+                        <td className="p-1.5 text-[#8fa9b3] text-[8px]">{r.equationLabel}</td>
+                        <td className="p-1.5 text-[#F5A623] font-bold">{fmtNum(r.mgMl, 4)}</td>
+                        <td className="p-1.5 text-[#c8d6e3]">{fmtNum(r.ugMl, 1)}</td>
+                        <td className={`p-1.5 font-semibold ${r.doseNumberDo <= 1 ? 'text-emerald-300' : 'text-rose-300'}`}>{fmtNum(r.doseNumberDo, 2)}</td>
+                        <td className="p-1.5 text-cyan-200">{r.ratioVsShakeFlask.toFixed(2)}×</td>
+                        <td className="p-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInputs((p) => ({ ...p, method: r.method }));
+                              setSection('simulator');
+                              setBanner(`Switched active solubility engine to ${r.label} (${r.equationLabel}).`);
+                            }}
+                            className={`px-1.5 py-0.5 text-[7.5px] border ${isActive ? 'border-[#F5A623] bg-[#F5A623] text-[#101316] font-bold' : 'border-[#2b4052] text-cyan-200 hover:border-[#F5A623]'}`}
+                          >
+                            {isActive ? 'Active' : 'Use'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-          <table className="w-full text-left text-[9px]">
-            <thead className="bg-[#0e1620] text-[#788b9e] border-b border-[#263340]">
-              <tr>
-                <th className="p-1.5">Solvent / Medium</th>
-                <th className="p-1.5">Simulated (mg/mL)</th>
-                <th className="p-1.5">Wet-Lab (mg/mL)</th>
-                <th className="p-1.5">Wet-Lab USP Class</th>
-                <th className="p-1.5">% Deviation</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1a2632]">
-              {evaluatedSamples.map((s) => (
-                <tr key={s.id}>
-                  <td className="p-1.5 text-[#e4ebf2] font-semibold">{s.solventName}</td>
-                  <td className="p-1.5 text-cyan-300">{s.simMgMl != null ? fmtNum(s.simMgMl, 4) : '—'}</td>
-                  <td className="p-1.5 text-emerald-300 font-bold">{fmtNum(s.satMgMl, 4)}</td>
-                  <td className="p-1.5 text-[#c8d6e3]">{s.uspClass}</td>
-                  <td className={`p-1.5 font-bold ${s.errorPct != null && Math.abs(s.errorPct) > 50 ? 'text-rose-300' : 'text-[#F5A623]'}`}>
-                    {s.errorPct != null ? `${s.errorPct >= 0 ? '+' : ''}${s.errorPct.toFixed(1)}%` : '—'}
-                  </td>
+
+          <div className="ws-panel p-3 space-y-2.5">
+            <div className="text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+              Section 1 (Simulated {sim.methodEval.shortLabel}) vs. Section 2 (Wet-Lab Measured) Parity Check
+            </div>
+            <table className="w-full text-left text-[9px]">
+              <thead className="bg-[#0e1620] text-[#788b9e] border-b border-[#263340]">
+                <tr>
+                  <th className="p-1.5">Solvent / Medium</th>
+                  <th className="p-1.5">Simulated (mg/mL)</th>
+                  <th className="p-1.5">Wet-Lab (mg/mL)</th>
+                  <th className="p-1.5">Wet-Lab USP Class</th>
+                  <th className="p-1.5">% Deviation</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[#1a2632]">
+                {evaluatedSamples.map((s) => (
+                  <tr key={s.id}>
+                    <td className="p-1.5 text-[#e4ebf2] font-semibold">{s.solventName}</td>
+                    <td className="p-1.5 text-cyan-300">{s.simMgMl != null ? fmtNum(s.simMgMl, 4) : '—'}</td>
+                    <td className="p-1.5 text-emerald-300 font-bold">{fmtNum(s.satMgMl, 4)}</td>
+                    <td className="p-1.5 text-[#c8d6e3]">{s.uspClass}</td>
+                    <td className={`p-1.5 font-bold ${s.errorPct != null && Math.abs(s.errorPct) > 50 ? 'text-rose-300' : 'text-[#F5A623]'}`}>
+                      {s.errorPct != null ? `${s.errorPct >= 0 ? '+' : ''}${s.errorPct.toFixed(1)}%` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
