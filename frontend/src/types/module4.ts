@@ -1,7 +1,28 @@
-export type AdministrationRoute = 'ORAL' | 'IV' | 'TOPICAL' | 'OCULAR' | 'INHALATION';
+export type AdministrationRoute =
+  | 'ORAL'
+  | 'SUBLINGUAL'
+  | 'RECTAL'
+  | 'IV'
+  | 'IV_INFUSION'
+  | 'IM'
+  | 'SC'
+  | 'ID'
+  | 'TOPICAL'
+  | 'TRANSDERMAL'
+  | 'OCULAR'
+  | 'NASAL'
+  | 'INHALATION'
+  | 'VAGINAL';
 
 export type CarrierType =
   | 'NONE_FREE_API'
+  | 'CONVENTIONAL_TABLET'
+  | 'CAPSULE'
+  | 'SOLUTION_SYRUP'
+  | 'SUSPENSION'
+  | 'CREAM_GEL'
+  | 'PATCH'
+  | 'EYE_DROP'
   | 'SLN'
   | 'NLC'
   | 'LIPOSOME'
@@ -9,28 +30,48 @@ export type CarrierType =
   | 'PLGA_NP'
   | 'NANOEMULSION'
   | 'MICELLES'
+  | 'NANOSUSPENSION'
+  | 'DENDRIMER'
+  | 'EXOSOME_EV'
   | 'METALLIC_INORGANIC'
-  | 'POLYMER_CONJUGATE';
+  | 'POLYMER_CONJUGATE'
+  | 'CUSTOM_CARRIER';
 
 export type RiskLevel = 'LOW' | 'MODERATE' | 'HIGH';
+
+export type ExcipientCategory =
+  | 'API'
+  | 'Lipid'
+  | 'Surfactant'
+  | 'Polymer'
+  | 'Co-solvent'
+  | 'Preservative'
+  | 'Stabilizer'
+  | 'Targeting Ligand'
+  | 'Herbal Extract'
+  | 'Custom';
 
 export interface FormulationExcipient {
   id: string;
   name: string;
-  category: 'Lipid' | 'Surfactant' | 'Polymer' | 'Co-solvent' | 'Preservative' | 'Stabilizer';
+  category: ExcipientCategory;
   concentrationPct: number;
   dailyDoseMg: number;
-  fdaIidStatus: 'GRAS' | 'FDA-IID' | 'CAUTION' | 'RESTRICTED';
+  fdaIidStatus: 'GRAS' | 'FDA-IID' | 'CAUTION' | 'RESTRICTED' | 'NOVEL';
   riskLevel: RiskLevel;
   hemolysisRisk: boolean;
   carpaRisk: boolean;
   irritationNote: string;
   maxOralMgHint: number;
   maxIvMgHint: number;
+  isCustom?: boolean;
+  smiles?: string;
+  biodegradable?: boolean;
 }
 
 export interface NanoConfig {
   carrierType: CarrierType;
+  customCarrierName?: string;
   particleSizeNm: number;
   pdi: number;
   zetaPotentialMv: number;
@@ -69,6 +110,19 @@ export interface NanoFactorCard {
   mitigation: string;
 }
 
+export interface SoloIngredientReport {
+  id: string;
+  name: string;
+  category: string;
+  fdaIidStatus: FormulationExcipient['fdaIidStatus'];
+  soloRiskScore: number;
+  soloLevel: RiskLevel;
+  alerts: StructuralAlertHit[];
+  flags: string[];
+  routeNote: string;
+  recommendedAssay: string;
+}
+
 export interface Module4Assessment {
   assessment_id: string;
   timestamp: string;
@@ -85,6 +139,11 @@ export interface Module4Assessment {
   nano_risk_score: number; // 0..100
   composite_risk_score: number; // 0..100
   composite_level: RiskLevel;
+  risk_contributors: {
+    apiPct: number;
+    excipientsPct: number;
+    nanoPct: number;
+  };
   alerts: StructuralAlertHit[];
   endpoints: ToxEndpointRow[];
   nano_factors: NanoFactorCard[];

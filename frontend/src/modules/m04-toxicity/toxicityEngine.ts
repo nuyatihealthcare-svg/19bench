@@ -1,19 +1,51 @@
 import type {
   AdministrationRoute,
   CarrierType,
+  ExcipientCategory,
   FormulationExcipient,
   Module4Assessment,
   NanoConfig,
   NanoFactorCard,
   RiskLevel,
+  SoloIngredientReport,
   StructuralAlertHit,
   ToxEndpointRow,
 } from '../../types/module4';
 
+export interface RouteMeta {
+  id: AdministrationRoute;
+  label: string;
+  group: 'Enteral' | 'Parenteral' | 'Mucosal / Local';
+  isIvLike: boolean;
+  note: string;
+}
+
+export const ROUTE_CATALOG: RouteMeta[] = [
+  { id: 'ORAL', label: 'Oral (IR/SR/Enteric)', group: 'Enteral', isIvLike: false, note: 'First-pass hepatic metabolism; check GI irritation & daily excipient limits.' },
+  { id: 'SUBLINGUAL', label: 'Sublingual / Buccal', group: 'Enteral', isIvLike: false, note: 'Bypasses first-pass; check oral mucosal irritation & pH.' },
+  { id: 'RECTAL', label: 'Rectal', group: 'Enteral', isIvLike: false, note: 'Partial first-pass bypass; check local mucosal irritation.' },
+  { id: 'IV', label: 'IV Bolus', group: 'Parenteral', isIvLike: true, note: 'Strict embolism (>500 nm), hemolysis (ISO 10993-4) & CARPA gates!' },
+  { id: 'IV_INFUSION', label: 'IV Infusion', group: 'Parenteral', isIvLike: true, note: 'Strict sterility/hemolysis/CARPA gates; lower bolus peak than IV push.' },
+  { id: 'IM', label: 'Intramuscular (IM)', group: 'Parenteral', isIvLike: false, note: 'Depot/injection-site irritation, muscle necrosis & endotoxin checks.' },
+  { id: 'SC', label: 'Subcutaneous (SC)', group: 'Parenteral', isIvLike: false, note: 'Check local granuloma, pH/osmolarity pain & lymphatic uptake.' },
+  { id: 'ID', label: 'Intradermal (ID)', group: 'Parenteral', isIvLike: false, note: 'High immune-cell density — sensitization & immunogenicity alert.' },
+  { id: 'TOPICAL', label: 'Topical / Dermal', group: 'Mucosal / Local', isIvLike: false, note: 'Skin irritation, contact sensitization & barrier disruption checks.' },
+  { id: 'TRANSDERMAL', label: 'Transdermal Patch', group: 'Mucosal / Local', isIvLike: false, note: 'Chronic adhesive/permeation-enhancer sensitization risk.' },
+  { id: 'OCULAR', label: 'Ocular (Eye Drops)', group: 'Mucosal / Local', isIvLike: false, note: 'Strict corneal epithelial toxicity & preservative (BAK) gates!' },
+  { id: 'NASAL', label: 'Nasal', group: 'Mucosal / Local', isIvLike: false, note: 'Ciliotoxicity & potential nose-to-brain CNS transport!' },
+  { id: 'INHALATION', label: 'Inhalation (MDI/DPI/Neb)', group: 'Mucosal / Local', isIvLike: false, note: 'Alveolar macrophage overload, ROS & non-biodegradable fibrosis risk!' },
+  { id: 'VAGINAL', label: 'Vaginal', group: 'Mucosal / Local', isIvLike: false, note: 'Mucosal integrity, microbiome disruption & pH tolerance checks.' },
+];
+
+export const isIvLikeRoute = (r: AdministrationRoute) => r === 'IV' || r === 'IV_INFUSION';
+
+export const getRouteMeta = (r: AdministrationRoute): RouteMeta =>
+  ROUTE_CATALOG.find((x) => x.id === r) || ROUTE_CATALOG[0];
+
 export interface ExcipientPreset {
   id: string;
   name: string;
-  category: FormulationExcipient['category'];
+  category: ExcipientCategory;
   fdaIidStatus: FormulationExcipient['fdaIidStatus'];
   hemolysisRisk: boolean;
   carpaRisk: boolean;
@@ -41,17 +73,31 @@ export const EXCIPIENT_CATALOG: ExcipientPreset[] = [
   { id: 'bak', name: 'Benzalkonium Chloride', category: 'Preservative', fdaIidStatus: 'CAUTION', hemolysisRisk: true, carpaRisk: false, irritationNote: 'Corneal epithelial toxicity on chronic ocular dosing; avoid IV.', maxOralMgHint: 10, maxIvMgHint: 0, defaultConcPct: 0.02 },
 ];
 
-export const CARRIER_META: Record<CarrierType, { label: string; baseScore: number; biodegradableDefault: boolean; note: string }> = {
-  NONE_FREE_API: { label: 'Free API (No Carrier)', baseScore: 0, biodegradableDefault: true, note: 'Unformulated drug molecule — baseline toxicity only.' },
-  SLN: { label: 'Solid Lipid NP (SLN)', baseScore: 14, biodegradableDefault: true, note: 'GRAS solid lipid core; generally low intrinsic cytotoxicity.' },
-  NLC: { label: 'Nanostructured Lipid (NLC)', baseScore: 15, biodegradableDefault: true, note: 'Hybrid solid-liquid lipid matrix; favorable biocompatibility.' },
-  LIPOSOME: { label: 'Liposome', baseScore: 12, biodegradableDefault: true, note: 'Phospholipid bilayer; watch cationic lipids & CARPA complement.' },
-  NIOSOME: { label: 'Niosome', baseScore: 18, biodegradableDefault: true, note: 'Non-ionic surfactant vesicle; monitor surfactant load.' },
-  PLGA_NP: { label: 'PLGA Polymeric NP', baseScore: 16, biodegradableDefault: true, note: 'FDA-precedent biodegradable polymer; mild acidic degradation.' },
-  NANOEMULSION: { label: 'Nanoemulsion', baseScore: 26, biodegradableDefault: true, note: 'Often requires higher surfactant load — check GI/hemolysis.' },
-  MICELLES: { label: 'Polymeric Micelles', baseScore: 20, biodegradableDefault: true, note: 'CMC dilution stability & surfactant hypersensitivity checks required.' },
-  METALLIC_INORGANIC: { label: 'Metallic / Inorganic NP', baseScore: 54, biodegradableDefault: false, note: 'High oxidative stress (ROS), ion-leaching & long-term tissue persistence risk!' },
-  POLYMER_CONJUGATE: { label: 'Polymer–Drug Conjugate', baseScore: 22, biodegradableDefault: true, note: 'Altered clearance; monitor renal cutoff & immunogenicity.' },
+export const CARRIER_META: Record<
+  CarrierType,
+  { label: string; group: 'Conventional' | 'Nanotech' | 'Custom'; baseScore: number; biodegradableDefault: boolean; isNano: boolean; note: string }
+> = {
+  NONE_FREE_API: { label: 'Free API (No Carrier)', group: 'Conventional', baseScore: 0, biodegradableDefault: true, isNano: false, note: 'Unformulated drug molecule — baseline toxicity only.' },
+  CONVENTIONAL_TABLET: { label: 'Tablet (IR / SR / Enteric)', group: 'Conventional', baseScore: 4, biodegradableDefault: true, isNano: false, note: 'Standard oral solid dosage; check excipients & disintegration.' },
+  CAPSULE: { label: 'Capsule (Hard / Softgel)', group: 'Conventional', baseScore: 4, biodegradableDefault: true, isNano: false, note: 'Standard capsule shell; monitor co-solvents/surfactants in softgels.' },
+  SOLUTION_SYRUP: { label: 'Solution / Syrup / Elixir', group: 'Conventional', baseScore: 6, biodegradableDefault: true, isNano: false, note: 'Watch ethanol/propylene glycol/preservatives & osmolarity.' },
+  SUSPENSION: { label: 'Oral / Topical Suspension', group: 'Conventional', baseScore: 6, biodegradableDefault: true, isNano: false, note: 'Coarse particle suspension; NOT for IV bolus.' },
+  CREAM_GEL: { label: 'Cream / Ointment / Gel', group: 'Conventional', baseScore: 5, biodegradableDefault: true, isNano: false, note: 'Monitor skin irritation, surfactants & preservatives.' },
+  PATCH: { label: 'Transdermal Patch', group: 'Conventional', baseScore: 6, biodegradableDefault: true, isNano: false, note: 'Check adhesive/enhancer contact sensitization.' },
+  EYE_DROP: { label: 'Ophthalmic Eye Drop', group: 'Conventional', baseScore: 6, biodegradableDefault: true, isNano: false, note: 'Strict corneal toxicity, pH & BAK preservative gates.' },
+  SLN: { label: 'Solid Lipid NP (SLN)', group: 'Nanotech', baseScore: 14, biodegradableDefault: true, isNano: true, note: 'GRAS solid lipid core; generally low intrinsic cytotoxicity.' },
+  NLC: { label: 'Nanostructured Lipid (NLC)', group: 'Nanotech', baseScore: 15, biodegradableDefault: true, isNano: true, note: 'Hybrid solid-liquid lipid matrix; favorable biocompatibility.' },
+  LIPOSOME: { label: 'Liposome', group: 'Nanotech', baseScore: 12, biodegradableDefault: true, isNano: true, note: 'Phospholipid bilayer; watch cationic lipids & CARPA complement.' },
+  NIOSOME: { label: 'Niosome', group: 'Nanotech', baseScore: 18, biodegradableDefault: true, isNano: true, note: 'Non-ionic surfactant vesicle; monitor surfactant load.' },
+  PLGA_NP: { label: 'PLGA Polymeric NP', group: 'Nanotech', baseScore: 16, biodegradableDefault: true, isNano: true, note: 'FDA-precedent biodegradable polymer; mild acidic degradation.' },
+  NANOEMULSION: { label: 'Nanoemulsion', group: 'Nanotech', baseScore: 26, biodegradableDefault: true, isNano: true, note: 'Often requires higher surfactant load — check GI/hemolysis.' },
+  MICELLES: { label: 'Polymeric Micelles', group: 'Nanotech', baseScore: 20, biodegradableDefault: true, isNano: true, note: 'CMC dilution stability & surfactant hypersensitivity checks required.' },
+  NANOSUSPENSION: { label: 'Nanosuspension / Nanocrystal', group: 'Nanotech', baseScore: 14, biodegradableDefault: true, isNano: true, note: 'High drug loading with low excipient burden; check stabilizer safety.' },
+  DENDRIMER: { label: 'Dendrimer (PAMAM / PPI)', group: 'Nanotech', baseScore: 38, biodegradableDefault: false, isNano: true, note: 'High cationic surface-generation density risks hemolysis & cytotoxicity!' },
+  EXOSOME_EV: { label: 'Exosome / EV Carrier', group: 'Nanotech', baseScore: 14, biodegradableDefault: true, isNano: true, note: 'Low immunogenicity endogenous vesicle; verify endotoxin & batch purity.' },
+  METALLIC_INORGANIC: { label: 'Metallic / Inorganic NP', group: 'Nanotech', baseScore: 54, biodegradableDefault: false, isNano: true, note: 'High oxidative stress (ROS), ion-leaching & long-term tissue persistence!' },
+  POLYMER_CONJUGATE: { label: 'Polymer–Drug Conjugate', group: 'Nanotech', baseScore: 22, biodegradableDefault: true, isNano: true, note: 'Altered clearance; monitor renal cutoff & immunogenicity.' },
+  CUSTOM_CARRIER: { label: 'Custom Carrier System', group: 'Custom', baseScore: 28, biodegradableDefault: true, isNano: true, note: 'Novel custom delivery system — full ISO 10993 / ICH M3(R2) validation required.' },
 };
 
 export interface Module4Preset {
@@ -71,20 +117,8 @@ export const MODULE4_PRESETS: Module4Preset[] = [
     name: 'Curcumin',
     smiles: 'COc1cc(/C=C/C(=O)CC(=O)/C=C/c2ccc(O)c(OC)c2)ccc1O',
     route: 'ORAL',
-    nano: {
-      carrierType: 'SLN',
-      particleSizeNm: 148,
-      pdi: 0.19,
-      zetaPotentialMv: -24,
-      pegylated: false,
-      biodegradable: true,
-      dailyApiDoseMg: 250,
-    },
-    excipientIds: [
-      { id: 'compritol', conc: 4.0 },
-      { id: 'poloxamer188', conc: 1.2 },
-      { id: 'lecithin', conc: 1.5 },
-    ],
+    nano: { carrierType: 'SLN', particleSizeNm: 148, pdi: 0.19, zetaPotentialMv: -24, pegylated: false, biodegradable: true, dailyApiDoseMg: 250 },
+    excipientIds: [{ id: 'compritol', conc: 4.0 }, { id: 'poloxamer188', conc: 1.2 }, { id: 'lecithin', conc: 1.5 }],
   },
   {
     id: 'dox_liposome',
@@ -92,41 +126,17 @@ export const MODULE4_PRESETS: Module4Preset[] = [
     name: 'Doxorubicin',
     smiles: 'COc1cccc2C(=O)c3c(O)c4c(c(O)c3C(=O)c12)CC(O)(CC(=O)CO)C(OC1CC(N)C(O)C(C)O1)C4',
     route: 'IV',
-    nano: {
-      carrierType: 'LIPOSOME',
-      particleSizeNm: 92,
-      pdi: 0.11,
-      zetaPotentialMv: -14,
-      pegylated: true,
-      biodegradable: true,
-      dailyApiDoseMg: 50,
-    },
-    excipientIds: [
-      { id: 'lecithin', conc: 2.0 },
-      { id: 'cholesterol', conc: 0.8 },
-      { id: 'peg2000', conc: 0.6 },
-    ],
+    nano: { carrierType: 'LIPOSOME', particleSizeNm: 92, pdi: 0.11, zetaPotentialMv: -14, pegylated: true, biodegradable: true, dailyApiDoseMg: 50 },
+    excipientIds: [{ id: 'lecithin', conc: 2.0 }, { id: 'cholesterol', conc: 0.8 }, { id: 'peg2000', conc: 0.6 }],
   },
   {
     id: 'cationic_lnp',
-    label: 'Cationic Nanoemulsion (IV Risk)',
+    label: 'Cationic NE (IV Risk)',
     name: 'Curcumin Cationic NE',
     smiles: 'COc1cc(/C=C/C(=O)CC(=O)/C=C/c2ccc(O)c(OC)c2)ccc1O',
     route: 'IV',
-    nano: {
-      carrierType: 'NANOEMULSION',
-      particleSizeNm: 540,
-      pdi: 0.36,
-      zetaPotentialMv: 38,
-      pegylated: false,
-      biodegradable: true,
-      dailyApiDoseMg: 200,
-    },
-    excipientIds: [
-      { id: 'cremophor', conc: 2.5 },
-      { id: 'chitosan', conc: 0.8 },
-      { id: 'dmso', conc: 1.2 },
-    ],
+    nano: { carrierType: 'NANOEMULSION', particleSizeNm: 540, pdi: 0.36, zetaPotentialMv: 38, pegylated: false, biodegradable: true, dailyApiDoseMg: 200 },
+    excipientIds: [{ id: 'cremophor', conc: 2.5 }, { id: 'chitosan', conc: 0.8 }, { id: 'dmso', conc: 1.2 }],
   },
   {
     id: 'ag_np_inh',
@@ -134,15 +144,7 @@ export const MODULE4_PRESETS: Module4Preset[] = [
     name: 'Silver Nanoparticle',
     smiles: '[Ag]',
     route: 'INHALATION',
-    nano: {
-      carrierType: 'METALLIC_INORGANIC',
-      particleSizeNm: 22,
-      pdi: 0.28,
-      zetaPotentialMv: -8,
-      pegylated: false,
-      biodegradable: false,
-      dailyApiDoseMg: 5,
-    },
+    nano: { carrierType: 'METALLIC_INORGANIC', particleSizeNm: 22, pdi: 0.28, zetaPotentialMv: -8, pegylated: false, biodegradable: false, dailyApiDoseMg: 5 },
     excipientIds: [{ id: 'tween80', conc: 0.4 }],
   },
 ];
@@ -166,22 +168,39 @@ const STRUCTURAL_ALERTS: Array<{
   { id: 'phenol_polyp', name: 'Phenolic / Catechol Group', regex: /c\d+.*\(O\)/i, severity: 'LOW', patternHint: 'Ar-OH', impact: 'Phase II glucuronidation/sulfation; generally protective at low dose, oxidative at high dose.' },
 ];
 
+export function scanSmilesAlerts(smiles: string): StructuralAlertHit[] {
+  const s = smiles || '';
+  const hits: StructuralAlertHit[] = [];
+  for (const rule of STRUCTURAL_ALERTS) {
+    if (rule.regex.test(s)) {
+      hits.push({ id: rule.id, name: rule.name, severity: rule.severity, patternHint: rule.patternHint, impact: rule.impact });
+    }
+  }
+  return hits;
+}
+
 export function scoreToLevel(score: number): RiskLevel {
   if (score >= 60) return 'HIGH';
   if (score >= 34) return 'MODERATE';
   return 'LOW';
 }
 
-export function buildExcipientInstance(presetId: string, concPct?: number, dailyApiDoseMg = 250, route: AdministrationRoute = 'ORAL'): FormulationExcipient {
+export function buildExcipientInstance(
+  presetId: string,
+  concPct?: number,
+  dailyApiDoseMg = 250,
+  route: AdministrationRoute = 'ORAL'
+): FormulationExcipient {
   const p = EXCIPIENT_CATALOG.find((x) => x.id === presetId) || EXCIPIENT_CATALOG[0];
   const conc = concPct ?? p.defaultConcPct;
   const dailyDoseMg = Math.round(dailyApiDoseMg * (conc / 10));
-  const limit = route === 'IV' ? p.maxIvMgHint : p.maxOralMgHint;
+  const ivLike = isIvLikeRoute(route);
+  const limit = ivLike ? p.maxIvMgHint : p.maxOralMgHint;
   const ratio = limit > 0 ? dailyDoseMg / limit : 9;
   let riskLevel: RiskLevel = 'LOW';
-  if (p.fdaIidStatus === 'RESTRICTED' || (route === 'IV' && (p.carpaRisk || p.hemolysisRisk || limit === 0)) || ratio > 1.0) {
+  if (p.fdaIidStatus === 'RESTRICTED' || (ivLike && (p.carpaRisk || p.hemolysisRisk || limit === 0)) || (route === 'OCULAR' && p.id === 'sls') || ratio > 1.0) {
     riskLevel = 'HIGH';
-  } else if (p.fdaIidStatus === 'CAUTION' || ratio > 0.5 || (route === 'OCULAR' && p.id === 'bak')) {
+  } else if (p.fdaIidStatus === 'CAUTION' || ratio > 0.5 || (route === 'OCULAR' && p.id === 'bak') || (route === 'INHALATION' && p.hemolysisRisk)) {
     riskLevel = 'MODERATE';
   }
   return {
@@ -197,6 +216,94 @@ export function buildExcipientInstance(presetId: string, concPct?: number, daily
     irritationNote: p.irritationNote,
     maxOralMgHint: p.maxOralMgHint,
     maxIvMgHint: p.maxIvMgHint,
+    biodegradable: true,
+  };
+}
+
+export function evaluateCustomExcipient(
+  exc: FormulationExcipient,
+  route: AdministrationRoute,
+  dailyApiDoseMg = 250
+): FormulationExcipient {
+  const dailyDoseMg = exc.dailyDoseMg > 0 ? exc.dailyDoseMg : Math.round(dailyApiDoseMg * (exc.concentrationPct / 10));
+  const alerts = scanSmilesAlerts(exc.smiles || '');
+  const highAlerts = alerts.filter((a) => a.severity === 'HIGH').length;
+  const ivLike = isIvLikeRoute(route);
+
+  let riskLevel: RiskLevel = 'MODERATE'; // NOVEL defaults to at least Moderate for safety honesty
+  if (highAlerts > 0 || (ivLike && (exc.hemolysisRisk || exc.carpaRisk)) || exc.biodegradable === false) {
+    riskLevel = 'HIGH';
+  } else if (!exc.hemolysisRisk && !exc.carpaRisk && alerts.length === 0 && dailyDoseMg < 100) {
+    riskLevel = 'LOW';
+  }
+
+  return {
+    ...exc,
+    dailyDoseMg,
+    fdaIidStatus: 'NOVEL',
+    riskLevel,
+    isCustom: true,
+    irritationNote:
+      exc.irritationNote ||
+      (alerts.length > 0
+        ? `Custom ingredient triggered ${alerts.length} SMILES structural alert(s). Full ISO 10993 / ICH M3(R2) screening required.`
+        : 'Novel custom ingredient with no FDA-IID precedent — wet-lab cytotoxicity & route-tolerance testing required.'),
+  };
+}
+
+export function evaluateSoloIngredient(
+  item: { type: 'api'; name: string; smiles: string; dailyDoseMg: number; apiRiskScore: number; alerts: StructuralAlertHit[] } | { type: 'excipient'; exc: FormulationExcipient },
+  route: AdministrationRoute
+): SoloIngredientReport {
+  const ivLike = isIvLikeRoute(route);
+  if (item.type === 'api') {
+    return {
+      id: 'solo-api',
+      name: item.name,
+      category: 'Active Pharmaceutical Ingredient (API)',
+      fdaIidStatus: 'NOVEL',
+      soloRiskScore: item.apiRiskScore,
+      soloLevel: scoreToLevel(item.apiRiskScore),
+      alerts: item.alerts,
+      flags: [
+        ...(item.alerts.some((a) => a.severity === 'HIGH') ? ['High-severity SMILES Alert'] : []),
+        `Daily Dose: ${item.dailyDoseMg} mg`,
+        `Route: ${getRouteMeta(route).label}`,
+      ],
+      routeNote: getRouteMeta(route).note,
+      recommendedAssay: item.alerts.some((a) => a.id === 'nitro_ar' || a.id === 'epoxide')
+        ? 'OECD TG 471 Ames + HepG2 cytotoxicity + hERG patch-clamp'
+        : 'HepG2 MTT (ISO 10993-5) + OECD TG 423 acute screening',
+    };
+  }
+
+  const e = item.exc;
+  const alerts = e.smiles ? scanSmilesAlerts(e.smiles) : [];
+  const highAlerts = alerts.filter((a) => a.severity === 'HIGH').length;
+  const base = e.riskLevel === 'HIGH' ? 72 : e.riskLevel === 'MODERATE' ? 44 : 18;
+  const soloScore = Math.max(8, Math.min(96, base + highAlerts * 12 + (ivLike && e.carpaRisk ? 10 : 0) + (e.biodegradable === false ? 14 : 0)));
+  const flags: string[] = [];
+  if (e.isCustom) flags.push('NOVEL / CUSTOM INGREDIENT');
+  if (e.hemolysisRisk) flags.push('Hemolysis Alert');
+  if (e.carpaRisk) flags.push('CARPA / Complement Alert');
+  if (e.biodegradable === false) flags.push('Non-Biodegradable');
+  if (flags.length === 0) flags.push('Generally Low-Alert Profile');
+
+  return {
+    id: e.id,
+    name: e.name,
+    category: e.category,
+    fdaIidStatus: e.fdaIidStatus,
+    soloRiskScore: soloScore,
+    soloLevel: scoreToLevel(soloScore),
+    alerts,
+    flags,
+    routeNote: `${e.irritationNote} (${getRouteMeta(route).label}: ${e.dailyDoseMg} mg/day)`,
+    recommendedAssay: e.carpaRisk
+      ? 'ISO/TS 10993-20 Complement Activation (SC5b-9) + ISO 10993-4 Hemolysis'
+      : e.hemolysisRisk
+        ? 'ISO 10993-4 Ex-Vivo Hemolysis Assay'
+        : 'ISO 10993-5 Cytotoxicity (L929 / HepG2)',
   };
 }
 
@@ -213,22 +320,10 @@ export function evaluateModule4Toxicity(params: {
 }): Module4Assessment {
   const { linkedMolId, moleculeName, smiles, route, nano, excipients, m3HergDg, m3BestDg } = params;
   const s = smiles || '';
+  const ivLike = isIvLikeRoute(route);
   const clamp = (v: number) => Math.max(4, Math.min(96, Math.round(v)));
 
-  // 1. Structural Alert Scan
-  const alerts: StructuralAlertHit[] = [];
-  for (const rule of STRUCTURAL_ALERTS) {
-    if (rule.regex.test(s)) {
-      alerts.push({
-        id: rule.id,
-        name: rule.name,
-        severity: rule.severity,
-        patternHint: rule.patternHint,
-        impact: rule.impact,
-      });
-    }
-  }
-
+  const alerts = scanSmilesAlerts(s);
   const highAlertCount = alerts.filter((a) => a.severity === 'HIGH').length;
   const modAlertCount = alerts.filter((a) => a.severity === 'MODERATE').length;
   const hasMetal = alerts.some((a) => a.id === 'metal');
@@ -239,43 +334,38 @@ export function evaluateModule4Toxicity(params: {
   const approxLogP = 1.6 + aromaticRings * 0.75 + (s.match(/Cl|Br|F/g) || []).length * 0.45 - (s.match(/O|N/g) || []).length * 0.14;
   const approxMw = Math.max(60, s.length * 9.5);
 
-  // Module 3 off-target docking contribution (if present)
   const hergRiskBoost = m3HergDg !== undefined && m3HergDg !== null && m3HergDg <= -7.5 ? 24 : m3HergDg !== undefined && m3HergDg !== null && m3HergDg <= -6.2 ? 12 : 0;
   const offTargetBoost = m3BestDg !== undefined && m3BestDg !== null && m3BestDg <= -8.5 ? 10 : 0;
 
-  // 2. Layer 1 — API Endpoints (ProTox 3.0-style 5 Organ + 8 Endpoints + 6 CYP)
   const hepatoScore = clamp(24 + highAlertCount * 22 + modAlertCount * 10 + (approxLogP > 3.5 ? 14 : 0) + (hasMetal ? 26 : 0));
   const cardioScore = clamp(18 + hergRiskBoost + (approxLogP > 3.0 && isAmine ? 22 : 0) + (alerts.some((a) => a.id === 'quinone') ? 22 : 0));
-  const neuroScore = clamp(16 + (approxLogP > 2.2 && approxLogP < 5.0 && approxMw < 450 ? 18 : 0) + (hasMetal ? 28 : 0) + modAlertCount * 6);
+  const neuroScore = clamp(16 + (approxLogP > 2.2 && approxLogP < 5.0 && approxMw < 450 ? 18 : 0) + (route === 'NASAL' ? 12 : 0) + (hasMetal ? 28 : 0) + modAlertCount * 6);
   const nephroScore = clamp(20 + (hasMetal ? 34 : 0) + highAlertCount * 16 + (aromaticRings >= 3 ? 12 : 0));
-  const respiScore = clamp(18 + (route === 'INHALATION' ? 20 : 0) + (hasMetal ? 28 : 0) + (hasMichael ? 14 : 0));
+  const respiScore = clamp(18 + (route === 'INHALATION' ? 22 : 0) + (hasMetal ? 28 : 0) + (hasMichael ? 14 : 0));
 
   const mutaScore = clamp(12 + (hasNitroOrEpox ? 58 : 0) + (alerts.some((a) => a.id === 'amine_ar') ? 28 : 0) + (hasMichael ? 16 : 0));
   const carcinoScore = clamp(14 + (hasNitroOrEpox ? 46 : 0) + (hasMetal ? 32 : 0) + modAlertCount * 10);
   const cytoScore = clamp(20 + highAlertCount * 24 + (alerts.some((a) => a.id === 'quinone') ? 26 : 0) + (hasMichael ? 14 : 0));
-  const immunoScore = clamp(18 + (hasMetal ? 24 : 0) + modAlertCount * 10 + offTargetBoost);
+  const immunoScore = clamp(18 + (hasMetal ? 24 : 0) + (route === 'ID' ? 14 : 0) + modAlertCount * 10 + offTargetBoost);
   const bbbScore = clamp(approxLogP > 1.8 && approxLogP < 4.5 && approxMw < 480 ? 64 : 26);
   const ecoScore = clamp(22 + (hasMetal ? 48 : 0) + (approxLogP > 4.0 ? 22 : 0) + (alerts.some((a) => a.id === 'halogen') ? 24 : 0));
   const clinicalScore = clamp(18 + highAlertCount * 22 + (cardioScore > 55 ? 16 : 0) + (hepatoScore > 55 ? 16 : 0));
-  const nutriScore = clamp(12 + (highAlertCount * 18) + (route === 'ORAL' && nano.dailyApiDoseMg > 500 ? 14 : 0));
+  const nutriScore = clamp(12 + highAlertCount * 18 + (route === 'ORAL' && nano.dailyApiDoseMg > 500 ? 14 : 0));
 
   const endpoints: ToxEndpointRow[] = [
-    // 5 Organ Toxicities
     { id: 'hepato', category: 'Organ', label: 'Hepatotoxicity (DILI)', shortCode: 'DILI', score: hepatoScore, level: scoreToLevel(hepatoScore), provenance: 'COMPUTED_ALERT', rationale: 'Lipophilicity + reactive metabolite alerts.', wetLabAssay: 'HepG2 MTT/ATP + Primary Hepatocyte ALT/AST' },
     { id: 'cardio', category: 'Organ', label: 'Cardiotoxicity (hERG)', shortCode: 'hERG', score: cardioScore, level: scoreToLevel(cardioScore), provenance: hergRiskBoost > 0 ? 'M3_DOCKING_LINK' : 'ESTIMATED_HEURISTIC', rationale: hergRiskBoost > 0 ? `Linked M3 docking ΔG=${m3HergDg} kcal/mol.` : 'Basic amine + cLogP / quinone ROS screening.', wetLabAssay: 'hERG Patch-Clamp (IC50 > 10 μM target)' },
-    { id: 'neuro', category: 'Organ', label: 'Neurotoxicity', shortCode: 'NEURO', score: neuroScore, level: scoreToLevel(neuroScore), provenance: 'ESTIMATED_HEURISTIC', rationale: 'BBB access likelihood + metal/reactive alerts.', wetLabAssay: 'SH-SY5Y viability / Zebrafish locomotor assay' },
+    { id: 'neuro', category: 'Organ', label: 'Neurotoxicity', shortCode: 'NEURO', score: neuroScore, level: scoreToLevel(neuroScore), provenance: 'ESTIMATED_HEURISTIC', rationale: route === 'NASAL' ? 'Elevated nose-to-brain CNS transport potential.' : 'BBB access likelihood + metal/reactive alerts.', wetLabAssay: 'SH-SY5Y viability / Zebrafish locomotor assay' },
     { id: 'nephro', category: 'Organ', label: 'Nephrotoxicity', shortCode: 'NEPHRO', score: nephroScore, level: scoreToLevel(nephroScore), provenance: 'ESTIMATED_HEURISTIC', rationale: 'Heavy-element & high-MW renal clearance stress.', wetLabAssay: 'HK-2 renal tubular assay / BUN & Creatinine' },
     { id: 'respi', category: 'Organ', label: 'Respiratory Toxicity', shortCode: 'RESPI', score: respiScore, level: scoreToLevel(respiScore), provenance: 'ESTIMATED_HEURISTIC', rationale: 'Route exposure + electrophilic / metallic irritation.', wetLabAssay: 'A549 epithelial barrier / Bronchoalveolar LDH' },
-    // 8 Toxicological Endpoints
     { id: 'muta', category: 'Endpoint', label: 'Mutagenicity (Ames)', shortCode: 'AMES', score: mutaScore, level: scoreToLevel(mutaScore), provenance: 'COMPUTED_ALERT', rationale: hasNitroOrEpox ? 'High-severity DNA-reactive alert detected.' : 'No nitro/epoxide/hydrazine alert found.', wetLabAssay: 'OECD TG 471 Ames Salmonella TA98/TA100' },
     { id: 'carcino', category: 'Endpoint', label: 'Carcinogenicity', shortCode: 'CARC', score: carcinoScore, level: scoreToLevel(carcinoScore), provenance: 'COMPUTED_ALERT', rationale: 'Genotoxic alert + chronic redox burden proxy.', wetLabAssay: 'Micronucleus OECD 487 / Long-term bioassay' },
     { id: 'cyto', category: 'Endpoint', label: 'Cytotoxicity', shortCode: 'CYTO', score: cytoScore, level: scoreToLevel(cytoScore), provenance: 'COMPUTED_ALERT', rationale: 'Electrophilic / ROS structural load.', wetLabAssay: 'ISO 10993-5 L929 / HepG2 IC50' },
-    { id: 'immuno', category: 'Endpoint', label: 'Immunotoxicity', shortCode: 'IMMUNO', score: immunoScore, level: scoreToLevel(immunoScore), provenance: 'ESTIMATED_HEURISTIC', rationale: 'B/T-cell reactivity & off-target sensitization proxy.', wetLabAssay: 'PBMC cytokine release (IL-6 / TNF-α)' },
+    { id: 'immuno', category: 'Endpoint', label: 'Immunotoxicity', shortCode: 'IMMUNO', score: immunoScore, level: scoreToLevel(immunoScore), provenance: 'ESTIMATED_HEURISTIC', rationale: route === 'ID' ? 'High dermal dendritic sensitization risk.' : 'B/T-cell reactivity & off-target sensitization proxy.', wetLabAssay: 'PBMC cytokine release (IL-6 / TNF-α)' },
     { id: 'bbb', category: 'Endpoint', label: 'BBB Penetration', shortCode: 'BBB', score: bbbScore, level: scoreToLevel(bbbScore), provenance: 'ESTIMATED_HEURISTIC', rationale: `Approx cLogP=${approxLogP.toFixed(1)}, MW≈${Math.round(approxMw)}.`, wetLabAssay: 'PAMPA-BBB / MDCK-MDR1 permeability' },
     { id: 'eco', category: 'Endpoint', label: 'Ecotoxicity', shortCode: 'ECO', score: ecoScore, level: scoreToLevel(ecoScore), provenance: 'COMPUTED_ALERT', rationale: 'Persistence from lipophilicity/halogen/metal content.', wetLabAssay: 'Zebrafish embryo acute toxicity (OECD 236)' },
     { id: 'clinical', category: 'Endpoint', label: 'Clinical Toxicity Flag', shortCode: 'CLIN', score: clinicalScore, level: scoreToLevel(clinicalScore), provenance: 'ESTIMATED_HEURISTIC', rationale: 'Combined DILI + hERG + severe alert risk.', wetLabAssay: 'Preclinical 2-species safety pharmacology' },
     { id: 'nutri', category: 'Endpoint', label: 'Nutritional / GI Tolerance', shortCode: 'GI/NUT', score: nutriScore, level: scoreToLevel(nutriScore), provenance: 'ESTIMATED_HEURISTIC', rationale: 'Oral dose burden & mucosal reactivity.', wetLabAssay: 'Caco-2 TEER mucosal integrity assay' },
-    // 6 CYP Metabolism Liability Flags
     { id: 'cyp1a2', category: 'Metabolism', label: 'CYP1A2 Inhibition Risk', shortCode: '1A2', score: clamp(20 + aromaticRings * 10), level: scoreToLevel(clamp(20 + aromaticRings * 10)), provenance: 'ESTIMATED_HEURISTIC', rationale: 'Planar aromatic core favors CYP1A2 binding.', wetLabAssay: 'HLM CYP1A2 cocktail probe (phenacetin)' },
     { id: 'cyp2c9', category: 'Metabolism', label: 'CYP2C9 Inhibition Risk', shortCode: '2C9', score: clamp(22 + (s.includes('C(=O)O') ? 26 : 8) + (hasMichael ? 10 : 0)), level: scoreToLevel(clamp(22 + (s.includes('C(=O)O') ? 26 : 8) + (hasMichael ? 10 : 0))), provenance: 'ESTIMATED_HEURISTIC', rationale: 'Acidic/lipophilic scaffold interaction.', wetLabAssay: 'HLM CYP2C9 probe (diclofenac)' },
     { id: 'cyp2c19', category: 'Metabolism', label: 'CYP2C19 Inhibition Risk', shortCode: '2C19', score: clamp(18 + aromaticRings * 8 + (isAmine ? 12 : 0)), level: scoreToLevel(clamp(18 + aromaticRings * 8 + (isAmine ? 12 : 0))), provenance: 'ESTIMATED_HEURISTIC', rationale: 'Heteroatom/aromatic interaction proxy.', wetLabAssay: 'HLM CYP2C19 probe (S-mephenytoin)' },
@@ -288,7 +378,6 @@ export function evaluateModule4Toxicity(params: {
     hepatoScore * 0.22 + cardioScore * 0.22 + mutaScore * 0.18 + cytoScore * 0.18 + nephroScore * 0.1 + respiScore * 0.1
   );
 
-  // GHS Class I–VI Acute Oral Estimate (clearly heuristic)
   let ghsClass: 1 | 2 | 3 | 4 | 5 | 6 = 5;
   let ld50Range = '2,000 – 5,000 mg/kg';
   if (apiRiskScore >= 76) { ghsClass = 2; ld50Range = '5 – 50 mg/kg'; }
@@ -297,23 +386,21 @@ export function evaluateModule4Toxicity(params: {
   else if (apiRiskScore >= 28) { ghsClass = 5; ld50Range = '2,000 – 5,000 mg/kg'; }
   else { ghsClass = 6; ld50Range = '> 5,000 mg/kg'; }
 
-  // 3. Layer 2 — Formulation & Excipient Safety Score
   const excHigh = excipients.filter((e) => e.riskLevel === 'HIGH').length;
   const excMod = excipients.filter((e) => e.riskLevel === 'MODERATE').length;
-  const hasCarpa = excipients.some((e) => e.carpaRisk) && route === 'IV';
-  const hasHemolysisExc = excipients.some((e) => e.hemolysisRisk) && route === 'IV';
+  const hasCarpa = excipients.some((e) => e.carpaRisk) && ivLike;
+  const hasHemolysisExc = excipients.some((e) => e.hemolysisRisk) && ivLike;
   const formulationRiskScore = excipients.length === 0
     ? 8
-    : clamp(14 + excHigh * 28 + excMod * 12 + (hasCarpa ? 18 : 0) + (hasHemolysisExc ? 16 : 0));
+    : clamp(14 + excHigh * 26 + excMod * 12 + (hasCarpa ? 18 : 0) + (hasHemolysisExc ? 16 : 0));
 
-  // 4. Layer 3 — Nanotoxicology & Nano-Bio Interaction Engine
-  const isFree = nano.carrierType === 'NONE_FREE_API';
-  const carrierBase = CARRIER_META[nano.carrierType].baseScore;
+  const cMeta = CARRIER_META[nano.carrierType];
+  const isNano = cMeta.isNano;
 
   let sizeScore = 10;
-  let sizeMech = 'No nanocarrier selected.';
-  let sizeMit = 'Baseline free-API exposure.';
-  if (!isFree) {
+  let sizeMech = isNano ? '' : 'Conventional dosage form — no nanoscale size-regime hazard.';
+  let sizeMit = isNano ? '' : 'Standard pharmacopeial dissolution & impurity controls apply.';
+  if (isNano) {
     if (nano.particleSizeNm < 15) {
       sizeScore = 68;
       sizeMech = 'Ultra-small (<15 nm): high surface-to-volume ROS, nuclear/mitochondrial access & rapid renal clearance.';
@@ -327,115 +414,95 @@ export function evaluateModule4Toxicity(params: {
       sizeMech = '100–300 nm: optimal window; predictable hepatic/splenic MPS (RES) uptake.';
       sizeMit = 'Monitor liver/spleen clearance on repeat dosing.';
     } else if (nano.particleSizeNm <= 500) {
-      sizeScore = route === 'IV' ? 48 : 26;
+      sizeScore = ivLike ? 48 : 26;
       sizeMech = '300–500 nm: accelerated splenic filtration & macrophage uptake.';
       sizeMit = 'Optimize homogenization/sonication to target <250 nm for IV.';
     } else {
-      sizeScore = route === 'IV' ? 92 : 36;
-      sizeMech = route === 'IV' ? '>500 nm IV: HIGH capillary embolism & microvascular occlusion risk!' : '>500 nm: rapid clearance / coarse dispersion.';
+      sizeScore = ivLike ? 92 : 36;
+      sizeMech = ivLike ? '>500 nm IV: HIGH capillary embolism & microvascular occlusion risk!' : '>500 nm: rapid clearance / coarse dispersion.';
       sizeMit = 'Do NOT administer IV above 500 nm; reduce size or filter sterilize.';
     }
   }
 
   let zetaScore = 10;
-  let zetaMech = 'N/A for free API.';
-  let zetaMit = 'Measure zeta potential once formulated.';
-  if (!isFree) {
+  let zetaMech = isNano ? '' : 'Conventional dosage form.';
+  let zetaMit = isNano ? '' : 'Monitor pH/osmolarity instead of zeta potential.';
+  if (isNano) {
     if (nano.zetaPotentialMv > 30) {
-      zetaScore = route === 'IV' ? 86 : 58;
-      zetaMech = `Strongly cationic (${nano.zetaPotentialMv} mV): electrostatic disruption of RBC/cell membranes → hemolysis, platelet aggregation & CARPA.`;
+      zetaScore = ivLike ? 86 : 58;
+      zetaMech = `Strongly cationic (+${nano.zetaPotentialMv} mV): membrane disruption → hemolysis, platelet aggregation & CARPA.`;
       zetaMit = 'Shift surface charge toward anionic (-20 to -35 mV) or PEGylate.';
     } else if (nano.zetaPotentialMv > 10) {
       zetaScore = 44;
-      zetaMech = `Moderately cationic (+${nano.zetaPotentialMv} mV): improved mucoadhesion but mild membrane stress.`;
+      zetaMech = `Moderately cationic (+${nano.zetaPotentialMv} mV): mucoadhesion benefit with mild membrane stress.`;
       zetaMit = 'Run ISO 10993-4 hemolysis test if parenteral.';
     } else if (nano.zetaPotentialMv >= -10) {
       zetaScore = 36;
-      zetaMech = `Near-neutral (${nano.zetaPotentialMv} mV): low electrostatic repulsion → aggregation & protein corona instability.`;
+      zetaMech = `Near-neutral (${nano.zetaPotentialMv} mV): aggregation & protein corona instability risk.`;
       zetaMit = 'Add steric stabilizer (PEG / Poloxamer) or tune zeta below -20 mV.';
     } else {
       zetaScore = 14;
-      zetaMech = `Anionic (${nano.zetaPotentialMv} mV): favorable colloidal stability & markedly lower hemolysis risk.`;
+      zetaMech = `Anionic (${nano.zetaPotentialMv} mV): favorable colloidal stability & lower hemolysis risk.`;
       zetaMit = 'Routine serum stability check recommended.';
     }
   }
 
-  const pdiScore = isFree ? 10 : nano.pdi <= 0.2 ? 12 : nano.pdi <= 0.3 ? 32 : 68;
-  const compScore = isFree ? 8 : clamp(carrierBase + (!nano.biodegradable ? 34 : 0) - (nano.pegylated && route === 'IV' ? 8 : 0));
+  const pdiScore = !isNano ? 10 : nano.pdi <= 0.2 ? 12 : nano.pdi <= 0.3 ? 32 : 68;
+  const compScore = !isNano ? cMeta.baseScore + 6 : clamp(cMeta.baseScore + (!nano.biodegradable ? 34 : 0) - (nano.pegylated && ivLike ? 8 : 0));
 
   const nanoFactors: NanoFactorCard[] = [
-    {
-      id: 'size',
-      label: 'Particle Size Regime',
-      valueLabel: isFree ? 'Free API' : `${nano.particleSizeNm} nm`,
-      level: scoreToLevel(sizeScore),
-      score: sizeScore,
-      mechanism: sizeMech,
-      mitigation: sizeMit,
-    },
-    {
-      id: 'zeta',
-      label: 'Zeta Potential / Charge',
-      valueLabel: isFree ? 'N/A' : `${nano.zetaPotentialMv >= 0 ? '+' : ''}${nano.zetaPotentialMv} mV`,
-      level: scoreToLevel(zetaScore),
-      score: zetaScore,
-      mechanism: zetaMech,
-      mitigation: zetaMit,
-    },
-    {
-      id: 'pdi',
-      label: 'Polydispersity (PDI)',
-      valueLabel: isFree ? 'N/A' : nano.pdi.toFixed(2),
-      level: scoreToLevel(pdiScore),
-      score: pdiScore,
-      mechanism: isFree ? 'No dispersion.' : nano.pdi <= 0.2 ? 'Monodisperse population — predictable PK/safety.' : nano.pdi <= 0.3 ? 'Moderately broad size spread.' : 'Polydisperse (>0.30) — unpredictable biodistribution & aggregation.',
-      mitigation: 'Refine probe sonication / high-pressure homogenization cycles.',
-    },
-    {
-      id: 'comp',
-      label: 'Matrix & Biodegradability',
-      valueLabel: CARRIER_META[nano.carrierType].label,
-      level: scoreToLevel(compScore),
-      score: compScore,
-      mechanism: `${CARRIER_META[nano.carrierType].note}${nano.pegylated ? ' PEG stealth reduces opsonization.' : ''}`,
-      mitigation: nano.biodegradable ? 'Confirm degradation products are GRAS/non-toxic.' : 'Chronic tissue persistence & ROS assay required!',
-    },
+    { id: 'size', label: 'Particle Size Regime', valueLabel: isNano ? `${nano.particleSizeNm} nm` : 'Conventional', level: scoreToLevel(sizeScore), score: sizeScore, mechanism: sizeMech, mitigation: sizeMit },
+    { id: 'zeta', label: 'Zeta Potential / Charge', valueLabel: isNano ? `${nano.zetaPotentialMv >= 0 ? '+' : ''}${nano.zetaPotentialMv} mV` : 'N/A', level: scoreToLevel(zetaScore), score: zetaScore, mechanism: zetaMech, mitigation: zetaMit },
+    { id: 'pdi', label: 'Polydispersity (PDI)', valueLabel: isNano ? nano.pdi.toFixed(2) : 'N/A', level: scoreToLevel(pdiScore), score: pdiScore, mechanism: !isNano ? 'Non-nano dosage form.' : nano.pdi <= 0.2 ? 'Monodisperse population — predictable safety.' : nano.pdi <= 0.3 ? 'Moderately broad size spread.' : 'Polydisperse (>0.30) — unpredictable biodistribution.', mitigation: 'Refine sonication / homogenization cycles.' },
+    { id: 'comp', label: 'Matrix & Biodegradability', valueLabel: nano.carrierType === 'CUSTOM_CARRIER' && nano.customCarrierName ? nano.customCarrierName : cMeta.label, level: scoreToLevel(compScore), score: compScore, mechanism: `${cMeta.note}${nano.pegylated ? ' PEG stealth reduces opsonization.' : ''}`, mitigation: nano.biodegradable ? 'Confirm degradation products are non-toxic.' : 'Chronic persistence & ROS assay required!' },
   ];
 
-  const nanoRiskScore = isFree
-    ? 8
-    : clamp(sizeScore * 0.32 + zetaScore * 0.32 + pdiScore * 0.14 + compScore * 0.22);
+  const nanoRiskScore = !isNano ? clamp(cMeta.baseScore + 6) : clamp(sizeScore * 0.32 + zetaScore * 0.32 + pdiScore * 0.14 + compScore * 0.22);
 
-  // Encapsulation slightly buffers acute cardiotoxicity/DILI when using safe biodegradable negative nanocarriers
-  const stealthBuffer = !isFree && nano.biodegradable && nano.zetaPotentialMv < -10 && nano.particleSizeNm >= 60 && nano.particleSizeNm <= 280 ? -10 : 0;
+  // Deterministic Risk Contributor Breakdown (%)
+  const wApi = apiRiskScore * (isNano ? 0.44 : 0.65);
+  const wExc = formulationRiskScore * (isNano ? 0.26 : 0.25);
+  const wNano = nanoRiskScore * (isNano ? 0.30 : 0.10);
+  const wSum = Math.max(1, wApi + wExc + wNano);
+  const apiPct = Math.round((wApi / wSum) * 100);
+  const excipientsPct = Math.round((wExc / wSum) * 100);
+  const nanoPct = Math.max(0, 100 - apiPct - excipientsPct);
+
+  const stealthBuffer = isNano && nano.biodegradable && nano.zetaPotentialMv < -10 && nano.particleSizeNm >= 60 && nano.particleSizeNm <= 280 ? -10 : 0;
 
   const organScores = {
-    liver: { api: hepatoScore, formulated: clamp(hepatoScore + (nano.particleSizeNm >= 100 && nano.particleSizeNm <= 300 ? 6 : 0) + (!nano.biodegradable ? 14 : 0) + stealthBuffer) },
-    heart: { api: cardioScore, formulated: clamp(cardioScore + (hasCarpa ? 14 : 0) + (nano.zetaPotentialMv > 30 && route === 'IV' ? 12 : 0) + stealthBuffer) },
-    brain: { api: neuroScore, formulated: clamp(neuroScore + (!isFree && nano.particleSizeNm < 80 ? 12 : 0) + (hasMetal ? 10 : 0)) },
-    kidney: { api: nephroScore, formulated: clamp(nephroScore + (!isFree && nano.particleSizeNm < 20 ? 18 : 0) + (hasMetal ? 12 : 0)) },
-    lung: { api: respiScore, formulated: clamp(respiScore + (route === 'INHALATION' && !nano.biodegradable ? 24 : 0) + (route === 'IV' && nano.particleSizeNm > 500 ? 28 : 0)) },
+    liver: { api: hepatoScore, formulated: clamp(hepatoScore + (isNano && nano.particleSizeNm >= 100 && nano.particleSizeNm <= 300 ? 6 : 0) + (!nano.biodegradable ? 14 : 0) + stealthBuffer) },
+    heart: { api: cardioScore, formulated: clamp(cardioScore + (hasCarpa ? 14 : 0) + (isNano && nano.zetaPotentialMv > 30 && ivLike ? 12 : 0) + stealthBuffer) },
+    brain: { api: neuroScore, formulated: clamp(neuroScore + (isNano && nano.particleSizeNm < 80 ? 12 : 0) + (hasMetal ? 10 : 0)) },
+    kidney: { api: nephroScore, formulated: clamp(nephroScore + (isNano && nano.particleSizeNm < 20 ? 18 : 0) + (hasMetal ? 12 : 0)) },
+    lung: { api: respiScore, formulated: clamp(respiScore + (route === 'INHALATION' && !nano.biodegradable ? 24 : 0) + (ivLike && isNano && nano.particleSizeNm > 500 ? 28 : 0)) },
   };
 
-  const compositeRiskScore = isFree
-    ? clamp(apiRiskScore * 0.8 + formulationRiskScore * 0.2)
-    : clamp(apiRiskScore * 0.44 + formulationRiskScore * 0.26 + nanoRiskScore * 0.30);
+  const compositeRiskScore = clamp(wApi + wExc + wNano);
 
-  // Auto-generated OECD / ISO 10993 Wet-Lab Validation Checklist
   const checklist: Module4Assessment['wet_lab_checklist'] = [
     { assay: 'Acute Oral Toxicity (Up-and-Down / Fixed Dose)', standard: 'OECD TG 423 / 425', priority: ghsClass <= 3 ? 'HIGH' : 'MODERATE', reason: `Verify estimated GHS Class ${ghsClass} (${ld50Range}).` },
     { assay: 'Cytotoxicity (HepG2 / L929 MTT or ATP)', standard: 'ISO 10993-5', priority: cytoScore >= 50 || !nano.biodegradable ? 'HIGH' : 'MODERATE', reason: 'Screen direct API + carrier cellular viability.' },
   ];
   if (mutaScore >= 34) checklist.push({ assay: 'Bacterial Reverse Mutation (Ames Test)', standard: 'OECD TG 471', priority: mutaScore >= 60 ? 'HIGH' : 'MODERATE', reason: 'Triggered by DNA-reactive / mutagenic structural alerts.' });
   if (cardioScore >= 40) checklist.push({ assay: 'hERG Potassium Channel Patch-Clamp', standard: 'ICH S7B', priority: cardioScore >= 60 ? 'HIGH' : 'MODERATE', reason: 'Evaluate QT prolongation liability.' });
-  if (!isFree && (route === 'IV' || nano.zetaPotentialMv > 20 || hasHemolysisExc)) {
-    checklist.push({ assay: 'Ex-Vivo Hemolysis & Platelet Aggregation', standard: 'ISO 10993-4', priority: 'HIGH', reason: 'Mandatory for IV/cationic or surfactant-rich nanocarriers.' });
+  if (ivLike || (isNano && (nano.zetaPotentialMv > 20 || hasHemolysisExc))) {
+    checklist.push({ assay: 'Ex-Vivo Hemolysis & Platelet Aggregation', standard: 'ISO 10993-4', priority: 'HIGH', reason: 'Mandatory for parenteral/cationic or surfactant-rich carriers.' });
   }
   if (hasCarpa || nano.pegylated) {
     checklist.push({ assay: 'Complement Activation (SC5b-9 / C3a ELISA)', standard: 'ISO/TS 10993-20', priority: hasCarpa ? 'HIGH' : 'MODERATE', reason: 'Detect CARPA hypersensitivity / anti-PEG response.' });
   }
+  if (route === 'OCULAR') {
+    checklist.push({ assay: 'Bovine Corneal Opacity & Permeability (BCOP)', standard: 'OECD TG 437', priority: 'HIGH', reason: 'Required to confirm ocular tolerance & preservative safety.' });
+  }
+  if (route === 'TOPICAL' || route === 'TRANSDERMAL') {
+    checklist.push({ assay: 'Reconstructed Human Epidermis (RhE) Irritation', standard: 'OECD TG 439', priority: 'MODERATE', reason: 'Check dermal irritation & sensitization potential.' });
+  }
   if (route === 'INHALATION') {
     checklist.push({ assay: 'Pulmonary Macrophage / A549 ROS & LDH', standard: 'OECD TG 412 / 413', priority: 'HIGH', reason: 'Evaluate alveolar persistence & oxidative stress.' });
+  }
+  if (excipients.some((e) => e.isCustom)) {
+    checklist.push({ assay: 'Novel Excipient Full Qualification Package', standard: 'ICH M3(R2) / FDA IID', priority: 'HIGH', reason: 'Custom/unlisted ingredient(s) added without FDA-IID precedent.' });
   }
 
   return {
@@ -454,6 +521,7 @@ export function evaluateModule4Toxicity(params: {
     nano_risk_score: nanoRiskScore,
     composite_risk_score: compositeRiskScore,
     composite_level: scoreToLevel(compositeRiskScore),
+    risk_contributors: { apiPct, excipientsPct, nanoPct },
     alerts,
     endpoints,
     nano_factors: nanoFactors,
