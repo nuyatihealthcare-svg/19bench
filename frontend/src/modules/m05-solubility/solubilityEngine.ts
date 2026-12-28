@@ -509,7 +509,7 @@ export function evaluateWetLabSample(
 
   let measuredMgMl = 0;
   if (protocol.calibrationMode === 'CURVE_OLS' && fit && Math.abs(fit.slope) > 1e-12) {
-    measuredMgMl = Math.max(0, (raw.rawAbs - fit.intercept) / fit.slope);
+    measuredMgMl = Math.max(0, (safeAbsNet - fit.intercept) / fit.slope);
   } else if (protocol.calibrationMode === 'MOLAR_EPS' && protocol.molarAbsorptivity > 0) {
     // Beer-Lambert: C (mol/L) = A_net / (epsilon * b); mg/mL = C * MW
     const molL = safeAbsNet / (protocol.molarAbsorptivity * pathB);
@@ -558,7 +558,7 @@ export function parseWetLabProtocol(text: string): Partial<WetLabProtocol> & { d
   const phMatch = s.match(/\bpH\s*[:=]?\s*(\d+(?:\.\d+)?)/i);
   if (phMatch) out.detectedPh = Number(phMatch[1]);
 
-  const tempMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:°\s*C|deg\s*C|celsius)/i);
+  const tempMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:°\s*C|deg\s*C|celsius|C\b)/i);
   if (tempMatch) out.tempC = Number(tempMatch[1]);
 
   const timeMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/i);
