@@ -462,13 +462,3 @@ export function evaluateModule4Toxicity(params: {
     locked_for_downstream: false,
   };
 }
-
-export function getCrossVerifyLinks(smiles: string, name: string) {
-  const q = encodeURIComponent(name || smiles || 'curcumin');
-  return [
-    { label: 'ProTox 3.0 ↗', url: 'https://tox.charite.de/protox3/index.php?site=compound_input' },
-    { label: 'ADMETlab 3.0 ↗', url: 'https://admetlab3.scbdd.com/server/screening' },
-    { label: 'PubChem BioAssay ↗', url: `https://pubchem.ncbi.nlm.nih.gov/#query=${q}` },
-    { label: 'ECHA Chem ↗', url: `https://chem.echa.europa.eu/` },
-  ];
-}

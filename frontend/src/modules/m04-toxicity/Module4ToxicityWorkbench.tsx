@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
-  ExternalLink,
   FlaskConical,
   Lock,
   Plus,
@@ -25,7 +24,6 @@ import {
   CARRIER_META,
   evaluateModule4Toxicity,
   EXCIPIENT_CATALOG,
-  getCrossVerifyLinks,
   MODULE4_PRESETS,
 } from './toxicityEngine';
 
@@ -148,8 +146,6 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
       }),
     [linkedMolId, moleculeName, smiles, route, nano, evaluatedExcipients, m3Context]
   );
-
-  const crossLinks = useMemo(() => getCrossVerifyLinks(smiles, moleculeName), [smiles, moleculeName]);
 
   const applyPreset = (presetId: string) => {
     const p = MODULE4_PRESETS.find((x) => x.id === presetId);
@@ -424,24 +420,6 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                       </div>
                     ))
                   )}
-                </div>
-
-                {/* Cross-Verify Links */}
-                <div className="border-t border-[#263340] pt-2">
-                  <div className="text-[8.5px] text-[#788b9e] mb-1 uppercase">Cross-Verify External Servers</div>
-                  <div className="flex flex-wrap gap-1">
-                    {crossLinks.map((lnk) => (
-                      <a
-                        key={lnk.label}
-                        href={lnk.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-1 px-2 py-0.5 border border-cyan-500/40 bg-cyan-950/30 text-cyan-200 hover:border-[#F5A623] hover:text-[#F5A623] text-[9px]"
-                      >
-                        <ExternalLink className="w-2.5 h-2.5" /> {lnk.label}
-                      </a>
-                    ))}
-                  </div>
                 </div>
               </div>
             )}
