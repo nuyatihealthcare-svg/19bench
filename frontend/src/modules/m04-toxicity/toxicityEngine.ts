@@ -189,15 +189,49 @@ const STRUCTURAL_ALERTS: Array<{
   id: string;
   name: string;
   regex: RegExp;
+  exclude?: RegExp;
+  matchFn?: (s: string) => boolean;
   severity: RiskLevel;
   patternHint: string;
   impact: string;
 }> = [
   { id: 'nitro_ar', name: 'Nitroaromatic Group', regex: /\[N\+\]\(=O\)\[O-\]|N\(=O\)=O/i, severity: 'HIGH', patternHint: 'NO2', impact: 'Strong Ames mutagenicity / hepatotoxicity & reactive metabolite alert.' },
   { id: 'epoxide', name: 'Epoxide / Aziridine Ring', regex: /C1OC1|C1NC1/i, severity: 'HIGH', patternHint: '3-ring C-O-C / C-N-C', impact: 'Electrophilic DNA-alkylating alert (carcinogenicity & cytotoxicity).' },
+  {
+    id: 'dihydrofuran_epox',
+    name: 'Dihydrofuran / Furan Bioactivation Motif',
+    regex: /C\d+C=COC\d+|C1=COC1|c1ccoc1|c\d+oc\(=O\)/i,
+    severity: 'HIGH',
+    patternHint: 'C=C-O-C ring / coumarin-furan',
+    impact: 'CYP1A2/3A4 exo-epoxidation risk forming DNA-adducting reactive metabolites (e.g., aflatoxin-like hepatocarcinogen).',
+  },
   { id: 'michael', name: 'Michael Acceptor (α,β-Unsaturated Carbonyl)', regex: /C=CC\(=O\)|C\/C=C\/C\(=O\)|C\(=O\)C=C/i, severity: 'MODERATE', patternHint: 'C=C-C(=O)', impact: 'Thiol-reactive electrophile; PAINS / sensitization / HepG2 stress alert.' },
-  { id: 'quinone', name: 'Quinone / Anthraquinone Core', regex: /C\(=O\).*C\(=O\)/i, severity: 'MODERATE', patternHint: 'Diketone / Quinone', impact: 'Redox-cycling & reactive oxygen species (ROS) cardiotoxicity potential.' },
-  { id: 'amine_ar', name: 'Primary Aromatic Amine / Aniline', regex: /Nc1ccc|c1ccc\(N\)|c1ccccc1N/i, severity: 'MODERATE', patternHint: 'Ar-NH2', impact: 'CYP activation may produce mutagenic hydroxylamines.' },
+  {
+    id: 'quinone',
+    name: 'Quinone / Anthraquinone / β-Diketone Core',
+    regex: /C\(=O\)C=CC\(=O\)|C\(=O\)c\d.*C\(=O\)c\d|C\(=O\)CC\(=O\)/,
+    matchFn: (s) => {
+      // Strip simple ester/acid carbonyls (OC(=O) / C(=O)O) so drugs like Aspirin do not false-positive as quinones
+      const stripped = s.replace(/OC\(=O\)|C\(=O\)O/g, '');
+      return /C\(=O\)C=CC\(=O\)|C\(=O\)c\d.*C\(=O\)c\d|C\(=O\)CC\(=O\)|C\(=O\).*C\(=O\)c/.test(stripped);
+    },
+    severity: 'MODERATE',
+    patternHint: 'Quinone / Anthraquinone / β-Diketone',
+    impact: 'Redox-cycling & reactive oxygen species (ROS) cardiotoxicity potential.',
+  },
+  {
+    id: 'amine_ar',
+    name: 'Primary Aromatic Amine / Aniline',
+    regex: /Nc1ccc|c1ccc\(N\)|c1ccccc1N/,
+    matchFn: (s) => {
+      // Exclude acetanilide/benzanilide amides (C(=O)N-aryl) such as Acetaminophen
+      const noAmide = s.replace(/C\(=O\)N[cC]/g, 'C(=O)_AMIDE_');
+      return /(?:^|[^A-Za-z_])Nc\d+ccc|c\d+ccc\(N\)|c\d+ccccc\d+N/.test(noAmide);
+    },
+    severity: 'MODERATE',
+    patternHint: 'Free Ar-NH2',
+    impact: 'CYP activation may produce mutagenic hydroxylamines (amides excluded).',
+  },
   { id: 'halogen', name: 'Polyhalogenated Motif', regex: /(Cl.*Cl)|(Br.*Br)|(F.*F.*F)/i, severity: 'LOW', patternHint: 'Multi-Halogen', impact: 'Higher lipophilicity, bioaccumulation & ecotoxicity persistence.' },
   { id: 'metal', name: 'Metal / Heavy-Element Core', regex: /\[(Ag|Au|Cu|Zn|Fe|Pt|Cd|Pb|Hg|As)\]/, severity: 'HIGH', patternHint: '[Metal]', impact: 'ROS generation, ion-leaching & long-term renal/hepatic accumulation.' },
   { id: 'hydrazine', name: 'Hydrazine / Azo Linkage', regex: /NN|N=N/, severity: 'HIGH', patternHint: '-N-N- / -N=N-', impact: 'Hepatotoxicity & potential mutagenic cleavage product alert.' },
@@ -208,7 +242,8 @@ export function scanSmilesAlerts(smiles: string): StructuralAlertHit[] {
   const s = smiles || '';
   const hits: StructuralAlertHit[] = [];
   for (const rule of STRUCTURAL_ALERTS) {
-    if (rule.regex.test(s)) {
+    const matched = rule.matchFn ? rule.matchFn(s) : rule.regex.test(s);
+    if (matched && !(rule.exclude && rule.exclude.test(s))) {
       hits.push({ id: rule.id, name: rule.name, severity: rule.severity, patternHint: rule.patternHint, impact: rule.impact });
     }
   }
@@ -364,7 +399,9 @@ export function evaluateModule4Toxicity(params: {
   const modAlertCount = alerts.filter((a) => a.severity === 'MODERATE').length;
   const hasMetal = alerts.some((a) => a.id === 'metal');
   const hasMichael = alerts.some((a) => a.id === 'michael');
-  const hasNitroOrEpox = alerts.some((a) => a.id === 'nitro_ar' || a.id === 'epoxide' || a.id === 'hydrazine');
+  const hasNitroOrEpox = alerts.some(
+    (a) => a.id === 'nitro_ar' || a.id === 'epoxide' || a.id === 'hydrazine' || a.id === 'dihydrofuran_epox'
+  );
   const isAmine = /N/.test(s);
   const aromaticRings = (s.match(/c1|c2|c3/g) || []).length;
   const approxLogP = 1.6 + aromaticRings * 0.75 + (s.match(/Cl|Br|F/g) || []).length * 0.45 - (s.match(/O|N/g) || []).length * 0.14;
@@ -514,6 +551,7 @@ export function evaluateModule4Toxicity(params: {
     : nano.exposureDuration === 'SUBACUTE' ? 3
     : 0;
   const doseBurden = mgPerKgDay > 0 ? Math.min(20, Math.round(Math.log10(1 + mgPerKgDay) * 11)) : 0;
+  const overdosePenalty = mgPerKgDay >= 500 ? 28 : mgPerKgDay >= 200 ? 18 : mgPerKgDay >= 70 ? 10 : 0;
   const exposureAdj = Math.max(0, doseBurden + freqAdj + durAdj);
 
   // Deterministic Risk Contributor Breakdown (%)
@@ -535,7 +573,7 @@ export function evaluateModule4Toxicity(params: {
     lung: { api: respiScore, formulated: clamp(respiScore + (route === 'INHALATION' && !nano.biodegradable ? 24 : 0) + (ivLike && isNano && nano.particleSizeNm > 500 ? 28 : 0)) },
   };
 
-  const rawComposite = wApi + wExc + wNano + exposureAdj * 0.45;
+  const rawComposite = wApi + wExc + wNano + exposureAdj * 0.45 + overdosePenalty;
   const severeNanoFloor = isNano && !nano.biodegradable && (hasMetal || route === 'INHALATION') ? Math.round(nanoRiskScore * 0.8) : 0;
   const compositeRiskScore = clamp(Math.max(rawComposite, severeNanoFloor));
 
