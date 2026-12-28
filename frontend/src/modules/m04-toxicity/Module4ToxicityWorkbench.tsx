@@ -13,7 +13,6 @@ import {
   Plus,
   Search,
   ShieldAlert,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import type { ExperimentLedger, ToxicityAlert } from '../../types/experiment';
@@ -35,11 +34,17 @@ import {
   EXCIPIENT_CATALOG,
   EXTENDED_CARRIER_LIBRARY,
   getRouteMeta,
-  MODULE4_PRESETS,
   ROUTE_CATALOG,
   type ExtendedCarrierProfile,
 } from './toxicityEngine';
 import { exportAcademicResultPDF } from '../../utils/exporters';
+import {
+  guessExcipientCategory,
+  searchLiveCompounds,
+  searchLiveNanoCarrier,
+  type LiveCarrierResult,
+  type LiveCompoundHit,
+} from './liveSearchEngine';
 
 interface Module4ToxicityWorkbenchProps {
   ledger: ExperimentLedger;
@@ -109,41 +114,43 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
     return { runId: run.run_id, hergDg, bestDg };
   }, [ledger.module3_runs, ledger.locked_m3_run_id, ledger.active_m3_run_id]);
 
-  const [linkedMolId, setLinkedMolId] = useState<string>(m2Mol?.mol_id || 'L-1');
+  const savedM4 = ledger.module4_assessment || null;
+
+  const [linkedMolId, setLinkedMolId] = useState<string>(savedM4?.linked_mol_id || m2Mol?.mol_id || '');
   const [moleculeName, setMoleculeName] = useState<string>(
-    m2Mol?.identity?.common_name || ledger.molecule_name || 'Curcumin'
+    savedM4?.molecule_name || m2Mol?.identity?.common_name || ''
   );
   const [smiles, setSmiles] = useState<string>(
-    m2Mol?.identity?.canonical_smiles ||
-      ledger.m2?.smiles ||
-      'COc1cc(/C=C/C(=O)CC(=O)/C=C/c2ccc(O)c(OC)c2)ccc1O'
+    savedM4?.smiles || m2Mol?.identity?.canonical_smiles || ''
   );
   const [apiSearch, setApiSearch] = useState<string>('');
   const [searchingApi, setSearchingApi] = useState<boolean>(false);
+  const [apiHits, setApiHits] = useState<LiveCompoundHit[]>([]);
 
-  const [route, setRoute] = useState<AdministrationRoute>('ORAL');
-  const [nano, setNano] = useState<NanoConfig>({
-    carrierType: 'SLN',
-    customCarrierName: '',
-    particleSizeNm: 148,
-    pdi: 0.19,
-    zetaPotentialMv: -24,
-    pegylated: false,
-    biodegradable: true,
-    dailyApiDoseMg: 250,
-    dosingFrequency: 'QD',
-    exposureDuration: 'SUBACUTE',
-    patientWeightKg: 70,
-  });
-  const [excipients, setExcipients] = useState<FormulationExcipient[]>([
-    buildExcipientInstance('compritol', 4.0, 250, 'ORAL'),
-    buildExcipientInstance('poloxamer188', 1.2, 250, 'ORAL'),
-    buildExcipientInstance('lecithin', 1.5, 250, 'ORAL'),
-  ]);
+  const [route, setRoute] = useState<AdministrationRoute>(savedM4?.route || 'ORAL');
+  const [nano, setNano] = useState<NanoConfig>(
+    savedM4?.nano || {
+      carrierType: 'NONE_FREE_API',
+      customCarrierName: '',
+      particleSizeNm: 140,
+      pdi: 0.2,
+      zetaPotentialMv: -15,
+      pegylated: false,
+      biodegradable: true,
+      dailyApiDoseMg: 100,
+      dosingFrequency: 'QD',
+      exposureDuration: 'SUBACUTE',
+      patientWeightKg: 70,
+    }
+  );
+  const [excipients, setExcipients] = useState<FormulationExcipient[]>(savedM4?.excipients || []);
   const [excFilter, setExcFilter] = useState<string>('');
   const [searchingExc, setSearchingExc] = useState<boolean>(false);
+  const [excHits, setExcHits] = useState<LiveCompoundHit[]>([]);
   const [addExcId, setAddExcId] = useState<string>('tween80');
   const [carrierSearch, setCarrierSearch] = useState<string>('');
+  const [searchingCarrier, setSearchingCarrier] = useState<boolean>(false);
+  const [liveCarrierResult, setLiveCarrierResult] = useState<LiveCarrierResult | null>(null);
   const [selectedExtCarrierNote, setSelectedExtCarrierNote] = useState<string | null>(null);
   const [showCustomForm, setShowCustomForm] = useState<boolean>(false);
   const [customDraft, setCustomDraft] = useState({
@@ -237,29 +244,39 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
   const doseMgKg = (nano.dailyApiDoseMg / Math.max(10, nano.patientWeightKg || 70)).toFixed(2);
   const stepIdx = STEP_ORDER.indexOf(leftTab);
 
-  // Live PubChem name search -> Canonical SMILES auto-fill
+  // Live PubChem + ChEMBL name search -> SMILES auto-fill (fixes PubChem CanonicalSMILES rename)
   const handlePubChemSearch = async () => {
     const q = apiSearch.trim();
     if (!q) return;
     setSearchingApi(true);
     setBanner(null);
+    setApiHits([]);
     try {
-      const resp = await fetch(
-        `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(q)}/property/CanonicalSMILES,IUPACName/JSON`
+      const hits = await searchLiveCompounds(q);
+      if (hits.length === 0) {
+        setBanner(`No live match found for "${q}" in PubChem or ChEMBL — try another synonym or paste SMILES manually.`);
+        return;
+      }
+      setApiHits(hits);
+      const best = hits[0];
+      setMoleculeName(best.name);
+      if (best.smiles) setSmiles(best.smiles);
+      setLinkedMolId(`${best.source}:${best.sourceId}`);
+      setBanner(
+        `Found ${hits.length} live hit(s) for "${q}" — loaded "${best.name}" (${best.sourceId}${best.mw !== '—' ? `, MW ${best.mw}` : ''}).`
       );
-      if (!resp.ok) throw new Error('Compound not found in PubChem.');
-      const data = await resp.json();
-      const prop = data?.PropertyTable?.Properties?.[0];
-      if (!prop?.CanonicalSMILES) throw new Error('No canonical SMILES returned.');
-      setMoleculeName(q);
-      setSmiles(prop.CanonicalSMILES);
-      setLinkedMolId('PUBCHEM');
-      setBanner(`Loaded "${q}" canonical SMILES from PubChem (${prop.CanonicalSMILES.slice(0, 28)}…).`);
     } catch (err) {
-      setBanner(err instanceof Error ? err.message : 'PubChem lookup failed — paste SMILES manually.');
+      setBanner(err instanceof Error ? err.message : 'Live lookup failed — paste SMILES manually.');
     } finally {
       setSearchingApi(false);
     }
+  };
+
+  const applyLiveApiHit = (hit: LiveCompoundHit) => {
+    setMoleculeName(hit.name);
+    if (hit.smiles) setSmiles(hit.smiles);
+    setLinkedMolId(`${hit.source}:${hit.sourceId}`);
+    setBanner(`Selected live API "${hit.name}" (${hit.sourceId}${hit.formula !== '—' ? ` · ${hit.formula}` : ''}).`);
   };
 
   const applyModule2Ligand = (molId: string) => {
@@ -269,19 +286,6 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
     setMoleculeName(found.identity?.common_name || found.mol_id);
     setSmiles(found.identity?.canonical_smiles || '');
     setBanner(`Synced ${found.mol_id} (${found.identity?.common_name || 'Ligand'}) from Module 2.`);
-  };
-
-  const applyPreset = (presetId: string) => {
-    const p = MODULE4_PRESETS.find((x) => x.id === presetId);
-    if (!p) return;
-    setMoleculeName(p.name);
-    setSmiles(p.smiles);
-    setRoute(p.route);
-    setNano({ ...p.nano, dosingFrequency: 'QD', exposureDuration: 'SUBACUTE', patientWeightKg: 70 });
-    setExcipients(p.excipientIds.map((e) => buildExcipientInstance(e.id, e.conc, p.nano.dailyApiDoseMg, p.route)));
-    setLinkedMolId(p.id === 'curcumin_sln' ? m2Mol?.mol_id || 'L-1' : 'PRESET');
-    setSoloTargetId(null);
-    setBanner(`Loaded scenario: ${p.label}`);
   };
 
   const addExcipient = () => {
@@ -434,91 +438,128 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
     setBanner(`Applied "${ext.name}" physics profile (${ext.sizeNm} nm, ${ext.zetaMv >= 0 ? '+' : ''}${ext.zetaMv} mV, PDI ${ext.pdi}).`);
   };
 
-  const handleFindCarrier = () => {
-    const q = carrierSearch.trim();
-    if (!q) return;
-    if (matchingExtendedCarriers.length > 0) {
-      applyExtendedCarrier(matchingExtendedCarriers[0]);
-      return;
-    }
-    if (matchingBuiltInCarriers.length > 0) {
-      const ct = matchingBuiltInCarriers[0];
-      setNano((n) => ({
-        ...n,
-        carrierType: ct,
-        customCarrierName: '',
-        biodegradable: CARRIER_META[ct].biodegradableDefault,
-      }));
-      setSelectedExtCarrierNote(null);
-      setBanner(`Selected built-in approach: ${CARRIER_META[ct].label}.`);
-      return;
-    }
-    // Any novel/literature carrier not yet listed becomes a Custom Carrier with exact name
+  const applyLiveCarrierResult = (res: LiveCarrierResult) => {
     setNano((n) => ({
       ...n,
-      carrierType: 'CUSTOM_CARRIER',
-      customCarrierName: q,
+      carrierType: res.baseType,
+      customCarrierName: res.query,
+      particleSizeNm: res.suggestedSizeNm,
+      pdi: res.suggestedPdi,
+      zetaPotentialMv: res.suggestedZetaMv,
+      pegylated: res.suggestedPegylated,
+      biodegradable: res.suggestedBiodegradable,
     }));
-    setSelectedExtCarrierNote(`Custom approach "${q}" loaded — adjust particle size, zeta, PDI, PEGylation & biodegradability sliders below.`);
-    setBanner(`Created custom nano/carrier approach "${q}".`);
+    setSelectedExtCarrierNote(res.summaryNote);
+    setBanner(
+      res.hitCount > 0
+        ? `Live carrier "${res.query}" applied — ${res.hitCount.toLocaleString()} Europe PMC safety papers (${res.suggestedSizeNm} nm, ${res.suggestedZetaMv >= 0 ? '+' : ''}${res.suggestedZetaMv} mV).`
+        : `Applied "${res.query}" baseline (${res.suggestedSizeNm} nm, ${res.suggestedZetaMv >= 0 ? '+' : ''}${res.suggestedZetaMv} mV).`
+    );
   };
 
-  const guessExcipientCategory = (name: string): ExcipientCategory => {
-    const s = name.toLowerCase();
-    if (/lipid|glyceryl|stear|lecithin|phospho|cholest|triglycer|oleic|palmit/.test(s)) return 'Lipid';
-    if (/tween|polysorb|span|polox|pluronic|cremophor|kolliphor|lauryl|sds|brij|surfact/.test(s)) return 'Surfactant';
-    if (/plga|peg|pvp|hpmc|chitosan|carbopol|alginate|cellulose|dextran|pva|polymer/.test(s)) return 'Polymer';
-    if (/ethanol|dmso|propylene|glycerol|glycol|benzyl|solvent/.test(s)) return 'Co-solvent';
-    if (/paraben|benzalkon|sorbat|benzoat|edta|preserv/.test(s)) return 'Preservative';
-    if (/tocoph|ascorb|bht|bha|stabiliz|trehalose|sucrose|mannitol/.test(s)) return 'Stabilizer';
-    if (/extract|curcum|piper|quercet|resver|herbal|botan/.test(s)) return 'Herbal Extract';
-    return 'Custom';
+  const handleFindCarrier = async () => {
+    const q = carrierSearch.trim();
+    if (!q) return;
+    setSearchingCarrier(true);
+    setBanner(null);
+    setLiveCarrierResult(null);
+    try {
+      const live = await searchLiveNanoCarrier(q);
+      setLiveCarrierResult(live);
+      applyLiveCarrierResult(live);
+    } finally {
+      setSearchingCarrier(false);
+    }
+  };
+
+  const addLiveExcipientHit = (hit: LiveCompoundHit) => {
+    const exists = excipients.some(
+      (e) => e.name.toLowerCase() === hit.name.toLowerCase() || (hit.smiles && e.smiles === hit.smiles)
+    );
+    if (exists) {
+      setBanner(`"${hit.name}" is already in your formulation.`);
+      return;
+    }
+    const id = `${hit.id}_${Date.now().toString().slice(-4)}`;
+    const item = evaluateCustomExcipient(
+      {
+        id,
+        name: hit.name,
+        category: hit.categoryGuess,
+        concentrationPct: 1.0,
+        dailyDoseMg: Math.max(1, Math.round(nano.dailyApiDoseMg * 0.1)),
+        fdaIidStatus: hit.maxPhase && Number(hit.maxPhase.replace(/[^0-9.]/g, '')) >= 4 ? 'FDA-IID' : 'NOVEL',
+        riskLevel: 'MODERATE',
+        hemolysisRisk: /lauryl|sds|sls|cremophor|tween|polysorb|cationic|chitosan|bak|benzalkon/i.test(hit.name),
+        carpaRisk: /tween|polysorb|cremophor|peg|kolliphor/i.test(hit.name),
+        irritationNote: `Live-fetched from ${hit.source} (${hit.sourceId}${hit.formula !== '—' ? ` · ${hit.formula}` : ''}${hit.mw !== '—' ? ` · MW ${hit.mw}` : ''}).`,
+        maxOralMgHint: 500,
+        maxIvMgHint: 50,
+        isCustom: true,
+        smiles: hit.smiles,
+        biodegradable: !/silver|gold|silica|iron|titanium|zinc oxide|metal/i.test(hit.name),
+      },
+      route,
+      nano.dailyApiDoseMg
+    );
+    setExcipients((prev) => [...prev, item]);
+    setBanner(`Added live excipient "${hit.name}" (${hit.sourceId}) — adjust amount slider below.`);
   };
 
   const handleFindExcipient = async () => {
     const q = excFilter.trim();
     if (!q) return;
-    if (filteredCatalog.length > 0 && filteredCatalog.some((p) => p.name.toLowerCase().includes(q.toLowerCase()))) {
-      const exact = filteredCatalog[0];
-      setAddExcId(exact.id);
-      setBanner(`Found "${exact.name}" in built-in catalog — click Add to include it.`);
-      return;
-    }
     setSearchingExc(true);
     setBanner(null);
-    const guessedCat = guessExcipientCategory(q);
+    setExcHits([]);
     try {
-      const resp = await fetch(
-        `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(q)}/property/CanonicalSMILES,IUPACName/JSON`
-      );
-      if (!resp.ok) throw new Error('Not in PubChem small-molecule index');
-      const data = await resp.json();
-      const prop = data?.PropertyTable?.Properties?.[0];
-      const foundSmiles = prop?.CanonicalSMILES || '';
-      setCustomDraft((d) => ({
-        ...d,
-        name: q,
-        category: guessedCat,
-        smiles: foundSmiles,
-      }));
-      setShowCustomForm(true);
-      setBanner(
-        foundSmiles
-          ? `Found "${q}" in PubChem (${guessedCat}) with SMILES — review flags below & click Add Custom Ingredient.`
-          : `Opened custom creator for "${q}" (${guessedCat}) — no SMILES returned.`
-      );
+      const hits = await searchLiveCompounds(q);
+      setExcHits(hits);
+      if (hits.length > 0) {
+        setBanner(`Fetched ${hits.length} live ingredient match(es) from PubChem / ChEMBL for "${q}". Click + Add Live below.`);
+      } else {
+        const guessedCat = guessExcipientCategory(q);
+        setCustomDraft((d) => ({ ...d, name: q, category: guessedCat, smiles: '' }));
+        setShowCustomForm(true);
+        setBanner(`No small-molecule match found for "${q}" in PubChem/ChEMBL (likely a polymer/blend). Opened Custom Creator pre-filled.`);
+      }
     } catch {
-      setCustomDraft((d) => ({
-        ...d,
-        name: q,
-        category: guessedCat,
-        smiles: '',
-      }));
+      const guessedCat = guessExcipientCategory(q);
+      setCustomDraft((d) => ({ ...d, name: q, category: guessedCat, smiles: '' }));
       setShowCustomForm(true);
-      setBanner(`"${q}" is not in the quick catalog or PubChem small-molecule index (likely a polymer/blend). Pre-filled Custom Ingredient Creator below.`);
+      setBanner(`Live search unavailable — opened Custom Creator pre-filled for "${q}".`);
     } finally {
       setSearchingExc(false);
     }
+  };
+
+  const clearWorkbench = () => {
+    setLinkedMolId('');
+    setMoleculeName('');
+    setSmiles('');
+    setApiSearch('');
+    setApiHits([]);
+    setCarrierSearch('');
+    setLiveCarrierResult(null);
+    setSelectedExtCarrierNote(null);
+    setExcFilter('');
+    setExcHits([]);
+    setExcipients([]);
+    setSoloTargetId(null);
+    setNano({
+      carrierType: 'NONE_FREE_API',
+      customCarrierName: '',
+      particleSizeNm: 140,
+      pdi: 0.2,
+      zetaPotentialMv: -15,
+      pegylated: false,
+      biodegradable: true,
+      dailyApiDoseMg: 100,
+      dosingFrequency: 'QD',
+      exposureDuration: 'SUBACUTE',
+      patientWeightKg: 70,
+    });
+    setBanner('Cleared Module 4 workspace — search live API, nano carrier, and excipients.');
   };
 
   const radarData = [
@@ -569,23 +610,25 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
           <button type="button" onClick={exportJSON} className="flex items-center gap-1 px-2 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] hover:border-[#F5A623] hover:text-[#F5A623]" title="Export full Module 4 JSON record">
             <Download className="w-3 h-3" /> JSON
           </button>
+          <button type="button" onClick={clearWorkbench} className="flex items-center gap-1 px-2 py-1 border border-rose-500/40 bg-rose-950/35 text-rose-200 hover:border-rose-400" title="Clear all loaded API, carrier & excipient data to start fresh">
+            <Trash2 className="w-3 h-3" /> Clear
+          </button>
           <button type="button" onClick={lockToLedger} className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] border border-[#f9c870] font-bold hover:bg-[#ffb73a]" title="Lock complete toxicity profile to ledger for Modules 5–19 & PDF">
             <Lock className="w-3 h-3" /> Lock Profile
           </button>
         </div>
       </div>
 
-      {/* Scenario Preset Bar + Mode Toggle */}
+      {/* Live Engine Status + Mode Toggle */}
       <div className="ws-panel px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[#788b9e] flex items-center gap-1 mr-1">
-            <Sparkles className="w-3 h-3 text-[#F5A623]" /> SCENARIOS:
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 border border-emerald-500/40 bg-emerald-950/40 text-emerald-300 text-[9px] font-semibold">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            LIVE ENGINE: PubChem · ChEMBL · Europe PMC
           </span>
-          {MODULE4_PRESETS.map((p) => (
-            <button key={p.id} type="button" onClick={() => applyPreset(p.id)} className="px-2 py-0.5 border border-[#263340] bg-[#0e151d] text-[#c8d6e3] hover:border-[#F5A623] hover:text-[#F5A623]" title={`Load ${p.label} benchmark formulation`}>
-              {p.label}
-            </button>
-          ))}
+          <span className="text-[#8fa9b3] text-[9px]">
+            {moleculeName ? `Active API: ${moleculeName}` : 'No API loaded — search live in Step 1'} · {excipients.length} excipient(s)
+          </span>
         </div>
         <div className="flex items-center gap-1">
           <button type="button" onClick={() => setSoloTargetId(null)} className={`px-2 py-0.5 border text-[9px] ${!soloTargetId ? 'border-[#F5A623] bg-[#2D1F0B] text-[#F5A623] font-bold' : 'border-[#263340] bg-[#0b1117] text-slate-300'}`} title="Evaluate complete assembled formulation">
@@ -695,11 +738,31 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                       disabled={searchingApi}
                       onClick={handlePubChemSearch}
                       className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870] disabled:opacity-50"
-                      title="Resolve canonical SMILES from PubChem"
+                      title="Fetch live canonical SMILES from PubChem & ChEMBL"
                     >
-                      <Search className="w-3 h-3" /> {searchingApi ? '…' : 'Find'}
+                      <Search className="w-3 h-3" /> {searchingApi ? 'Live…' : 'Find'}
                     </button>
                   </div>
+                  {apiHits.length > 0 && (
+                    <div className="mt-1.5 space-y-1 max-h-[125px] overflow-y-auto border border-cyan-500/35 bg-[#070e14] p-1.5">
+                      {apiHits.map((hit) => (
+                        <button
+                          key={hit.id}
+                          type="button"
+                          onClick={() => applyLiveApiHit(hit)}
+                          className="w-full text-left px-2 py-1 border border-[#223240] bg-[#0b131b] hover:border-[#F5A623] flex items-center justify-between gap-2 text-[9px]"
+                        >
+                          <div className="min-w-0 truncate">
+                            <span className="text-[#e4ebf2] font-semibold">{hit.name}</span>
+                            <span className="text-[#788b9e] ml-1.5">{hit.formula !== '—' ? hit.formula : ''} {hit.mw !== '—' ? `· MW ${hit.mw}` : ''}</span>
+                          </div>
+                          <span className={`px-1 py-0.5 text-[7.5px] border shrink-0 ${hit.source === 'PUBCHEM' ? 'border-emerald-500/50 text-emerald-300' : 'border-cyan-500/50 text-cyan-300'}`}>
+                            {hit.source}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -762,13 +825,44 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                     />
                     <button
                       type="button"
+                      disabled={searchingCarrier}
                       onClick={handleFindCarrier}
-                      className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870]"
-                      title="Find and apply matching carrier behavior profile (or create custom carrier)"
+                      className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870] disabled:opacity-50"
+                      title="Fetch live Europe PMC safety literature & carrier physics profile"
                     >
-                      <Search className="w-3 h-3" /> Find
+                      <Search className="w-3 h-3" /> {searchingCarrier ? 'Live…' : 'Find'}
                     </button>
                   </div>
+                  {liveCarrierResult && (
+                    <div className="mt-1.5 p-2 border border-emerald-500/40 bg-[#071a1d] space-y-1.5 text-[9px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-emerald-300 font-semibold truncate">
+                          {liveCarrierResult.query} · {liveCarrierResult.hitCount.toLocaleString()} live papers
+                        </span>
+                        <span className="px-1 py-0.5 text-[7.5px] border border-emerald-500/50 text-emerald-200 shrink-0">
+                          {liveCarrierResult.source === 'EUROPE_PMC_LIVE' ? 'LIVE' : 'FALLBACK'}
+                        </span>
+                      </div>
+                      {liveCarrierResult.riskSignals.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {liveCarrierResult.riskSignals.map((sig) => (
+                            <span key={sig} className="px-1.5 py-0.5 text-[7.5px] border border-[#2b4052] bg-[#0b151e] text-cyan-200">
+                              {sig}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {liveCarrierResult.papers.length > 0 && (
+                        <div className="space-y-0.5 pt-1 border-t border-[#16343c] max-h-[76px] overflow-y-auto">
+                          {liveCarrierResult.papers.slice(0, 3).map((p, i) => (
+                            <div key={`${p.pmid}_${i}`} className="text-[8px] text-[#9cb7c0] truncate">
+                              <span className="text-[#F5A623]">[{p.year}]</span> {p.title}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {carrierSearch.trim() && (
                     <div className="mt-1.5 space-y-1 max-h-[120px] overflow-y-auto border border-[#263340] bg-[#070d12] p-1.5">
                       {matchingExtendedCarriers.map((ext) => (
@@ -901,11 +995,11 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                   Step 3 · Add Excipients &amp; Scroll Amount
                 </div>
                 <div>
-                  <label className="text-[#788b9e] block text-[8.5px] mb-1">FIND ANY EXCIPIENT (CATALOG + LIVE PUBCHEM SMILES)</label>
+                  <label className="text-[#788b9e] block text-[8.5px] mb-1">FIND ANY EXCIPIENT LIVE (PUBCHEM + CHEMBL ENGINE)</label>
                   <div className="flex gap-1.5">
                     <input
                       type="text"
-                      placeholder="e.g., Tween 80, Propylene Glycol, Kolliphor, Tocopherol…"
+                      placeholder="e.g., Polysorbate 80, Propylene Glycol, Tocopherol, Lecithin…"
                       value={excFilter}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -917,18 +1011,58 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                       }}
                       onKeyDown={(e) => e.key === 'Enter' && handleFindExcipient()}
                       className="flex-1 px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] focus:border-[#F5A623] focus:outline-none text-[9.5px]"
-                      title="Search built-in excipients or query PubChem for any pharmaceutical ingredient SMILES"
+                      title="Search PubChem & ChEMBL live for any pharmaceutical excipient or ingredient"
                     />
                     <button
                       type="button"
                       disabled={searchingExc}
                       onClick={handleFindExcipient}
                       className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870] disabled:opacity-50"
-                      title="Find excipient in catalog or fetch canonical SMILES from PubChem"
+                      title="Fetch live matches & SMILES from PubChem + ChEMBL"
                     >
-                      <Search className="w-3 h-3" /> {searchingExc ? '…' : 'Find'}
+                      <Search className="w-3 h-3" /> {searchingExc ? 'Live…' : 'Find'}
                     </button>
                   </div>
+                  {excHits.length > 0 && (
+                    <div className="mt-1.5 space-y-1 max-h-[150px] overflow-y-auto border border-cyan-500/40 bg-[#070f15] p-1.5">
+                      {excHits.map((hit) => (
+                        <div key={hit.id} className="px-2 py-1.5 border border-[#223240] bg-[#0b131b] flex items-center justify-between gap-2 text-[9px]">
+                          <div className="min-w-0">
+                            <div className="text-[#e4ebf2] font-semibold truncate">
+                              {hit.name}
+                              <span className={`ml-1.5 px-1 py-0.5 text-[7px] border ${hit.source === 'PUBCHEM' ? 'border-emerald-500/50 text-emerald-300' : 'border-cyan-500/50 text-cyan-300'}`}>
+                                {hit.source}
+                              </span>
+                            </div>
+                            <div className="text-[#788b9e] text-[8px] truncate">
+                              {hit.categoryGuess} {hit.formula !== '—' ? `· ${hit.formula}` : ''} {hit.mw !== '—' ? `· MW ${hit.mw}` : ''} {hit.smiles ? `· ${hit.smiles.slice(0, 22)}…` : ''}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => addLiveExcipientHit(hit)}
+                              className="px-1.5 py-0.5 bg-emerald-600 text-white font-bold text-[8px] hover:bg-emerald-500"
+                              title="Add this live compound directly to your formulation"
+                            >
+                              + Add Live
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCustomDraft((d) => ({ ...d, name: hit.name, category: hit.categoryGuess, smiles: hit.smiles }));
+                                setShowCustomForm(true);
+                              }}
+                              className="px-1 py-0.5 border border-[#2b4052] text-cyan-200 text-[8px] hover:border-[#F5A623]"
+                              title="Edit flags & dose before adding"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div className="flex gap-1.5">
                   <select value={addExcId} onChange={(e) => setAddExcId(e.target.value)} className="flex-1 px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] text-[9.5px]">
