@@ -529,6 +529,7 @@ export interface ExperimentLedger {
   m4: ToxicityAlert[];
   module4_assessment?: import('./module4').Module4Assessment;
   m5: { mw: number; baselineMgMl: number; entries: SolubilityEntry[] };
+  module5_assessment?: import('./module5').Module5Assessment;
   m6: CompatibilityRow[];
   m7: DoeData;
   m8: NanoBatchData;

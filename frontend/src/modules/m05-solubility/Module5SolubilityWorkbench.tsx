@@ -1,0 +1,904 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Beaker,
+  CheckCircle2,
+  Download,
+  FileText,
+  FlaskConical,
+  Lock,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import type { ExperimentLedger, SolubilityEntry } from '../../types/experiment';
+import type {
+  AmountUnit,
+  CalibrationMode,
+  IonizableType,
+  LiteratureSolubilityHit,
+  Module5Assessment,
+  PhysicalState,
+  SampleCategory,
+  SimulatorInputs,
+  SolubilityMethod,
+  SolventSelection,
+  WetLabProtocol,
+  WetLabSampleRow,
+} from '../../types/module5';
+import {
+  computeWetLabFit,
+  DEFAULT_SOLVENTS,
+  evaluateWetLabSample,
+  parseWetLabProtocol,
+  runSolubilitySimulation,
+  searchLiveSolubilityLiterature,
+  SOLUBILITY_METHODS,
+  SOLVENT_CATALOG,
+} from './solubilityEngine';
+import { exportAcademicResultPDF } from '../../utils/exporters';
+
+interface Module5SolubilityWorkbenchProps {
+  ledger: ExperimentLedger;
+  manualId?: string;
+  updateLedger: (updater: (prev: ExperimentLedger) => ExperimentLedger) => void;
+}
+
+type M5Section = 'simulator' | 'wetlab' | 'compare';
+
+const AMOUNT_UNITS: AmountUnit[] = ['mg', 'g', 'ug', 'mL', 'uL'];
+
+const fmtNum = (n: number, dec = 3) => {
+  if (!Number.isFinite(n)) return '—';
+  if (n > 0 && n < 0.001) return n.toExponential(2);
+  if (n >= 1000) return n.toFixed(1);
+  return n.toFixed(dec);
+};
+
+export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProps> = ({
+  ledger,
+  manualId = 'MAN-2026-01',
+  updateLedger,
+}) => {
+  const m2List = ledger.module2_molecules || [];
+  const m2Mol = useMemo(
+    () =>
+      m2List.find((m) => m.mol_id === ledger.locked_mol_id) ||
+      m2List.find((m) => m.mol_id === ledger.active_mol_id) ||
+      m2List[0] ||
+      null,
+    [m2List, ledger.locked_mol_id, ledger.active_mol_id]
+  );
+  const m4 = ledger.module4_assessment || null;
+  const saved = ledger.module5_assessment || null;
+
+  const [section, setSection] = useState<M5Section>('simulator');
+  const [banner, setBanner] = useState<string | null>(null);
+  const [searchingLit, setSearchingLit] = useState(false);
+  const [litHits, setLitHits] = useState<LiteratureSolubilityHit[]>(saved?.literature_hits || []);
+
+  const [inputs, setInputs] = useState<SimulatorInputs>(
+    saved?.sim_inputs || {
+      method: 'SHAKE_FLASK',
+      sampleCategory: m4?.nano?.carrierType && m4.nano.carrierType !== 'NONE_FREE_API' ? 'NANO_FORMULA' : 'API',
+      sampleName: m2Mol?.identity?.common_name || m4?.molecule_name || ledger.molecule_name || 'Curcumin',
+      smiles: m2Mol?.identity?.canonical_smiles || m4?.smiles || ledger.m2?.smiles || '',
+      physicalState: 'SOLID',
+      sampleAmount: 100,
+      sampleAmountUnit: 'mg',
+      mw: Number(ledger.m5?.mw || m2Mol?.props?.mw || 368.38),
+      logP: Number(m2Mol?.props?.clogp ?? 3.2),
+      meltingPointC: 183,
+      pka1: 8.4,
+      pka2: 9.9,
+      ionizableType: 'WEAK_ACID',
+      tempC: 37,
+      pressureAtm: 1,
+      contactTimeH: 24,
+      doseMg: Number(m4?.nano?.dailyApiDoseMg || 100),
+      porosityPct: 35,
+      densityGcm3: 1.25,
+      enthalpyKjMol: 20,
+      nanoParticleSizeNm: Number(m4?.nano?.particleSizeNm || 150),
+      carrierName: m4?.nano?.customCarrierName || m4?.nano?.carrierType || 'SLN',
+      solvents: DEFAULT_SOLVENTS,
+    }
+  );
+
+  const [addSolventId, setAddSolventId] = useState<string>('fassif');
+  const [customSolvent, setCustomSolvent] = useState({ name: '', ph: 6.8, sigma: 0.5, volumeMl: 100 });
+  const [showCustomSolvent, setShowCustomSolvent] = useState(false);
+
+  const [protocol, setProtocol] = useState<WetLabProtocol>(
+    saved?.wet_lab_protocol || {
+      method: 'SHAKE_FLASK',
+      rawDescription: '',
+      calibrationMode: 'CURVE_OLS',
+      wavelengthNm: 425,
+      pathLengthCm: 1.0,
+      molarAbsorptivity: 55000,
+      specificA1Pct: 1490,
+      equilibrationTimeH: 24,
+      shakingRpm: 150,
+      tempC: 37,
+      separation: '0.45 µm syringe filter',
+      filterUm: 0.45,
+      defaultBlankAbs: 0.012,
+      defaultDilutionFactor: 50,
+      standards: [
+        { id: 'st1', concMgMl: 0.002, abs: 0.148 },
+        { id: 'st2', concMgMl: 0.004, abs: 0.296 },
+        { id: 'st3', concMgMl: 0.006, abs: 0.441 },
+        { id: 'st4', concMgMl: 0.008, abs: 0.592 },
+        { id: 'st5', concMgMl: 0.01, abs: 0.734 },
+      ],
+    }
+  );
+
+  const [rawSamples, setRawSamples] = useState<
+    Array<Omit<WetLabSampleRow, 'measuredMgMl' | 'satMgMl' | 'satUgMl' | 'satMM' | 'pctWv' | 'ppm' | 'uspClass' | 'outsideLinearRange' | 'errorPct'>>
+  >(
+    saved?.wet_lab_samples?.length
+      ? saved.wet_lab_samples.map((s) => ({
+          id: s.id,
+          solventName: s.solventName,
+          phInitial: s.phInitial,
+          phFinal: s.phFinal,
+          tempC: s.tempC,
+          solventVolMl: s.solventVolMl,
+          soluteAmount: s.soluteAmount,
+          soluteUnit: s.soluteUnit,
+          rawAbs: s.rawAbs,
+          blankAbs: s.blankAbs,
+          dilutionFactor: s.dilutionFactor,
+          simMgMl: s.simMgMl,
+        }))
+      : [
+          {
+            id: 'wl1',
+            solventName: 'PBS / SIF (pH 6.8)',
+            phInitial: 6.8,
+            phFinal: 6.78,
+            tempC: 37,
+            solventVolMl: 10,
+            soluteAmount: 50,
+            soluteUnit: 'mg',
+            rawAbs: 0.412,
+            blankAbs: 0.012,
+            dilutionFactor: 5,
+          },
+          {
+            id: 'wl2',
+            solventName: 'Ethanol (99.5%)',
+            phInitial: 7.0,
+            phFinal: 7.0,
+            tempC: 25,
+            solventVolMl: 10,
+            soluteAmount: 200,
+            soluteUnit: 'mg',
+            rawAbs: 0.625,
+            blankAbs: 0.01,
+            dilutionFactor: 100,
+          },
+        ]
+  );
+
+  const sim = useMemo(() => runSolubilitySimulation(inputs), [inputs]);
+  const fit = useMemo(() => computeWetLabFit(protocol), [protocol]);
+
+  const evaluatedSamples: WetLabSampleRow[] = useMemo(() => {
+    return rawSamples.map((rs) => {
+      const matchSim = sim.results.find(
+        (sr) => sr.name.toLowerCase().includes(rs.solventName.toLowerCase().split(' ')[0]) || rs.solventName.toLowerCase().includes(sr.name.toLowerCase().split(' ')[0])
+      );
+      return evaluateWetLabSample({ ...rs, simMgMl: rs.simMgMl ?? matchSim?.predMgMl }, protocol, fit, inputs.mw);
+    });
+  }, [rawSamples, sim.results, protocol, fit, inputs.mw]);
+
+  const handleAddSolvent = () => {
+    const preset = SOLVENT_CATALOG.find((s) => s.id === addSolventId);
+    if (!preset) return;
+    if (inputs.solvents.some((s) => s.id === preset.id)) {
+      setBanner(`"${preset.name}" is already in your solvent panel.`);
+      return;
+    }
+    setInputs((prev) => ({
+      ...prev,
+      solvents: [...prev.solvents, { ...preset, volumeMl: preset.category === 'Aqueous Buffer' ? 250 : 25 }],
+    }));
+    setBanner(`Added solvent "${preset.name}".`);
+  };
+
+  const handleAddCustomSolvent = () => {
+    const nm = customSolvent.name.trim();
+    if (!nm) return;
+    const item: SolventSelection = {
+      id: `custom_sol_${Date.now().toString().slice(-5)}`,
+      name: nm,
+      category: 'Custom',
+      ph: Number(customSolvent.ph) || 7.0,
+      sigmaCosolvent: Number(customSolvent.sigma) || 0,
+      dielectric: 50,
+      densityGml: 1.0,
+      isBuffer: true,
+      volumeMl: Math.max(1, Number(customSolvent.volumeMl) || 100),
+    };
+    setInputs((prev) => ({ ...prev, solvents: [...prev.solvents, item] }));
+    setCustomSolvent({ name: '', ph: 6.8, sigma: 0.5, volumeMl: 100 });
+    setShowCustomSolvent(false);
+    setBanner(`Added custom solvent "${nm}".`);
+  };
+
+  const handleParseProtocol = () => {
+    const parsed = parseWetLabProtocol(protocol.rawDescription);
+    setProtocol((prev) => ({
+      ...prev,
+      method: parsed.method ?? prev.method,
+      tempC: parsed.tempC ?? prev.tempC,
+      equilibrationTimeH: parsed.equilibrationTimeH ?? prev.equilibrationTimeH,
+      shakingRpm: parsed.shakingRpm ?? prev.shakingRpm,
+      defaultDilutionFactor: parsed.defaultDilutionFactor ?? prev.defaultDilutionFactor,
+      wavelengthNm: parsed.wavelengthNm ?? prev.wavelengthNm,
+      filterUm: parsed.filterUm ?? prev.filterUm,
+      separation: parsed.separation ?? prev.separation,
+    }));
+    const bits: string[] = [];
+    if (parsed.method) bits.push(`method=${parsed.method}`);
+    if (parsed.detectedPh != null) bits.push(`pH=${parsed.detectedPh}`);
+    if (parsed.tempC != null) bits.push(`T=${parsed.tempC}°C`);
+    if (parsed.equilibrationTimeH != null) bits.push(`time=${parsed.equilibrationTimeH}h`);
+    if (parsed.defaultDilutionFactor != null) bits.push(`DF=${parsed.defaultDilutionFactor}×`);
+    if (parsed.wavelengthNm != null) bits.push(`λ=${parsed.wavelengthNm}nm`);
+    if (parsed.separation) bits.push(`sep=${parsed.separation}`);
+    setBanner(bits.length ? `Parsed protocol: ${bits.join(' · ')}` : 'No structured parameters detected — adjust fields manually.');
+  };
+
+  const handleLitSearch = async () => {
+    if (!inputs.sampleName.trim()) return;
+    setSearchingLit(true);
+    setBanner(null);
+    const hits = await searchLiveSolubilityLiterature(inputs.sampleName);
+    setLitHits(hits);
+    setSearchingLit(false);
+    setBanner(hits.length ? `Fetched ${hits.length} live solubility references from Europe PMC.` : 'No live solubility references found.');
+  };
+
+  const buildAssessment = (locked = false): Module5Assessment => ({
+    assessment_id: saved?.assessment_id || `SOL-M5-${Date.now().toString().slice(-5)}`,
+    timestamp: new Date().toISOString(),
+    linked_mol_id: m2Mol?.mol_id || ledger.locked_mol_id || 'LIVE',
+    sim_inputs: inputs,
+    intrinsic_aqueous_mg_ml: sim.intrinsicMgMl,
+    bcs_solubility_class: sim.bcsClass,
+    bcs_worst_do: sim.bcsWorstDo,
+    nano_boost_factor: sim.nanoBoostFactor,
+    sim_results: sim.results,
+    ph_curve: sim.phCurve,
+    wet_lab_protocol: protocol,
+    wet_lab_fit: fit,
+    wet_lab_samples: evaluatedSamples,
+    literature_hits: litHits,
+    locked_for_downstream: locked,
+  });
+
+  const buildUpdatedLedger = (locked = true): ExperimentLedger => {
+    const assessment = buildAssessment(locked);
+    const legacyEntries: SolubilityEntry[] = (
+      evaluatedSamples.length > 0
+        ? evaluatedSamples.map((s) => ({
+            id: s.id,
+            medium: `${s.solventName} [Wet-Lab]`,
+            rawConc: Number(s.satMgMl.toFixed(4)),
+            unit: 'mg/mL' as const,
+            mw: inputs.mw,
+            ph: s.phFinal,
+            tempC: s.tempC,
+          }))
+        : sim.results.map((r) => ({
+            id: r.solventId,
+            medium: `${r.name} [Simulated]`,
+            rawConc: Number(r.predMgMl.toFixed(4)),
+            unit: 'mg/mL' as const,
+            mw: inputs.mw,
+            ph: r.ph,
+            tempC: r.tempC,
+          }))
+    );
+    return {
+      ...ledger,
+      m5: {
+        mw: inputs.mw,
+        baselineMgMl: sim.intrinsicMgMl,
+        entries: legacyEntries,
+      },
+      module5_assessment: assessment,
+      updated_at: new Date().toISOString(),
+    };
+  };
+
+  const lockToLedger = () => {
+    const next = buildUpdatedLedger(true);
+    updateLedger(() => next);
+    setBanner(`Locked Module 5 (${sim.bcsClass}) & synced ${next.m5.entries.length} entries to ${ledger.experiment_id} for Modules 6–14.`);
+  };
+
+  const handleExportPDF = () => {
+    const next = buildUpdatedLedger(true);
+    updateLedger(() => next);
+    exportAcademicResultPDF(next);
+    setBanner(`Generated Result PDF with complete Module 5 solubility graphs, BCS Do & calibration R² tables.`);
+  };
+
+  const exportCSV = () => {
+    const rows = [
+      ['Source', 'Solvent / Medium', 'pH', 'Temp C', 'mg/mL', 'ug/mL', 'mM', '% w/v', 'ppm', 'USP Class', 'Do / Error %'],
+      ...sim.results.map((r) => ['Simulated (GSE/HH)', r.name, String(r.ph), String(r.tempC), r.predMgMl.toFixed(4), r.predUgMl.toFixed(2), r.predMM.toFixed(4), r.pctWv.toFixed(4), r.ppm.toFixed(1), r.uspClass, `Do=${r.doseNumberDo.toFixed(2)}`]),
+      ...evaluatedSamples.map((s) => ['Wet-Lab Measured', s.solventName, String(s.phFinal), String(s.tempC), s.satMgMl.toFixed(4), s.satUgMl.toFixed(2), s.satMM.toFixed(4), s.pctWv.toFixed(4), s.ppm.toFixed(1), s.uspClass, s.errorPct != null ? `${s.errorPct.toFixed(1)}%` : '—']),
+    ];
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `19bench_m5_${ledger.experiment_id}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportJSON = () => {
+    const blob = new Blob([JSON.stringify(buildAssessment(false), null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `19bench_m5_${ledger.experiment_id}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Chart calculations: Multi-solvent log10 bar chart
+  const maxLogSol = Math.max(1, ...sim.results.map((r) => Math.log10(Math.max(1e-4, r.predMgMl)) + 4));
+  // Calibration curve SVG coordinates
+  const calPts = protocol.standards.filter((s) => Number.isFinite(s.concMgMl) && Number.isFinite(s.abs));
+  const maxConc = Math.max(0.01, ...calPts.map((p) => p.concMgMl), ...evaluatedSamples.map((s) => s.measuredMgMl));
+  const maxAbs = Math.max(0.5, ...calPts.map((p) => p.abs), ...evaluatedSamples.map((s) => Math.min(1.5, s.rawAbs)));
+
+  return (
+    <div className="bench-module-surface space-y-2.5" data-module="05">
+      {/* Top Telemetry Strip */}
+      <div className="ws-panel px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="px-1.5 py-0.5 border border-[#F5A623]/60 bg-[#2A1D0A] text-[#F5A623] font-bold">05/19</span>
+          <span className="text-[#e4ebf2] font-semibold">Solubility, BCS &amp; Units Workbench</span>
+          <span className="text-[#788b9e]">|</span>
+          <span className="text-cyan-300">{manualId}</span>
+          <span className="text-[#788b9e]">·</span>
+          <span className="text-[#e4ebf2]">{ledger.experiment_id}</span>
+          <span className={`px-1.5 py-0.5 border text-[8.5px] font-bold ${sim.bcsClass.startsWith('HIGH') ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300' : 'border-rose-500/50 bg-rose-950/60 text-rose-300'}`}>
+            BCS: {sim.bcsClass}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={handleExportPDF} className="flex items-center gap-1 px-2 py-1 border border-emerald-500/50 bg-emerald-950/60 text-emerald-200 hover:border-[#F5A623] hover:text-[#F5A623]">
+            <FileText className="w-3 h-3" /> Result PDF
+          </button>
+          <button type="button" onClick={exportCSV} className="flex items-center gap-1 px-2 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] hover:border-[#F5A623]">
+            <Download className="w-3 h-3" /> CSV
+          </button>
+          <button type="button" onClick={exportJSON} className="flex items-center gap-1 px-2 py-1 border border-[#263340] bg-[#10171f] text-[#b5c3d1] hover:border-[#F5A623]">
+            <Download className="w-3 h-3" /> JSON
+          </button>
+          <button type="button" onClick={lockToLedger} className="flex items-center gap-1 px-2.5 py-1 bg-[#F5A623] text-[#101316] border border-[#f9c870] font-bold hover:bg-[#ffb73a]">
+            <Lock className="w-3 h-3" /> Lock &amp; Sync m5
+          </button>
+        </div>
+      </div>
+
+      {/* Section Switcher Bar */}
+      <div className="ws-panel px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono">
+        <div className="flex flex-wrap gap-1.5">
+          {([
+            { id: 'simulator' as M5Section, label: 'Section 1 · In-Silico Simulator (GSE / pH / BCS / Sink)' },
+            { id: 'wetlab' as M5Section, label: `Section 2 · Wet-Lab Analyzer (Abs / Calibration / R²)` },
+            { id: 'compare' as M5Section, label: 'Compare · Simulated vs. Wet-Lab' },
+          ]).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setSection(t.id)}
+              className={`px-2.5 py-1 border flex items-center gap-1.5 ${
+                section === t.id
+                  ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold'
+                  : 'bg-[#10171f] text-[#b5c3d1] border-[#263340] hover:border-[#F5A623]/60'
+              }`}
+            >
+              {t.id === 'simulator' ? <Beaker className="w-3 h-3" /> : t.id === 'wetlab' ? <FlaskConical className="w-3 h-3" /> : <Sparkles className="w-3 h-3" />}
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[8.5px] text-[#8fa9b3]">
+          Solvents: <strong className="text-[#F5A623]">{inputs.solvents.length}</strong> · Wet-Lab Samples: <strong className="text-cyan-300">{rawSamples.length}</strong>
+        </span>
+      </div>
+
+      {banner && (
+        <div className="px-2.5 py-1.5 border border-[#F5A623]/40 bg-[#2A1D0A]/70 text-[#F5A623] text-[9.5px] font-mono flex items-center justify-between gap-2">
+          <span>{banner}</span>
+          <button type="button" onClick={() => setBanner(null)} className="text-xs px-1 hover:text-white">×</button>
+        </div>
+      )}
+
+      {/* SECTION 1: IN-SILICO SIMULATOR */}
+      {section === 'simulator' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+          {/* LEFT INPUTS */}
+          <div className="lg:col-span-5 space-y-2">
+            <div className="ws-panel p-3 space-y-2.5 text-[9.5px] font-mono">
+              <div className="text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                1A · Method, Sample &amp; Physicochemical Inputs
+              </div>
+
+              <div>
+                <label className="text-[#788b9e] block text-[8.5px] mb-1">SOLUBILITY METHOD</label>
+                <select value={inputs.method} onChange={(e) => setInputs((p) => ({ ...p, method: e.target.value as SolubilityMethod }))} className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
+                  {SOLUBILITY_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </select>
+                <div className="text-[8px] text-[#8fa9b3] mt-0.5">{SOLUBILITY_METHODS.find((m) => m.id === inputs.method)?.note}</div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label className="text-[#788b9e] block text-[8.5px] mb-0.5">SAMPLE TYPE</label>
+                  <select value={inputs.sampleCategory} onChange={(e) => setInputs((p) => ({ ...p, sampleCategory: e.target.value as SampleCategory }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
+                    <option value="API">API / Drug</option>
+                    <option value="EXCIPIENT">Excipient</option>
+                    <option value="NANO_FORMULA">Nano Formula (Carrier + API)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[#788b9e] block text-[8.5px] mb-0.5">PHYSICAL STATE</label>
+                  <select value={inputs.physicalState} onChange={(e) => setInputs((p) => ({ ...p, physicalState: e.target.value as PhysicalState }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
+                    <option value="SOLID">Solid / Powder</option>
+                    <option value="SEMISOLID">Semisolid / Gel</option>
+                    <option value="LIQUID">Liquid / Solution</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <div className="col-span-2">
+                  <label className="text-[#788b9e] block text-[8.5px] mb-0.5">SAMPLE NAME</label>
+                  <input type="text" value={inputs.sampleName} onChange={(e) => setInputs((p) => ({ ...p, sampleName: e.target.value }))} className="w-full px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                </div>
+                <div>
+                  <label className="text-[#788b9e] block text-[8.5px] mb-0.5">AMOUNT</label>
+                  <div className="flex gap-1">
+                    <input type="number" min={0} step="any" value={inputs.sampleAmount} onChange={(e) => setInputs((p) => ({ ...p, sampleAmount: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                    <select value={inputs.sampleAmountUnit} onChange={(e) => setInputs((p) => ({ ...p, sampleAmountUnit: e.target.value as AmountUnit }))} className="px-0.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]">
+                      {AMOUNT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <div><label className="text-[#788b9e] block text-[8px]">MW (g/mol)</label><input type="number" step="0.01" value={inputs.mw} onChange={(e) => setInputs((p) => ({ ...p, mw: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div><label className="text-[#788b9e] block text-[8px]">cLogP</label><input type="number" step="0.1" value={inputs.logP} onChange={(e) => setInputs((p) => ({ ...p, logP: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div><label className="text-[#788b9e] block text-[8px]">Tm (°C)</label><input type="number" value={inputs.meltingPointC} onChange={(e) => setInputs((p) => ({ ...p, meltingPointC: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <div>
+                  <label className="text-[#788b9e] block text-[8px]">IONIZATION</label>
+                  <select value={inputs.ionizableType} onChange={(e) => setInputs((p) => ({ ...p, ionizableType: e.target.value as IonizableType }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
+                    <option value="NEUTRAL">Neutral</option>
+                    <option value="WEAK_ACID">Weak Acid</option>
+                    <option value="WEAK_BASE">Weak Base</option>
+                    <option value="AMPHOLYTE">Ampholyte</option>
+                  </select>
+                </div>
+                <div><label className="text-[#788b9e] block text-[8px]">pKa1</label><input type="number" step="0.1" value={inputs.pka1} onChange={(e) => setInputs((p) => ({ ...p, pka1: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div><label className="text-[#788b9e] block text-[8px]">Dose (mg)</label><input type="number" min={1} value={inputs.doseMg} onChange={(e) => setInputs((p) => ({ ...p, doseMg: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]" /></div>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1.5">
+                <div><label className="text-[#788b9e] block text-[8px]">Temp °C</label><input type="number" value={inputs.tempC} onChange={(e) => setInputs((p) => ({ ...p, tempC: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div><label className="text-[#788b9e] block text-[8px]">Time (h)</label><input type="number" min={0.5} step="0.5" value={inputs.contactTimeH} onChange={(e) => setInputs((p) => ({ ...p, contactTimeH: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div><label className="text-[#788b9e] block text-[8px]">Porosity %</label><input type="number" min={5} max={95} value={inputs.porosityPct} onChange={(e) => setInputs((p) => ({ ...p, porosityPct: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div><label className="text-[#788b9e] block text-[8px]">ΔH (kJ/mol)</label><input type="number" value={inputs.enthalpyKjMol} onChange={(e) => setInputs((p) => ({ ...p, enthalpyKjMol: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+              </div>
+
+              {inputs.sampleCategory === 'NANO_FORMULA' && (
+                <div className="p-2 border border-cyan-500/40 bg-[#071c21] space-y-1.5">
+                  <div className="text-[8.5px] text-cyan-200 font-semibold">Ostwald–Freundlich Nano Apparent Solubility Boost (ESTIMATED)</div>
+                  <div className="flex items-center gap-2">
+                    <input type="range" min={15} max={800} value={inputs.nanoParticleSizeNm} onChange={(e) => setInputs((p) => ({ ...p, nanoParticleSizeNm: Number(e.target.value) }))} className="flex-1 accent-cyan-400 h-1.5" />
+                    <span className="text-cyan-300 font-bold w-24 text-right">{inputs.nanoParticleSizeNm} nm ({sim.nanoBoostFactor}×)</span>
+                  </div>
+                </div>
+              )}
+
+              <button type="button" onClick={handleLitSearch} disabled={searchingLit} className="w-full py-1.5 border border-cyan-500/50 bg-cyan-950/40 text-cyan-200 hover:border-[#F5A623] hover:text-[#F5A623] flex items-center justify-center gap-1.5">
+                <Search className="w-3 h-3" /> {searchingLit ? 'Searching Europe PMC…' : 'Cross-Verify Reported Solubility (Europe PMC)'}
+              </button>
+              {litHits.length > 0 && (
+                <div className="max-h-[110px] overflow-y-auto border border-[#19515a] bg-[#07161a] p-1.5 space-y-1 text-[8px]">
+                  {litHits.map((h, i) => (
+                    <div key={i} className="border-b border-[#14333b] pb-1">
+                      <span className="text-[#F5A623]">[{h.year}]</span> <span className="text-[#e4ebf2]">{h.title}</span>
+                      {h.extractedMgMl && <span className="ml-1 px-1 bg-emerald-950/60 border border-emerald-500/40 text-emerald-300">{h.extractedMgMl}</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 1B: n Solvents Selector */}
+            <div className="ws-panel p-3 space-y-2 text-[9.5px] font-mono">
+              <div className="text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                1B · Solvent &amp; Buffer Panel (n = {inputs.solvents.length})
+              </div>
+              <div className="flex gap-1.5">
+                <select value={addSolventId} onChange={(e) => setAddSolventId(e.target.value)} className="flex-1 px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] text-[9px]">
+                  {SOLVENT_CATALOG.map((s) => <option key={s.id} value={s.id}>{s.name} (pH {s.ph})</option>)}
+                </select>
+                <button type="button" onClick={handleAddSolvent} className="px-2 py-1 bg-[#F5A623] text-[#101316] font-bold flex items-center gap-0.5"><Plus className="w-3 h-3" /> Add</button>
+              </div>
+              <button type="button" onClick={() => setShowCustomSolvent((v) => !v)} className="w-full py-1 border border-dashed border-cyan-500/40 text-cyan-200 text-[8.5px]">
+                {showCustomSolvent ? '− Close Custom Solvent' : '+ Add Custom Solvent / Buffer'}
+              </button>
+              {showCustomSolvent && (
+                <div className="p-2 border border-cyan-500/30 bg-[#071620] grid grid-cols-2 gap-1.5 text-[8.5px]">
+                  <input type="text" placeholder="Solvent name…" value={customSolvent.name} onChange={(e) => setCustomSolvent((c) => ({ ...c, name: e.target.value }))} className="col-span-2 px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                  <input type="number" step="0.1" placeholder="pH" value={customSolvent.ph} onChange={(e) => setCustomSolvent((c) => ({ ...c, ph: Number(e.target.value) }))} className="px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                  <input type="number" step="0.1" placeholder="σ cosolvent" value={customSolvent.sigma} onChange={(e) => setCustomSolvent((c) => ({ ...c, sigma: Number(e.target.value) }))} className="px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                  <button type="button" onClick={handleAddCustomSolvent} className="col-span-2 py-1 bg-cyan-600 text-white font-semibold">Add Custom Solvent</button>
+                </div>
+              )}
+              <div className="max-h-[190px] overflow-y-auto space-y-1">
+                {inputs.solvents.map((s) => (
+                  <div key={s.id} className="px-2 py-1 border border-[#223240] bg-[#0b1117] flex items-center justify-between gap-2 text-[8.5px]">
+                    <div className="min-w-0 truncate">
+                      <span className="text-[#e4ebf2] font-semibold">{s.name}</span>
+                      <span className="text-[#788b9e] ml-1">pH {s.ph}</span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <input type="number" min={1} value={s.volumeMl} onChange={(e) => setInputs((p) => ({ ...p, solvents: p.solvents.map((x) => x.id === s.id ? { ...x, volumeMl: Number(e.target.value) } : x) }))} className="w-12 px-1 py-0.5 bg-[#0a0f14] border border-[#263340] text-[#F5A623] text-right" />
+                      <span className="text-[#788b9e]">mL</span>
+                      <button type="button" onClick={() => setInputs((p) => ({ ...p, solvents: p.solvents.filter((x) => x.id !== s.id) }))} className="text-slate-500 hover:text-rose-400"><Trash2 className="w-3 h-3" /></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT READOUT & GRAPHS */}
+          <div className="lg:col-span-7 space-y-2.5">
+            {/* Phosphor Summary */}
+            <div className="ws-summary-phosphor p-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[9.5px] font-mono">
+              <div>
+                <div className="text-[#8fb2bc] text-[8px]">INTRINSIC S₀ (GSE, 25°C)</div>
+                <div className="text-sm font-bold text-[#e4ebf2]">{fmtNum(sim.intrinsicMgMl, 4)} <span className="text-[9px] text-cyan-300">mg/mL</span></div>
+                <div className="text-[8px] text-[#8fa9b3]">{fmtNum(sim.intrinsicMgMl * 1000, 1)} µg/mL</div>
+              </div>
+              <div>
+                <div className="text-[#8fb2bc] text-[8px]">WORST BCS Do (pH 1.2–6.8)</div>
+                <div className={`text-sm font-bold ${sim.bcsWorstDo <= 1 ? 'text-emerald-300' : 'text-rose-300'}`}>{fmtNum(sim.bcsWorstDo, 2)}</div>
+                <div className="text-[8px] text-[#8fa9b3]">{sim.bcsClass}</div>
+              </div>
+              <div>
+                <div className="text-[#8fb2bc] text-[8px]">NANO / TEMP FACTOR</div>
+                <div className="text-sm font-bold text-[#F5A623]">{sim.nanoBoostFactor.toFixed(2)}×</div>
+                <div className="text-[8px] text-[#8fa9b3]">T={inputs.tempC}°C · t={inputs.contactTimeH}h</div>
+              </div>
+              <div>
+                <div className="text-[#8fb2bc] text-[8px]">SCIENTIFIC GATE</div>
+                <div className="text-[10px] font-bold text-[#F5A623] mt-0.5">ESTIMATED</div>
+                <div className="text-[8px] text-[#8fa9b3]">Porosity/polymorph: wet-lab</div>
+              </div>
+            </div>
+
+            {/* Multi-Solvent Bar Chart (Log10 Scale) */}
+            <div className="ws-panel p-2.5 space-y-1.5 font-mono">
+              <div className="text-[9px] text-[#F5A623] uppercase font-semibold">Multi-Solvent Solubility Profile (mg/mL · Log Scale)</div>
+              <div className="space-y-1">
+                {sim.results.map((r) => {
+                  const pct = Math.max(4, Math.min(100, ((Math.log10(Math.max(1e-4, r.predMgMl)) + 4) / maxLogSol) * 100));
+                  return (
+                    <div key={r.solventId} className="flex items-center gap-2 text-[8.5px]">
+                      <span className="w-40 truncate text-[#c8d6e3]">{r.name}</span>
+                      <div className="flex-1 h-3 bg-[#101922] border border-[#223240] overflow-hidden">
+                        <div style={{ width: `${pct}%`, background: r.sinkOk ? '#10b981' : '#F5A623' }} className="h-full" />
+                      </div>
+                      <span className="w-20 text-right text-[#e4ebf2] font-semibold">{fmtNum(r.predMgMl, 3)} mg/mL</span>
+                      <span className={`w-12 text-center text-[7.5px] border ${r.sinkOk ? 'border-emerald-500/40 text-emerald-300' : 'border-[#F5A623]/40 text-[#F5A623]'}`}>
+                        {r.sinkOk ? 'SINK' : 'NO SINK'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Henderson-Hasselbalch pH-Solubility Curve SVG */}
+            <div className="ws-panel p-2.5 font-mono">
+              <div className="text-[9px] text-[#F5A623] uppercase font-semibold mb-1">Henderson–Hasselbalch pH–Solubility Curve (pH 1.0 → 10.0 · {inputs.ionizableType})</div>
+              <svg viewBox="0 0 500 135" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
+                {(() => {
+                  const logs = sim.phCurve.map((p) => Math.log10(Math.max(1e-5, p.mgMl)));
+                  const minL = Math.min(...logs, -4);
+                  const maxL = Math.max(...logs, 1);
+                  const range = Math.max(1, maxL - minL);
+                  const pts = sim.phCurve
+                    .map((p, i) => {
+                      const x = 44 + ((p.ph - 1) / 9) * 432;
+                      const y = 108 - ((logs[i] - minL) / range) * 86;
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    })
+                    .join(' ');
+                  const bcsY = 108 - ((Math.log10(Math.max(1e-5, inputs.doseMg / 250)) - minL) / range) * 86;
+                  return (
+                    <>
+                      {[1.2, 4.5, 6.8, 7.4].map((ph) => {
+                        const x = 44 + ((ph - 1) / 9) * 432;
+                        return (
+                          <g key={ph}>
+                            <line x1={x} y1={16} x2={x} y2={108} stroke="#1c2a36" strokeDasharray="3,2" />
+                            <text x={x} y={122} fontSize="8" fill="#788b9e" textAnchor="middle">pH {ph}</text>
+                          </g>
+                        );
+                      })}
+                      {bcsY >= 16 && bcsY <= 108 && (
+                        <>
+                          <line x1={44} y1={bcsY} x2={476} y2={bcsY} stroke="#f43f5e" strokeWidth="1" strokeDasharray="4,2" />
+                          <text x={474} y={bcsY - 3} fontSize="7.5" fill="#fb7185" textAnchor="end">BCS Do=1 Threshold ({(inputs.doseMg / 250).toFixed(2)} mg/mL)</text>
+                        </>
+                      )}
+                      <polyline fill="none" stroke="#F5A623" strokeWidth="2.2" points={pts} />
+                      {sim.phCurve.map((p, i) => {
+                        const x = 44 + ((p.ph - 1) / 9) * 432;
+                        const y = 108 - ((logs[i] - minL) / range) * 86;
+                        return <circle key={p.ph} cx={x} cy={y} r="2.8" fill="#38bdf8" />;
+                      })}
+                      <text x={40} y={24} fontSize="7.5" fill="#788b9e" textAnchor="end">10^{maxL.toFixed(0)}</text>
+                      <text x={40} y={108} fontSize="7.5" fill="#788b9e" textAnchor="end">10^{minL.toFixed(0)}</text>
+                    </>
+                  );
+                })()}
+              </svg>
+            </div>
+
+            {/* Simulated Units & Sink Condition Table */}
+            <div className="ws-panel p-2.5 overflow-x-auto font-mono">
+              <div className="text-[9px] text-[#F5A623] uppercase font-semibold mb-1.5">Simulated Unit Conversion &amp; Sink Condition Matrix</div>
+              <table className="w-full text-left text-[8.5px]">
+                <thead className="bg-[#0e1620] text-[#788b9e] border-b border-[#263340]">
+                  <tr>
+                    <th className="p-1.5">Solvent / Buffer</th>
+                    <th className="p-1.5">pH</th>
+                    <th className="p-1.5">mg/mL</th>
+                    <th className="p-1.5">µg/mL</th>
+                    <th className="p-1.5">mM</th>
+                    <th className="p-1.5">Do</th>
+                    <th className="p-1.5">Sink Vol</th>
+                    <th className="p-1.5">USP Term</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1a2632]">
+                  {sim.results.map((r) => (
+                    <tr key={r.solventId} className="hover:bg-[#0f1822]">
+                      <td className="p-1.5 text-[#e4ebf2] font-semibold">{r.name}</td>
+                      <td className="p-1.5 text-cyan-300">{r.ph}</td>
+                      <td className="p-1.5 text-[#F5A623] font-bold">{fmtNum(r.predMgMl, 4)}</td>
+                      <td className="p-1.5 text-[#c8d6e3]">{fmtNum(r.predUgMl, 1)}</td>
+                      <td className="p-1.5 text-[#c8d6e3]">{fmtNum(r.predMM, 3)}</td>
+                      <td className={`p-1.5 font-semibold ${r.doseNumberDo <= 1 ? 'text-emerald-300' : 'text-rose-300'}`}>{fmtNum(r.doseNumberDo, 2)}</td>
+                      <td className="p-1.5 text-[#c8d6e3]">{r.sinkVolumeMl > 9999 ? '>10 L' : `${Math.round(r.sinkVolumeMl)} mL`}</td>
+                      <td className="p-1.5 text-[#8fa9b3]">{r.uspClass}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="mt-2 p-1.5 border border-[#263340] bg-[#091118] text-[8px] text-[#8fa9b3]">
+                <strong className="text-[#F5A623]">Honest Scientific Guardrail:</strong> GSE/HH/van ’t Hoff/cosolvent models are deterministic <em>pre-experimental estimates</em>. Crystal polymorphism, exact solid porosity, hydrates/solvates, and atmospheric pressure ({inputs.pressureAtm} atm) are flagged <code>WET_LAB_REQUIRED</code> — confirm in Section 2.
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 2: WET-LAB ANALYZER */}
+      {section === 'wetlab' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+          {/* LEFT: Protocol Parser + Calibration */}
+          <div className="lg:col-span-5 space-y-2">
+            <div className="ws-panel p-3 space-y-2 text-[9.5px] font-mono">
+              <div className="text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+                2A · Wet-Lab Protocol &amp; Auto-Parser
+              </div>
+              <textarea
+                rows={2}
+                placeholder='Describe your wet-lab method (e.g., "Shake flask in pH 6.8 PBS at 37 °C for 24 h, 150 rpm, 0.45 µm filter, 1:50 dilution, UV 425 nm")…'
+                value={protocol.rawDescription}
+                onChange={(e) => setProtocol((p) => ({ ...p, rawDescription: e.target.value }))}
+                className="w-full px-2 py-1.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] text-[9px]"
+              />
+              <button type="button" onClick={handleParseProtocol} className="w-full py-1 border border-cyan-500/50 bg-cyan-950/40 text-cyan-200 hover:border-[#F5A623]">
+                Parse Protocol Parameters Automatically
+              </button>
+
+              <div className="grid grid-cols-3 gap-1.5 pt-1">
+                <div><label className="text-[#788b9e] block text-[8px]">λmax (nm)</label><input type="number" value={protocol.wavelengthNm} onChange={(e) => setProtocol((p) => ({ ...p, wavelengthNm: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div><label className="text-[#788b9e] block text-[8px]">Path b (cm)</label><input type="number" step="0.1" value={protocol.pathLengthCm} onChange={(e) => setProtocol((p) => ({ ...p, pathLengthCm: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+                <div><label className="text-[#788b9e] block text-[8px]">Time (h)</label><input type="number" value={protocol.equilibrationTimeH} onChange={(e) => setProtocol((p) => ({ ...p, equilibrationTimeH: Number(e.target.value) }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></div>
+              </div>
+
+              <div>
+                <label className="text-[#788b9e] block text-[8.5px] mb-1">BEER–LAMBERT QUANTIFICATION MODE</label>
+                <div className="grid grid-cols-3 gap-1">
+                  {([
+                    { id: 'CURVE_OLS' as CalibrationMode, label: 'Curve (R²)' },
+                    { id: 'MOLAR_EPS' as CalibrationMode, label: 'Molar ε' },
+                    { id: 'SPECIFIC_A1PCT' as CalibrationMode, label: 'A(1%,1cm)' },
+                  ]).map((m) => (
+                    <button key={m.id} type="button" onClick={() => setProtocol((p) => ({ ...p, calibrationMode: m.id }))} className={`py-1 border text-[8.5px] ${protocol.calibrationMode === m.id ? 'bg-[#F5A623] text-[#101316] border-[#f9c870] font-bold' : 'bg-[#0b1117] text-[#b5c3d1] border-[#263340]'}`}>
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {protocol.calibrationMode === 'MOLAR_EPS' && (
+                <div><label className="text-[#788b9e] block text-[8px]">Molar Absorptivity ε (L·mol⁻¹·cm⁻¹)</label><input type="number" value={protocol.molarAbsorptivity} onChange={(e) => setProtocol((p) => ({ ...p, molarAbsorptivity: Number(e.target.value) }))} className="w-full px-2 py-1 bg-[#0a0f14] border border-[#263340] text-cyan-300" /></div>
+              )}
+              {protocol.calibrationMode === 'SPECIFIC_A1PCT' && (
+                <div><label className="text-[#788b9e] block text-[8px]">Specific Absorptivity A(1%, 1 cm)</label><input type="number" value={protocol.specificA1Pct} onChange={(e) => setProtocol((p) => ({ ...p, specificA1Pct: Number(e.target.value) }))} className="w-full px-2 py-1 bg-[#0a0f14] border border-[#263340] text-cyan-300" /></div>
+              )}
+
+              {protocol.calibrationMode === 'CURVE_OLS' && (
+                <div className="space-y-1.5 border-t border-[#263340] pt-2">
+                  <div className="flex items-center justify-between text-[8.5px]">
+                    <span className="text-cyan-200 font-semibold">Calibration Standards (Conc mg/mL vs Abs)</span>
+                    <button type="button" onClick={() => setProtocol((p) => ({ ...p, standards: [...p.standards, { id: `st_${Date.now()}`, concMgMl: 0.012, abs: 0.88 }] }))} className="px-1.5 py-0.5 bg-cyan-700 text-white text-[8px]">+ Point</button>
+                  </div>
+                  <div className="space-y-1 max-h-[150px] overflow-y-auto">
+                    {protocol.standards.map((st) => (
+                      <div key={st.id} className="flex items-center gap-1.5">
+                        <input type="number" step="0.001" value={st.concMgMl} onChange={(e) => setProtocol((p) => ({ ...p, standards: p.standards.map((x) => x.id === st.id ? { ...x, concMgMl: Number(e.target.value) } : x) }))} className="flex-1 px-1.5 py-0.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                        <input type="number" step="0.001" value={st.abs} onChange={(e) => setProtocol((p) => ({ ...p, standards: p.standards.map((x) => x.id === st.id ? { ...x, abs: Number(e.target.value) } : x) }))} className="flex-1 px-1.5 py-0.5 bg-[#0a0f14] border border-[#263340] text-[#F5A623]" />
+                        <button type="button" onClick={() => setProtocol((p) => ({ ...p, standards: p.standards.filter((x) => x.id !== st.id) }))} className="text-slate-500 hover:text-rose-400"><Trash2 className="w-3 h-3" /></button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* RIGHT: Calibration Curve + Wet-Lab Samples Table */}
+          <div className="lg:col-span-7 space-y-2.5 font-mono">
+            {fit && (
+              <div className="ws-panel p-2.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[9px]">
+                  <span className="text-[#F5A623] font-semibold uppercase">OLS Linearity &amp; Regression (ICH Q2(R1))</span>
+                  <span className={`px-1.5 py-0.5 border text-[8px] font-bold flex items-center gap-1 ${fit.ichQ2Pass ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300' : 'border-rose-500/50 bg-rose-950/60 text-rose-300'}`}>
+                    {fit.ichQ2Pass ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                    R² = {fit.r2.toFixed(5)} ({fit.ichQ2Pass ? 'PASS ≥ 0.995' : 'REVIEW < 0.995'})
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-2 text-[8.5px] bg-[#0a1016] border border-[#223240] p-1.5">
+                  <div><span className="text-[#788b9e] block">EQUATION</span><strong className="text-cyan-200">A = {fit.slope.toFixed(2)}C {fit.intercept >= 0 ? '+' : ''}{fit.intercept.toFixed(4)}</strong></div>
+                  <div><span className="text-[#788b9e] block">ADJ R²</span><strong className="text-[#e4ebf2]">{fit.adjR2.toFixed(5)}</strong></div>
+                  <div><span className="text-[#788b9e] block">LOD (mg/mL)</span><strong className="text-[#F5A623]">{fmtNum(fit.lod, 5)}</strong></div>
+                  <div><span className="text-[#788b9e] block">LOQ (mg/mL)</span><strong className="text-[#F5A623]">{fmtNum(fit.loq, 5)}</strong></div>
+                </div>
+                <svg viewBox="0 0 480 140" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
+                  <line x1={42} y1={115} x2={460} y2={115} stroke="#334155" />
+                  <line x1={42} y1={15} x2={42} y2={115} stroke="#334155" />
+                  <line
+                    x1={42}
+                    y1={115 - (Math.max(0, fit.intercept) / maxAbs) * 95}
+                    x2={460}
+                    y2={115 - (Math.min(maxAbs, fit.slope * maxConc + fit.intercept) / maxAbs) * 95}
+                    stroke="#F5A623"
+                    strokeWidth="2"
+                  />
+                  {calPts.map((p) => {
+                    const x = 42 + (p.concMgMl / maxConc) * 418;
+                    const y = 115 - (p.abs / maxAbs) * 95;
+                    return <circle key={p.id} cx={x} cy={y} r="3.5" fill="#38bdf8" stroke="#0f172a" strokeWidth="1" />;
+                  })}
+                  <text x={250} y={132} fontSize="8" fill="#788b9e" textAnchor="middle">Concentration (mg/mL)</text>
+                  <text x={14} y={66} fontSize="8" fill="#788b9e" transform="rotate(-90 14 66)" textAnchor="middle">Absorbance</text>
+                </svg>
+              </div>
+            )}
+
+            <div className="ws-panel p-2.5 space-y-2 overflow-x-auto">
+              <div className="flex items-center justify-between">
+                <span className="text-[9px] text-[#F5A623] uppercase font-semibold">Wet-Lab Measured Solubility Samples (with Dilution Factor DF)</span>
+                <button
+                  type="button"
+                  onClick={() => setRawSamples((p) => [...p, { id: `wl_${Date.now()}`, solventName: 'Water (pH 7.0)', phInitial: 7.0, phFinal: 7.0, tempC: protocol.tempC, solventVolMl: 10, soluteAmount: 50, soluteUnit: 'mg', rawAbs: 0.35, blankAbs: protocol.defaultBlankAbs, dilutionFactor: protocol.defaultDilutionFactor }])}
+                  className="px-2 py-0.5 bg-[#F5A623] text-[#101316] font-bold text-[8.5px]"
+                >
+                  + Add Wet-Lab Row
+                </button>
+              </div>
+              <table className="w-full text-left text-[8.5px]">
+                <thead className="bg-[#0e1620] text-[#788b9e] border-b border-[#263340]">
+                  <tr>
+                    <th className="p-1">Solvent</th>
+                    <th className="p-1">pH Out</th>
+                    <th className="p-1">Abs</th>
+                    <th className="p-1">Blank</th>
+                    <th className="p-1">DF</th>
+                    <th className="p-1">Sat mg/mL</th>
+                    <th className="p-1">µg/mL</th>
+                    <th className="p-1">mM</th>
+                    <th className="p-1"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1a2632]">
+                  {evaluatedSamples.map((s) => (
+                    <tr key={s.id} className={s.outsideLinearRange ? 'bg-rose-950/30' : ''}>
+                      <td className="p-1"><input value={s.solventName} onChange={(e) => setRawSamples((p) => p.map((x) => x.id === s.id ? { ...x, solventName: e.target.value } : x))} className="w-32 px-1 py-0.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></td>
+                      <td className="p-1"><input type="number" step="0.1" value={s.phFinal} onChange={(e) => setRawSamples((p) => p.map((x) => x.id === s.id ? { ...x, phFinal: Number(e.target.value) } : x))} className="w-12 px-1 py-0.5 bg-[#0a0f14] border border-[#263340] text-cyan-300" /></td>
+                      <td className="p-1"><input type="number" step="0.001" value={s.rawAbs} onChange={(e) => setRawSamples((p) => p.map((x) => x.id === s.id ? { ...x, rawAbs: Number(e.target.value) } : x))} className={`w-14 px-1 py-0.5 bg-[#0a0f14] border ${s.outsideLinearRange ? 'border-rose-500 text-rose-300' : 'border-[#263340] text-[#F5A623]'}`} /></td>
+                      <td className="p-1"><input type="number" step="0.001" value={s.blankAbs} onChange={(e) => setRawSamples((p) => p.map((x) => x.id === s.id ? { ...x, blankAbs: Number(e.target.value) } : x))} className="w-12 px-1 py-0.5 bg-[#0a0f14] border border-[#263340] text-[#c8d6e3]" /></td>
+                      <td className="p-1"><input type="number" min={1} value={s.dilutionFactor} onChange={(e) => setRawSamples((p) => p.map((x) => x.id === s.id ? { ...x, dilutionFactor: Number(e.target.value) } : x))} className="w-12 px-1 py-0.5 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" /></td>
+                      <td className="p-1 text-emerald-300 font-bold">{fmtNum(s.satMgMl, 4)}</td>
+                      <td className="p-1 text-[#c8d6e3]">{fmtNum(s.satUgMl, 1)}</td>
+                      <td className="p-1 text-[#c8d6e3]">{fmtNum(s.satMM, 3)}</td>
+                      <td className="p-1"><button type="button" onClick={() => setRawSamples((p) => p.filter((x) => x.id !== s.id))} className="text-slate-500 hover:text-rose-400"><Trash2 className="w-3 h-3" /></button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {evaluatedSamples.some((s) => s.outsideLinearRange) && (
+                <div className="p-1.5 border border-rose-500/50 bg-rose-950/40 text-rose-200 text-[8.5px]">
+                  ⚠ One or more samples have <strong>Abs &gt; 1.2</strong> (outside linear Beer–Lambert range). Dilute supernatant and increase DF!
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* COMPARE: SIMULATED VS WET-LAB */}
+      {section === 'compare' && (
+        <div className="ws-panel p-3 space-y-2.5 font-mono text-[9px]">
+          <div className="text-[#F5A623] font-semibold uppercase border-b border-[#263340] pb-1">
+            Section 1 (Simulated GSE/HH) vs. Section 2 (Wet-Lab Measured) Parity Check
+          </div>
+          <table className="w-full text-left text-[9px]">
+            <thead className="bg-[#0e1620] text-[#788b9e] border-b border-[#263340]">
+              <tr>
+                <th className="p-1.5">Solvent / Medium</th>
+                <th className="p-1.5">Simulated (mg/mL)</th>
+                <th className="p-1.5">Wet-Lab (mg/mL)</th>
+                <th className="p-1.5">Wet-Lab USP Class</th>
+                <th className="p-1.5">% Deviation</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1a2632]">
+              {evaluatedSamples.map((s) => (
+                <tr key={s.id}>
+                  <td className="p-1.5 text-[#e4ebf2] font-semibold">{s.solventName}</td>
+                  <td className="p-1.5 text-cyan-300">{s.simMgMl != null ? fmtNum(s.simMgMl, 4) : '—'}</td>
+                  <td className="p-1.5 text-emerald-300 font-bold">{fmtNum(s.satMgMl, 4)}</td>
+                  <td className="p-1.5 text-[#c8d6e3]">{s.uspClass}</td>
+                  <td className={`p-1.5 font-bold ${s.errorPct != null && Math.abs(s.errorPct) > 50 ? 'text-rose-300' : 'text-[#F5A623]'}`}>
+                    {s.errorPct != null ? `${s.errorPct >= 0 ? '+' : ''}${s.errorPct.toFixed(1)}%` : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};

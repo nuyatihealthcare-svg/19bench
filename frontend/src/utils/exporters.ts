@@ -1252,8 +1252,132 @@ function buildAcademicExperimentHTML(
           .join('')}</ul>
       </div>`;
     })()}
+    ${(() => {
+      const m5 = ledger.module5_assessment;
+      if (!m5) return '';
+      const fmt = (n: number, d = 3) => (!Number.isFinite(n) ? '—' : n > 0 && n < 0.001 ? n.toExponential(2) : n >= 1000 ? n.toFixed(1) : n.toFixed(d));
+
+      // SVG 1: Multi-Solvent Solubility Profile (Log10)
+      const maxLog = Math.max(1, ...m5.sim_results.map((r) => Math.log10(Math.max(1e-4, r.predMgMl)) + 4));
+      const solSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 ${38 + m5.sim_results.length * 19}" style="width:100%;max-width:540px;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;">
+        <text x="14" y="17" font-size="9.5" font-weight="700" fill="#0f172a">1. MULTI-SOLVENT SIMULATED SOLUBILITY (mg/mL &middot; LOG10 SCALE)</text>
+        ${m5.sim_results
+          .map((r, i) => {
+            const y = 26 + i * 19;
+            const w = Math.max(4, Math.min(240, Math.round(((Math.log10(Math.max(1e-4, r.predMgMl)) + 4) / maxLog) * 240)));
+            const col = r.sinkOk ? '#059669' : '#d97706';
+            return `<text x="14" y="${y + 11}" font-size="8" fill="#1e293b">${esc(r.name.slice(0, 28))}</text>
+              <rect x="200" y="${y + 1}" width="240" height="12" rx="2" fill="#e2e8f0" />
+              <rect x="200" y="${y + 1}" width="${w}" height="12" rx="2" fill="${col}" />
+              <text x="446" y="${y + 11}" font-size="8" font-weight="700" fill="${col}">${fmt(r.predMgMl, 3)} mg/mL</text>`;
+          })
+          .join('')}
+      </svg>`;
+
+      // SVG 2: Henderson-Hasselbalch pH-Solubility Curve
+      const logs = m5.ph_curve.map((p) => Math.log10(Math.max(1e-5, p.mgMl)));
+      const minL = Math.min(...logs, -4);
+      const maxL = Math.max(...logs, 1);
+      const rng = Math.max(1, maxL - minL);
+      const phPts = m5.ph_curve.map((p, i) => `${(44 + ((p.ph - 1) / 9) * 470).toFixed(1)},${(116 - ((logs[i] - minL) / rng) * 80).toFixed(1)}`).join(' ');
+      const phSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 142" style="width:100%;max-width:540px;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;">
+        <text x="14" y="17" font-size="9.5" font-weight="700" fill="#0f172a">2. HENDERSON&ndash;HASSELBALCH pH&ndash;SOLUBILITY PROFILE (${esc(m5.sim_inputs.ionizableType)})</text>
+        ${[1.2, 4.5, 6.8, 7.4]
+          .map((ph) => {
+            const x = (44 + ((ph - 1) / 9) * 470).toFixed(1);
+            return `<line x1="${x}" y1="32" x2="${x}" y2="116" stroke="#cbd5e1" stroke-dasharray="3,2" />
+              <text x="${x}" y="129" font-size="7.5" text-anchor="middle" fill="#475569">pH ${ph}</text>`;
+          })
+          .join('')}
+        <polyline fill="none" stroke="#d97706" stroke-width="2" points="${phPts}" />
+        <text x="40" y="39" font-size="7" text-anchor="end" fill="#64748b">10^${maxL.toFixed(0)}</text>
+        <text x="40" y="116" font-size="7" text-anchor="end" fill="#64748b">10^${minL.toFixed(0)}</text>
+      </svg>`;
+
+      // SVG 3: Wet-Lab OLS Calibration Curve (if present)
+      const calSvg =
+        m5.wet_lab_fit && m5.wet_lab_protocol.standards.length >= 2
+          ? (() => {
+              const pts = m5.wet_lab_protocol.standards;
+              const mc = Math.max(0.01, ...pts.map((p) => p.concMgMl));
+              const ma = Math.max(0.5, ...pts.map((p) => p.abs));
+              const f = m5.wet_lab_fit!;
+              return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 132" style="width:100%;max-width:540px;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;">
+                <text x="14" y="17" font-size="9.5" font-weight="700" fill="#0f172a">3. WET-LAB CALIBRATION LINEARITY (R&sup2; = ${f.r2.toFixed(5)} &middot; ${f.ichQ2Pass ? 'ICH Q2(R1) PASS' : 'REVIEW'})</text>
+                <line x1="44" y1="108" x2="510" y2="108" stroke="#94a3b8" />
+                <line x1="44" y1="26" x2="44" y2="108" stroke="#94a3b8" />
+                <line x1="44" y1="${(108 - (Math.max(0, f.intercept) / ma) * 78).toFixed(1)}" x2="510" y2="${(108 - (Math.min(ma, f.slope * mc + f.intercept) / ma) * 78).toFixed(1)}" stroke="#d97706" stroke-width="1.8" />
+                ${pts.map((p) => `<circle cx="${(44 + (p.concMgMl / mc) * 466).toFixed(1)}" cy="${(108 - (p.abs / ma) * 78).toFixed(1)}" r="3" fill="#0284c7" />`).join('')}
+                <text x="276" y="124" font-size="7.5" text-anchor="middle" fill="#475569">A = ${f.slope.toFixed(2)}C ${f.intercept >= 0 ? '+' : ''}${f.intercept.toFixed(4)} &middot; LOD ${fmt(f.lod, 5)} mg/mL &middot; LOQ ${fmt(f.loq, 5)} mg/mL</text>
+              </svg>`;
+            })()
+          : '';
+
+      const simRows = m5.sim_results
+        .map(
+          (r) => `<tr>
+            <td><strong>${esc(r.name)}</strong></td>
+            <td>${r.ph}</td>
+            <td>${fmt(r.predMgMl, 4)}</td>
+            <td>${fmt(r.predUgMl, 1)}</td>
+            <td>${fmt(r.predMM, 3)}</td>
+            <td>${fmt(r.doseNumberDo, 2)}</td>
+            <td>${r.sinkOk ? 'SINK' : 'NO SINK'}</td>
+            <td>${esc(r.uspClass)}</td>
+          </tr>`
+        )
+        .join('');
+
+      const wlRows = m5.wet_lab_samples
+        .map(
+          (s) => `<tr>
+            <td><strong>${esc(s.solventName)}</strong></td>
+            <td>${s.phFinal}</td>
+            <td>${s.rawAbs.toFixed(3)} / DF ${s.dilutionFactor}&times;</td>
+            <td><strong>${fmt(s.satMgMl, 4)}</strong></td>
+            <td>${fmt(s.satUgMl, 1)}</td>
+            <td>${fmt(s.satMM, 3)}</td>
+            <td>${esc(s.uspClass)}</td>
+            <td>${s.errorPct != null ? `${s.errorPct >= 0 ? '+' : ''}${s.errorPct.toFixed(1)}%` : '&mdash;'}</td>
+          </tr>`
+        )
+        .join('');
+
+      return `
+      <div class="m2-entity-dossier">
+        <div class="m2-subhead">2D. Solubility, BCS Classification, Sink Conditions &amp; Wet-Lab Calibration (Module 5 &middot; ${esc(m5.assessment_id)}) ${m2StatusBadge('ESTIMATED')}</div>
+        <div class="m2-kv-grid">
+          <div><strong>Sample:</strong> ${esc(m5.sim_inputs.sampleName)} (${esc(m5.sim_inputs.sampleCategory)}, ${esc(m5.sim_inputs.physicalState)})</div>
+          <div><strong>Method:</strong> ${esc(m5.sim_inputs.method)}</div>
+          <div><strong>MW / cLogP / Tm:</strong> ${m5.sim_inputs.mw} g/mol &middot; ${m5.sim_inputs.logP} &middot; ${m5.sim_inputs.meltingPointC} &deg;C</div>
+          <div><strong>Intrinsic S<sub>0</sub> (GSE):</strong> ${fmt(m5.intrinsic_aqueous_mg_ml, 4)} mg/mL (${fmt(m5.intrinsic_aqueous_mg_ml * 1000, 1)} &micro;g/mL)</div>
+          <div><strong>BCS Solubility Class:</strong> ${esc(m5.bcs_solubility_class)} (max Do = ${fmt(m5.bcs_worst_do, 2)})</div>
+          <div><strong>Conditions / Nano Boost:</strong> ${m5.sim_inputs.tempC} &deg;C &middot; ${m5.sim_inputs.contactTimeH} h &middot; ${m5.nano_boost_factor.toFixed(2)}&times;</div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr;gap:8px;margin:8px 0;">
+          ${solSvg}
+          ${phSvg}
+          ${calSvg}
+        </div>
+        <p class="m2-small-p"><strong>Section 1 &middot; Simulated Solubility Matrix (${m5.sim_results.length} solvents):</strong></p>
+        <table class="m2-compact-table">
+          <thead><tr><th>Solvent / Buffer</th><th>pH</th><th>mg/mL</th><th>&micro;g/mL</th><th>mM</th><th>Do</th><th>Sink</th><th>USP Class</th></tr></thead>
+          <tbody>${simRows}</tbody>
+        </table>
+        ${
+          m5.wet_lab_samples.length
+            ? `<p class="m2-small-p"><strong>Section 2 &middot; Wet-Lab Measured Solubility (${m5.wet_lab_samples.length} samples &middot; ${esc(m5.wet_lab_protocol.calibrationMode)}):</strong></p>
+              <table class="m2-compact-table">
+                <thead><tr><th>Solvent</th><th>pH Out</th><th>Abs / DF</th><th>Sat mg/mL</th><th>&micro;g/mL</th><th>mM</th><th>USP Class</th><th>vs. Sim</th></tr></thead>
+                <tbody>${wlRows}</tbody>
+              </table>`
+            : ''
+        }
+        <p class="m2-small-p"><strong>Scientific Guardrail:</strong> GSE, Henderson&ndash;Hasselbalch, van &rsquo;t Hoff, cosolvent, and Ostwald&ndash;Freundlich simulations are deterministic pre-experimental estimates. Porosity, polymorphism, hydrate transitions, and solid-state packing require experimental confirmation.</p>
+      </div>`;
+    })()}
     ${
-      ledger.m5.entries.length
+      !ledger.module5_assessment && ledger.m5.entries.length
         ? `<table>
             <thead><tr><th>Medium</th><th>mg/mL</th><th>&micro;g/mL</th><th>mM</th><th>Enhancement</th></tr></thead>
             <tbody>${solRows}</tbody>
