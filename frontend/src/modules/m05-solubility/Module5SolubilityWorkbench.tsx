@@ -32,10 +32,12 @@ import {
   DEFAULT_SOLVENTS,
   evaluateWetLabSample,
   parseWetLabProtocol,
+  resolveCompoundForSolubility,
   runSolubilitySimulation,
   searchLiveSolubilityLiterature,
   SOLUBILITY_METHODS,
   SOLVENT_CATALOG,
+  type LiveSolubilityCompoundHit,
 } from './solubilityEngine';
 import { exportAcademicResultPDF } from '../../utils/exporters';
 
@@ -77,6 +79,8 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
   const [banner, setBanner] = useState<string | null>(null);
   const [searchingLit, setSearchingLit] = useState(false);
   const [litHits, setLitHits] = useState<LiteratureSolubilityHit[]>(saved?.literature_hits || []);
+  const [resolvingSample, setResolvingSample] = useState(false);
+  const [compoundHits, setCompoundHits] = useState<LiveSolubilityCompoundHit[]>([]);
 
   const [inputs, setInputs] = useState<SimulatorInputs>(
     saved?.sim_inputs || {
@@ -262,6 +266,41 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
     setLitHits(hits);
     setSearchingLit(false);
     setBanner(hits.length ? `Fetched ${hits.length} live solubility references from Europe PMC.` : 'No live solubility references found.');
+  };
+
+  const applyCompoundHit = (hit: LiveSolubilityCompoundHit) => {
+    setInputs((prev) => ({
+      ...prev,
+      sampleName: hit.name,
+      smiles: hit.smiles || prev.smiles,
+      mw: hit.mw,
+      logP: hit.logP != null ? hit.logP : prev.logP,
+      ionizableType: hit.ionizableGuess,
+      pka1: hit.pka1Guess,
+      pka2: hit.pka2Guess,
+    }));
+    setBanner(
+      `Auto-filled "${hit.name}" (${hit.source}:${hit.sourceId}): MW ${hit.mw}, cLogP ${hit.logP != null ? hit.logP : 'unchanged'}, Ionization ${hit.ionizableGuess}. Verify experimental Tm & pKa.`
+    );
+  };
+
+  const handleFindAndAutoFill = async () => {
+    const q = inputs.sampleName.trim();
+    if (!q) return;
+    setResolvingSample(true);
+    setBanner(null);
+    setCompoundHits([]);
+    try {
+      const hits = await resolveCompoundForSolubility(q);
+      if (hits.length === 0) {
+        setBanner(`No live compound match found for "${q}" in PubChem or ChEMBL — enter MW, cLogP, and Tm manually.`);
+        return;
+      }
+      setCompoundHits(hits);
+      applyCompoundHit(hits[0]);
+    } finally {
+      setResolvingSample(false);
+    }
   };
 
   const buildAssessment = (locked = false): Module5Assessment => ({
@@ -470,20 +509,61 @@ export const Module5SolubilityWorkbench: React.FC<Module5SolubilityWorkbenchProp
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
-                <div className="col-span-2">
-                  <label className="text-[#788b9e] block text-[8.5px] mb-0.5">SAMPLE NAME</label>
-                  <input title="Name of the API, excipient, or nano-formulation (used for live Europe PMC literature lookup)" type="text" value={inputs.sampleName} onChange={(e) => setInputs((p) => ({ ...p, sampleName: e.target.value }))} className="w-full px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
-                </div>
-                <div>
-                  <label className="text-[#788b9e] block text-[8.5px] mb-0.5">AMOUNT</label>
-                  <div className="flex gap-1">
-                    <input title="Amount of sample added to the solubility vial" type="number" min={0} step="any" value={inputs.sampleAmount} onChange={(e) => setInputs((p) => ({ ...p, sampleAmount: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
-                    <select title="Unit of sample amount (mg, g, µg, mL, µL)" value={inputs.sampleAmountUnit} onChange={(e) => setInputs((p) => ({ ...p, sampleAmountUnit: e.target.value as AmountUnit }))} className="px-0.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]">
-                      {AMOUNT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
-                    </select>
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="col-span-2">
+                    <label className="text-[#788b9e] block text-[8.5px] mb-0.5">SAMPLE NAME (PUBCHEM + CHEMBL AUTO-FILL)</label>
+                    <div className="flex gap-1">
+                      <input
+                        title="Type any compound name (e.g. beta-sitosterol, Ibuprofen, Metformin) and click Find & Auto-Fill to populate real MW, cLogP, SMILES & ionization"
+                        type="text"
+                        placeholder="e.g., beta-sitosterol…"
+                        value={inputs.sampleName}
+                        onChange={(e) => setInputs((p) => ({ ...p, sampleName: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleFindAndAutoFill()}
+                        className="flex-1 min-w-0 px-2 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2] focus:border-[#F5A623] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={resolvingSample}
+                        onClick={handleFindAndAutoFill}
+                        title="Fetch real MW, XLogP/ALogP, SMILES, and ionization guess live from PubChem & ChEMBL"
+                        className="px-2 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870] text-[8.5px] shrink-0 flex items-center gap-0.5 disabled:opacity-50"
+                      >
+                        <Search className="w-2.5 h-2.5" /> {resolvingSample ? 'Live…' : 'Find & Auto-Fill'}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[#788b9e] block text-[8.5px] mb-0.5">AMOUNT</label>
+                    <div className="flex gap-1">
+                      <input title="Amount of sample added to the solubility vial" type="number" min={0} step="any" value={inputs.sampleAmount} onChange={(e) => setInputs((p) => ({ ...p, sampleAmount: Number(e.target.value) }))} className="w-full px-1 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]" />
+                      <select title="Unit of sample amount (mg, g, µg, mL, µL)" value={inputs.sampleAmountUnit} onChange={(e) => setInputs((p) => ({ ...p, sampleAmountUnit: e.target.value as AmountUnit }))} className="px-0.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]">
+                        {AMOUNT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                      </select>
+                    </div>
                   </div>
                 </div>
+                {compoundHits.length > 0 && (
+                  <div className="max-h-[115px] overflow-y-auto border border-cyan-500/35 bg-[#070e14] p-1 space-y-1">
+                    {compoundHits.map((hit) => (
+                      <button
+                        key={hit.id}
+                        type="button"
+                        onClick={() => applyCompoundHit(hit)}
+                        className="w-full text-left px-1.5 py-1 border border-[#223240] bg-[#0b131b] hover:border-[#F5A623] flex items-center justify-between gap-2 text-[8.5px]"
+                      >
+                        <div className="min-w-0 truncate">
+                          <span className="text-[#e4ebf2] font-semibold">{hit.name}</span>
+                          <span className="text-[#788b9e] ml-1.5">MW {hit.mw} {hit.logP != null ? `· cLogP ${hit.logP}` : ''} · {hit.ionizableGuess}</span>
+                        </div>
+                        <span className={`px-1 py-0.5 text-[7px] border shrink-0 ${hit.source === 'PUBCHEM' ? 'border-emerald-500/50 text-emerald-300' : 'border-cyan-500/50 text-cyan-300'}`}>
+                          {hit.source}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-3 gap-1.5">

@@ -361,3 +361,129 @@ export async function searchLiveSolubilityLiterature(compoundName: string): Prom
     return [];
   }
 }
+
+export interface LiveSolubilityCompoundHit {
+  id: string;
+  name: string;
+  smiles: string;
+  formula: string;
+  mw: number;
+  logP: number | null;
+  source: 'PUBCHEM' | 'CHEMBL';
+  sourceId: string;
+  ionizableGuess: IonizableType;
+  pka1Guess: number;
+  pka2Guess: number;
+}
+
+/**
+ * Lightweight SMILES ionization heuristic to auto-select Henderson–Hasselbalch class.
+ * User should always confirm exact experimental pKa when available.
+ */
+export function guessIonizationFromSmiles(smiles: string): {
+  type: IonizableType;
+  pka1: number;
+  pka2: number;
+} {
+  const s = (smiles || '').trim();
+  if (!s) return { type: 'NEUTRAL', pka1: 7.0, pka2: 9.0 };
+  const hasCarboxyl = /C\(=O\)O(?!C)|OC\(=O\)(?!C)/i.test(s) && /C\(=O\)O(?:$|[)\]])|OC\(=O\)(?:$|[)\]])/i.test(s) || /C\(=O\)O$/.test(s) || /\(=O\)O\b/.test(s);
+  const hasSulfonic = /S\(=O\)\(=O\)O/.test(s);
+  const hasPhenol = /c\d+.*\(O\)|c\d+O$/.test(s);
+  const hasAcid = hasCarboxyl || hasSulfonic;
+
+  // Strip amides/nitros/nitriles before checking for basic aliphatic/aromatic amines
+  const noNonBasicN = s
+    .replace(/C\(=O\)N[A-Za-z0-9]*/g, '')
+    .replace(/\[N\+\]\(=O\)\[O-\]/g, '')
+    .replace(/N\(=O\)=O/g, '')
+    .replace(/C#N/g, '');
+  const hasBasicN = /N/.test(noNonBasicN);
+
+  if (hasAcid && hasBasicN) return { type: 'AMPHOLYTE', pka1: 4.0, pka2: 8.8 };
+  if (hasAcid) return { type: 'WEAK_ACID', pka1: hasSulfonic ? 2.0 : 4.4, pka2: 9.5 };
+  if (hasBasicN) return { type: 'WEAK_BASE', pka1: 8.2, pka2: 9.5 };
+  if (hasPhenol) return { type: 'WEAK_ACID', pka1: 9.2, pka2: 10.5 };
+  return { type: 'NEUTRAL', pka1: 7.0, pka2: 9.0 };
+}
+
+/**
+ * Live PubChem + ChEMBL resolver for Module 5 Find & Auto-Fill.
+ * Auto-fills real MW, XLogP/ALogP, SMILES, and estimated ionization class.
+ */
+export async function resolveCompoundForSolubility(query: string): Promise<LiveSolubilityCompoundHit[]> {
+  const q = query.trim();
+  if (!q) return [];
+
+  const pubchemUrl = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(q)}/property/SMILES,ConnectivitySMILES,IsomericSMILES,MolecularWeight,XLogP,MolecularFormula,Title/JSON`;
+  const chemblUrl = `https://www.ebi.ac.uk/chembl/api/data/molecule/search.json?q=${encodeURIComponent(q)}&limit=6`;
+
+  const [pcRes, cbRes] = await Promise.allSettled([
+    fetch(pubchemUrl).then((r) => (r.ok ? r.json() : null)),
+    fetch(chemblUrl).then((r) => (r.ok ? r.json() : null)),
+  ]);
+
+  const hits: LiveSolubilityCompoundHit[] = [];
+  const seen = new Set<string>();
+
+  if (pcRes.status === 'fulfilled' && Array.isArray(pcRes.value?.PropertyTable?.Properties)) {
+    for (const p of pcRes.value.PropertyTable.Properties as Array<Record<string, unknown>>) {
+      const smiles = String(p.SMILES || p.CanonicalSMILES || p.IsomericSMILES || p.ConnectivitySMILES || '').trim();
+      const cid = String(p.CID ?? '');
+      const title = String(p.Title || q);
+      const mw = Number(p.MolecularWeight);
+      const logP = p.XLogP != null && Number.isFinite(Number(p.XLogP)) ? Number(p.XLogP) : null;
+      const key = smiles || `pc_${cid}`;
+      if (Number.isFinite(mw) && mw > 0 && !seen.has(key)) {
+        seen.add(key);
+        const ion = guessIonizationFromSmiles(smiles);
+        hits.push({
+          id: `pc_${cid}`,
+          name: title,
+          smiles,
+          formula: String(p.MolecularFormula || '—'),
+          mw: Math.round(mw * 100) / 100,
+          logP,
+          source: 'PUBCHEM',
+          sourceId: cid ? `CID:${cid}` : 'PUBCHEM',
+          ionizableGuess: ion.type,
+          pka1Guess: ion.pka1,
+          pka2Guess: ion.pka2,
+        });
+      }
+    }
+  }
+
+  if (cbRes.status === 'fulfilled' && Array.isArray(cbRes.value?.molecules)) {
+    for (const m of cbRes.value.molecules as Array<Record<string, unknown>>) {
+      const structs = (m.molecule_structures as Record<string, unknown> | null) || null;
+      const props = (m.molecule_properties as Record<string, unknown> | null) || null;
+      const smiles = typeof structs?.canonical_smiles === 'string' ? structs.canonical_smiles.trim() : '';
+      const chemblId = String(m.molecule_chembl_id || '');
+      const name = String(m.pref_name || q);
+      const mw = Number(props?.full_mwt);
+      const logP = props?.alogp != null && Number.isFinite(Number(props.alogp)) ? Number(props.alogp) : null;
+      const key = smiles || `cb_${chemblId}`;
+      if (Number.isFinite(mw) && mw > 0 && !seen.has(key)) {
+        seen.add(key);
+        const ion = guessIonizationFromSmiles(smiles);
+        hits.push({
+          id: `cb_${chemblId}`,
+          name,
+          smiles,
+          formula: String(props?.full_molformula || '—'),
+          mw: Math.round(mw * 100) / 100,
+          logP,
+          source: 'CHEMBL',
+          sourceId: chemblId || 'CHEMBL',
+          ionizableGuess: ion.type,
+          pka1Guess: ion.pka1,
+          pka2Guess: ion.pka2,
+        });
+      }
+    }
+  }
+
+  return hits.slice(0, 8);
+}
+
