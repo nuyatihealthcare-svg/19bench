@@ -1179,6 +1179,45 @@ function buildAcademicExperimentHTML(
           ${topEpSvg}
           ${aopSvg}
         </div>
+        ${
+          m4.qsar_report && m4.qsar_report.predictions.length > 0
+            ? (() => {
+                const q = m4.qsar_report!;
+                const qSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 ${38 + q.predictions.length * 19}" style="width:100%;max-width:540px;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;">
+                  <text x="14" y="17" font-size="9.5" font-weight="700" fill="#0f172a">8. ML / QSAR PREDICTED PROBABILITIES (TOX21 &middot; CLINTOX &middot; FDA DILIRANK)</text>
+                  ${q.predictions
+                    .map((p, idx) => {
+                      const y = 26 + idx * 19;
+                      const w = Math.max(4, Math.round((Math.max(0, Math.min(100, p.probability_pct)) / 100) * 240));
+                      const col = levelColor(p.level);
+                      return `<text x="14" y="${y + 11}" font-size="8" fill="#1e293b">${esc(p.dataset)}: ${esc(p.label.slice(0, 26))}</text>
+                        <rect x="216" y="${y + 1}" width="240" height="12" rx="2" fill="#e2e8f0" />
+                        <rect x="216" y="${y + 1}" width="${w}" height="12" rx="2" fill="${col}" />
+                        <text x="462" y="${y + 11}" font-size="8" font-weight="700" fill="${col}">${p.probability_pct.toFixed(1)}% (${esc(p.ad_status === 'IN_DOMAIN' ? 'IN' : p.ad_status === 'BORDERLINE' ? 'BD' : 'OOD')})</text>`;
+                    })
+                    .join('')}
+                </svg>`;
+                const qRows = q.predictions
+                  .map(
+                    (p) => `<tr>
+                      <td>${esc(p.dataset)}</td>
+                      <td><strong>${esc(p.label)}</strong> (n=${p.n_total.toLocaleString()})</td>
+                      <td>${p.probability_pct.toFixed(1)}%</td>
+                      <td style="background:${levelBg(p.level)};color:${levelColor(p.level)};font-weight:700;">${esc(p.level)}</td>
+                      <td>${esc(p.ad_status.replace(/_/g, ' '))} (${p.ad_max_tanimoto.toFixed(2)})</td>
+                      <td>${p.roc_auc.toFixed(3)} / ${p.balanced_accuracy.toFixed(3)}</td>
+                    </tr>`
+                  )
+                  .join('');
+                return `<p class="m2-small-p"><strong>Trained ML / QSAR Toxicity Models &amp; Applicability Domain (AD):</strong> <em>${esc(q.algorithm)} &middot; ${esc(q.featurizer)}</em></p>
+                  <div style="margin:6px 0;">${qSvg}</div>
+                  <table class="m2-compact-table">
+                    <thead><tr><th>Dataset</th><th>Endpoint</th><th>Prob %</th><th>Tier</th><th>AD (Max Tanimoto)</th><th>AUC / BalAcc</th></tr></thead>
+                    <tbody>${qRows}</tbody>
+                  </table>`;
+              })()
+            : ''
+        }
         <p class="m2-small-p"><strong>SMILES Structural Alerts (${m4.alerts.length}):</strong></p>
         <table class="m2-compact-table">
           <thead><tr><th>Alert</th><th>Pattern</th><th>Severity</th><th>Toxicological Impact</th></tr></thead>

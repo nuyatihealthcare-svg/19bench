@@ -436,3 +436,44 @@ def scope_lock_primary(experiment_id: str, req: ScopeLockPrimaryRequest):
     conn.close()
     return {"status": "locked_primary", "spine": spine}
 
+
+# ---------------------------------------------------------------------------
+# Module 4 — Real ML/QSAR Toxicity Prediction API (Tox21, ClinTox, DILIrank)
+# ---------------------------------------------------------------------------
+class QsarPredictRequest(BaseModel):
+    smiles: str
+
+
+@app.get("/api/m4/qsar/metadata")
+def m4_qsar_metadata():
+    from qsar_engine import load_bundle
+
+    b = load_bundle()
+    return {
+        "version": b["version"],
+        "algorithm": b["algorithm"],
+        "featurizer": b["featurizer"],
+        "ad_method": b["ad_method"],
+        "ad_thresholds": b["ad_thresholds"],
+        "models": [
+            {
+                "id": m["id"],
+                "dataset": m["dataset"],
+                "label": m["label"],
+                "n_total": m["n_total"],
+                "pos_rate": m["pos_rate"],
+                "metrics": m["metrics"],
+            }
+            for m in b["models"]
+        ],
+    }
+
+
+@app.post("/api/m4/qsar/predict")
+def m4_qsar_predict(req: QsarPredictRequest):
+    from qsar_engine import predict_qsar
+
+    if not req.smiles or not req.smiles.strip():
+        raise HTTPException(status_code=400, detail="SMILES string is required.")
+    return predict_qsar(req.smiles.strip())
+

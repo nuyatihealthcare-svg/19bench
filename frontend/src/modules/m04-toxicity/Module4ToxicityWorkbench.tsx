@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -45,6 +45,12 @@ import {
   type LiveCarrierResult,
   type LiveCompoundHit,
 } from './liveSearchEngine';
+import {
+  loadQsarBundle,
+  predictQsarSync,
+  type AdStatus,
+  type QsarModelBundle,
+} from './qsarInference';
 
 interface Module4ToxicityWorkbenchProps {
   ledger: ExperimentLedger;
@@ -53,7 +59,7 @@ interface Module4ToxicityWorkbenchProps {
 }
 
 type LeftTab = 'api' | 'nano' | 'excipients' | 'dose' | 'route' | 'summary';
-type RightTab = 'overview' | 'endpoints' | 'formulation' | 'aop' | 'wetlab';
+type RightTab = 'overview' | 'qsar' | 'endpoints' | 'formulation' | 'aop' | 'wetlab';
 
 const STEP_ORDER: LeftTab[] = ['api', 'nano', 'excipients', 'dose', 'route', 'summary'];
 
@@ -168,6 +174,29 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
   const [leftTab, setLeftTab] = useState<LeftTab>('api');
   const [rightTab, setRightTab] = useState<RightTab>('overview');
   const [banner, setBanner] = useState<string | null>(null);
+  const [qsarBundle, setQsarBundle] = useState<QsarModelBundle | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadQsarBundle().then((b) => {
+      if (active && b) setQsarBundle(b);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const qsarReport = useMemo(() => {
+    if (!qsarBundle || !smiles.trim()) return null;
+    return predictQsarSync(smiles, qsarBundle);
+  }, [qsarBundle, smiles]);
+
+  const adBadge = (status: AdStatus) =>
+    status === 'IN_DOMAIN'
+      ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300'
+      : status === 'BORDERLINE'
+        ? 'border-[#F5A623]/60 bg-[#2D1F0B]/80 text-[#F5A623]'
+        : 'border-rose-500/60 bg-rose-950/60 text-rose-300';
 
   const evaluatedExcipients = useMemo(
     () =>
@@ -353,7 +382,7 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
     return {
       ...ledger,
       m4: legacyAlerts,
-      module4_assessment: { ...assessment, locked_for_downstream: true },
+      module4_assessment: { ...assessment, qsar_report: qsarReport || undefined, locked_for_downstream: true },
       updated_at: new Date().toISOString(),
     };
   };
@@ -1310,6 +1339,7 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
             <div className="flex flex-wrap gap-1 border-b border-[#263340] pb-2">
               {([
                 { id: 'overview', label: 'Overview & Graphs' },
+                { id: 'qsar', label: `ML / QSAR (${qsarReport?.predictions.length ?? 8})` },
                 { id: 'endpoints', label: `API Endpoints (${assessment.endpoints.length})` },
                 { id: 'formulation', label: 'Formulation & Nano' },
                 { id: 'aop', label: 'AOP Network' },
@@ -1320,6 +1350,106 @@ export const Module4ToxicityWorkbench: React.FC<Module4ToxicityWorkbenchProps> =
                 </button>
               ))}
             </div>
+
+            {rightTab === 'qsar' && (
+              <div className="space-y-2.5 text-[9.5px] font-mono">
+                <div className="p-2 border border-cyan-500/40 bg-[#071c21] flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-cyan-200 font-semibold uppercase">Trained ML/QSAR Panel (Tox21 · ClinTox · FDA DILIrank)</div>
+                    <div className="text-[#9cb7c0] text-[8.5px]">
+                      {qsarBundle ? `${qsarBundle.algorithm} · ${qsarBundle.featurizer}` : 'Loading trained model weights…'}
+                    </div>
+                  </div>
+                  <span className="px-1.5 py-0.5 text-[8px] border border-emerald-500/50 bg-emerald-950/60 text-emerald-300">
+                    REAL PUBLIC DATASETS
+                  </span>
+                </div>
+
+                {!smiles.trim() ? (
+                  <div className="p-3 border border-[#263340] bg-[#0a1016] text-[#9bb0be]">
+                    Load an API in <strong>Step 1 · API Source</strong> (PubChem/ChEMBL search or paste SMILES) to run real-time QSAR probability &amp; Tanimoto Applicability Domain scoring.
+                  </div>
+                ) : !qsarReport ? (
+                  <div className="p-3 border border-[#263340] bg-[#0a1016] text-[#9bb0be]">
+                    Loading QSAR weights (<code>/models/m4_qsar_models.json</code>)…
+                  </div>
+                ) : (
+                  <>
+                    {/* Applicability Domain Summary Tiles */}
+                    <div className="grid grid-cols-3 gap-2">
+                      {Object.entries(qsarReport.ad_by_dataset).map(([ds, ad]) => (
+                        <div key={ds} className="p-2 border border-[#263340] bg-[#0a1016] space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[#e4ebf2] font-semibold">{ds}</span>
+                            <span className={`px-1 py-0.5 text-[7.5px] border ${adBadge(ad.status)}`}>
+                              {ad.status.replace('_', ' ')}
+                            </span>
+                          </div>
+                          <div className="text-[8.5px] text-[#8fa9b3]">
+                            Max Tanimoto: <strong className="text-cyan-300">{ad.max_tanimoto.toFixed(3)}</strong>
+                          </div>
+                          <div className="h-1 bg-[#1b2733] overflow-hidden">
+                            <div
+                              style={{
+                                width: `${Math.min(100, Math.round(ad.max_tanimoto * 100))}%`,
+                                background: ad.status === 'IN_DOMAIN' ? '#10b981' : ad.status === 'BORDERLINE' ? '#F5A623' : '#f43f5e',
+                              }}
+                              className="h-full"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* ML/QSAR Predictions Table + Inline Bars */}
+                    <div className="overflow-x-auto border border-[#263340]">
+                      <table className="w-full text-left text-[9px] font-mono">
+                        <thead className="bg-[#0e1620] text-[#788b9e] border-b border-[#263340]">
+                          <tr>
+                            <th className="p-1.5">Dataset</th>
+                            <th className="p-1.5">Endpoint</th>
+                            <th className="p-1.5 w-32">ML Probability</th>
+                            <th className="p-1.5">Tier</th>
+                            <th className="p-1.5">AD</th>
+                            <th className="p-1.5">Holdout AUC</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#1a2632]">
+                          {qsarReport.predictions.map((p) => (
+                            <tr key={p.id} className="hover:bg-[#0f1822]">
+                              <td className="p-1.5 text-cyan-300">{p.dataset}</td>
+                              <td className="p-1.5">
+                                <div className="text-[#e4ebf2] font-semibold">{p.label}</div>
+                                <div className="text-[7.5px] text-[#788b9e]">n={p.n_total.toLocaleString()} · BalAcc={p.balanced_accuracy.toFixed(3)}</div>
+                              </td>
+                              <td className="p-1.5">
+                                <div className="flex items-center gap-1.5">
+                                  <div className="flex-1 h-2 bg-[#16212c] overflow-hidden">
+                                    <div style={{ width: `${p.probability_pct}%`, background: barColor(p.level) }} className="h-full" />
+                                  </div>
+                                  <span className="w-9 text-right text-[#e4ebf2] font-bold">{p.probability_pct.toFixed(1)}%</span>
+                                </div>
+                              </td>
+                              <td className="p-1.5">
+                                <span className={`px-1 py-0.5 text-[7.5px] border ${levelBadge(p.level)}`}>{p.level}</span>
+                              </td>
+                              <td className="p-1.5">
+                                <span className={`px-1 py-0.5 text-[7px] border ${adBadge(p.ad_status)}`}>{p.ad_max_tanimoto.toFixed(2)}</span>
+                              </td>
+                              <td className="p-1.5 text-[#F5A623] font-semibold">{p.roc_auc.toFixed(3)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="p-2 border border-[#263340] bg-[#091118] text-[8.5px] text-[#9cb7c0] leading-snug">
+                      <strong className="text-[#F5A623]">Scientific Transparency:</strong> Probabilities come from real L2-regularized Logistic Regression models trained on public Tox21 (7,831), ClinTox (1,484), and FDA DILIrank/DILIst (1,111) datasets (class-balanced, stratified 80/20 holdout). ClinTox random split yields high AUC due to scaffold similarity in the public benchmark; DILIrank is an inherently harder clinical endpoint (~0.62 AUC). Always check <strong>Applicability Domain (AD)</strong>: treat <em>OUT OF DOMAIN</em> (&lt; 0.28 Tanimoto) predictions strictly as weak hypotheses.
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
 
             {rightTab === 'overview' && (
               <div className="space-y-3">

@@ -158,5 +158,6 @@ export interface Module4Assessment {
     lung: { api: number; formulated: number };
   };
   wet_lab_checklist: Array<{ assay: string; standard: string; priority: RiskLevel; reason: string }>;
+  qsar_report?: import('../modules/m04-toxicity/qsarInference').QsarPredictionReport;
   locked_for_downstream: boolean;
 }
