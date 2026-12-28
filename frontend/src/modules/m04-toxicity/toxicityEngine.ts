@@ -493,7 +493,28 @@ export function evaluateModule4Toxicity(params: {
     { id: 'comp', label: 'Matrix & Biodegradability', valueLabel: nano.carrierType === 'CUSTOM_CARRIER' && nano.customCarrierName ? nano.customCarrierName : cMeta.label, level: scoreToLevel(compScore), score: compScore, mechanism: `${cMeta.note}${nano.pegylated ? ' PEG stealth reduces opsonization.' : ''}`, mitigation: nano.biodegradable ? 'Confirm degradation products are non-toxic.' : 'Chronic persistence & ROS assay required!' },
   ];
 
-  const nanoRiskScore = !isNano ? clamp(cMeta.baseScore + 6) : clamp(sizeScore * 0.32 + zetaScore * 0.32 + pdiScore * 0.14 + compScore * 0.22);
+  const inhalationPersistBoost = route === 'INHALATION' && isNano && !nano.biodegradable ? 22 : 0;
+  const metalPersistBoost = hasMetal && isNano && !nano.biodegradable ? 14 : 0;
+  const nanoRiskScore = !isNano
+    ? clamp(cMeta.baseScore + 6)
+    : clamp(sizeScore * 0.28 + zetaScore * 0.26 + pdiScore * 0.12 + compScore * 0.34 + inhalationPersistBoost + metalPersistBoost);
+
+  // Dose, frequency, duration exposure burden (mg/kg/day log-scaled)
+  const weightKg = Math.max(10, nano.patientWeightKg || 70);
+  const mgPerKgDay = Math.max(0, (nano.dailyApiDoseMg || 0) / weightKg);
+  const freqAdj =
+    nano.dosingFrequency === 'SINGLE' ? -3
+    : nano.dosingFrequency === 'WEEKLY' ? -2
+    : nano.dosingFrequency === 'BID' ? 2
+    : nano.dosingFrequency === 'TID' ? 4
+    : nano.dosingFrequency === 'QID' ? 5
+    : 0;
+  const durAdj =
+    nano.exposureDuration === 'CHRONIC' ? 7
+    : nano.exposureDuration === 'SUBACUTE' ? 3
+    : 0;
+  const doseBurden = mgPerKgDay > 0 ? Math.min(20, Math.round(Math.log10(1 + mgPerKgDay) * 11)) : 0;
+  const exposureAdj = Math.max(0, doseBurden + freqAdj + durAdj);
 
   // Deterministic Risk Contributor Breakdown (%)
   const wApi = apiRiskScore * (isNano ? 0.44 : 0.65);
@@ -514,7 +535,9 @@ export function evaluateModule4Toxicity(params: {
     lung: { api: respiScore, formulated: clamp(respiScore + (route === 'INHALATION' && !nano.biodegradable ? 24 : 0) + (ivLike && isNano && nano.particleSizeNm > 500 ? 28 : 0)) },
   };
 
-  const compositeRiskScore = clamp(wApi + wExc + wNano);
+  const rawComposite = wApi + wExc + wNano + exposureAdj * 0.45;
+  const severeNanoFloor = isNano && !nano.biodegradable && (hasMetal || route === 'INHALATION') ? Math.round(nanoRiskScore * 0.8) : 0;
+  const compositeRiskScore = clamp(Math.max(rawComposite, severeNanoFloor));
 
   const checklist: Module4Assessment['wet_lab_checklist'] = [
     { assay: 'Acute Oral Toxicity (Up-and-Down / Fixed Dose)', standard: 'OECD TG 423 / 425', priority: ghsClass <= 3 ? 'HIGH' : 'MODERATE', reason: `Verify estimated GHS Class ${ghsClass} (${ld50Range}).` },
