@@ -6,7 +6,6 @@ import {
   Beaker,
   BookOpen,
   Calculator,
-  CheckCircle2,
   Copy,
   Download,
   ExternalLink,
@@ -21,7 +20,6 @@ import {
   Sparkles,
   Trash2,
   Unlock,
-  XCircle,
 } from 'lucide-react';
 import type { ExperimentLedger } from '../../types/experiment';
 import type {
@@ -639,44 +637,8 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
             </div>
           </div>
 
-          {/* Right: 3 Stop-Gates + 8-Domain Scores + Simpler-First Benchmark */}
+          {/* Right: 8-Domain Gap Severity Breakdown */}
           <div className="xl:col-span-7 space-y-4">
-            {/* Hard Stop-Gates */}
-            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold">Decision Rule — 3 Hard Stop-Gates</h3>
-                <span
-                  className={`px-2.5 py-1 rounded text-xs font-mono font-bold ${
-                    gap.stopGates.overallVerdict === 'NANO_RECOMMENDED'
-                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-400'
-                      : gap.stopGates.overallVerdict === 'CONDITIONAL_NANO'
-                        ? 'bg-amber-100 text-amber-900 border border-amber-400'
-                        : 'bg-sky-100 text-sky-900 border border-sky-400'
-                  }`}
-                >
-                  {gap.stopGates.overallVerdict.replace(/_/g, ' ')}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                {[
-                  { label: 'Biological / PK Need', ok: gap.stopGates.biologicalNeedPass },
-                  { label: 'Feasibility & Loading', ok: gap.stopGates.feasibilityPass },
-                  { label: 'Simpler-First Clear', ok: gap.stopGates.simplerFirstPass },
-                ].map((g) => (
-                  <div
-                    key={g.label}
-                    className={`rounded-lg border px-2.5 py-2 flex items-center gap-2 font-semibold ${
-                      g.ok ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-rose-50 border-rose-300 text-rose-900'
-                    }`}
-                  >
-                    {g.ok ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> : <XCircle className="w-4 h-4 text-rose-600 shrink-0" />}
-                    <span>{g.label}</span>
-                  </div>
-                ))}
-              </div>
-              <p className="text-xs leading-relaxed" style={{ color: '#1E293B' }}>{gap.stopGates.summary}</p>
-            </div>
-
             {/* 8-Domain Gap Bars */}
             <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
               <h3 className="text-sm font-bold">8-Domain Gap Severity Breakdown</h3>
@@ -698,33 +660,6 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                     <div className="text-[10.5px] text-slate-600">{d.drivers.join(' · ')}</div>
                   </div>
                 ))}
-              </div>
-            </div>
-
-            {/* Simpler-First Benchmark */}
-            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <h3 className="text-sm font-bold">Simpler-First Benchmark (Before Locking Nano)</h3>
-              <div className="overflow-x-auto border border-slate-300 rounded">
-                <table className="w-full text-[11px]">
-                  <thead className="bg-slate-800 text-white">
-                    <tr>
-                      <th className="px-2 py-1.5 text-left">Option</th>
-                      <th className="px-2 py-1.5 text-right">Fit</th>
-                      <th className="px-2 py-1.5 text-left">Key Limitation</th>
-                      <th className="px-2 py-1.5 text-center">Verdict</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {gap.simplerBenchmarks.map((b) => (
-                      <tr key={b.option} className="border-t border-slate-200">
-                        <td className="px-2 py-1.5 font-semibold">{b.option}</td>
-                        <td className="px-2 py-1.5 text-right font-mono">{b.fitScore}%</td>
-                        <td className="px-2 py-1.5 text-slate-700">{b.limitation}</td>
-                        <td className="px-2 py-1.5 text-center font-mono text-[10px] font-bold">{b.verdict}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
               </div>
             </div>
           </div>
