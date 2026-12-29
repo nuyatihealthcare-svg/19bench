@@ -185,6 +185,63 @@ function valueColorRgb(frac: number): string {
   return `rgb(${Math.round(234 + (220 - 234) * u)},${Math.round(179 + (38 - 179) * u)},${Math.round(8 + (38 - 8) * u)})`;
 }
 
+/** Export any Module 7 SVG graph as a crisp 2× DPI pure-white publication PNG. */
+function downloadSvgAsPng(svgId: string, title: string, filename: string) {
+  const el = document.getElementById(svgId);
+  if (!el) return;
+  const clone = el.cloneNode(true) as SVGSVGElement;
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  // Ensure exported PNG has crisp white paper background & black axis labels
+  const vb = clone.viewBox?.baseVal;
+  const width = vb && vb.width > 0 ? vb.width : 360;
+  const height = vb && vb.height > 0 ? vb.height : 225;
+  clone.setAttribute('width', String(width * 2));
+  clone.setAttribute('height', String(height * 2));
+  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  bg.setAttribute('x', '0');
+  bg.setAttribute('y', '0');
+  bg.setAttribute('width', String(width));
+  bg.setAttribute('height', String(height));
+  bg.setAttribute('fill', '#FFFFFF');
+  clone.insertBefore(bg, clone.firstChild);
+  clone.querySelectorAll('text').forEach((t) => {
+    const f = (t.getAttribute('fill') || '').toUpperCase();
+    if (f === '#F8FAFC' || f === '#E2E8F0' || f === '#FFFFFF' || f === '#CBD5E1') {
+      t.setAttribute('fill', '#0F172A');
+    }
+  });
+  clone.querySelectorAll('line').forEach((ln) => {
+    const s = (ln.getAttribute('stroke') || '').toUpperCase();
+    if (s === '#F8FAFC' || s === '#E2E8F0' || s === '#FFFFFF') {
+      ln.setAttribute('stroke', '#111827');
+    }
+  });
+  const xml = new XMLSerializer().serializeToString(clone);
+  const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(svgBlob);
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width * 2;
+    canvas.height = height * 2 + 36;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#0F172A';
+      ctx.font = 'bold 20px Arial, sans-serif';
+      ctx.fillText(title, 20, 26);
+      ctx.drawImage(img, 0, 36, width * 2, height * 2);
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = filename.endsWith('.png') ? filename : `${filename}.png`;
+      a.click();
+    }
+    URL.revokeObjectURL(url);
+  };
+  img.src = url;
+}
+
 export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) => {
   const assessment = useMemo(() => initAssessment(ledger), [ledger]);
   const activeStudy = useMemo(
@@ -1816,28 +1873,52 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
               const studExceed = diagList.filter((d) => Math.abs(d.studentizedResid) > 3.0);
               const needsTransform = activeAnalysis.boxCoxCiLow > 1 || activeAnalysis.boxCoxCiHigh < 1;
 
+              const respName = activeResponse?.name || 'Response';
+              const respUnit = activeResponse?.unit || '';
+              const minRun = diagList.reduce((a, b) => (b.actual < a.actual ? b : a), diagList[0]);
+              const maxRun = diagList.reduce((a, b) => (b.actual > a.actual ? b : a), diagList[0]);
+              const topFactor = activeAnalysis.effects[0];
+              const topFactorDef = topFactor ? activeStudy.factors.find((f) => f.code === topFactor.term) : undefined;
+              const topFactorLabel = topFactor
+                ? `${topFactor.term}${topFactorDef ? ` (${topFactorDef.name})` : ''}`
+                : activeStudy.factors.map((f) => f.name).join(', ');
+              const factorListText = activeStudy.factors.map((f) => `${f.code}: ${f.name}`).join(', ');
+              const modelSigText = activeAnalysis.modelP != null && activeAnalysis.modelP < 0.05
+                ? `statistically significant (p = ${activeAnalysis.modelP.toFixed(4)})`
+                : `not yet statistically significant (p = ${activeAnalysis.modelP != null ? activeAnalysis.modelP.toFixed(4) : '—'})`;
+
               const ColorLegend = () => (
-                <div className="flex flex-col items-center justify-center gap-1 px-1.5 py-2 border border-slate-200 rounded bg-slate-50 shrink-0 text-[8.5px] font-mono text-slate-700">
-                  <span className="font-bold text-red-700">MAX</span>
-                  <span>{fmt(vMax, 1)}</span>
+                <div className="flex flex-col items-center justify-center gap-1 px-1.5 py-2 border border-slate-600 rounded bg-slate-900/70 shrink-0 text-[8.5px] font-mono text-slate-200">
+                  <span className="font-bold text-red-400">MAX</span>
+                  <span className="text-white">{fmt(vMax, 1)}</span>
                   <span
-                    className="w-3.5 h-28 border border-slate-600 rounded-[2px]"
+                    className="w-3.5 h-28 border border-slate-400 rounded-[2px]"
                     style={{ background: 'linear-gradient(180deg, rgb(220,38,38) 0%, rgb(234,179,8) 35%, rgb(22,163,74) 70%, rgb(37,99,235) 100%)' }}
                   />
-                  <span>{fmt(vMin, 1)}</span>
-                  <span className="font-bold text-blue-700">MIN</span>
+                  <span className="text-white">{fmt(vMin, 1)}</span>
+                  <span className="font-bold text-blue-400">MIN</span>
                 </div>
+              );
+
+              const DownloadBtn = ({ id, title, file }: { id: string; title: string; file: string }) => (
+                <button
+                  onClick={() => downloadSvgAsPng(id, `${respName} — ${title}`, file)}
+                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-mono text-amber-300 flex items-center gap-1 shrink-0"
+                  title="Download high-resolution white-background PNG figure"
+                >
+                  <Download className="w-3 h-3" /> PNG
+                </button>
               );
 
               return (
                 <div className="space-y-4">
                   {/* Live Synchronized Hover Readout Banner */}
-                  <div className="bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                    <div className="font-bold text-slate-900">
-                      Interactive Diagnostics · {activeResponse?.name} ({activeResponse?.unit})
+                  <div className="m7-white-box rounded-xl px-3.5 py-2.5 border shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                    <div className="font-bold" style={{ color: '#0F172A' }}>
+                      Interactive Diagnostics · {respName} ({respUnit})
                     </div>
                     {hoveredDiag ? (
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] bg-sky-50 border border-sky-200 rounded px-2.5 py-1 text-slate-800">
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] bg-sky-100 border border-sky-300 rounded px-2.5 py-1" style={{ color: '#0F172A' }}>
                         <span className="inline-block w-3 h-3 border border-slate-900" style={{ backgroundColor: colorOf(hoveredDiag.actual) }} />
                         <span><strong>Run #{hoveredDiag.runOrder}</strong> (Std #{hoveredDiag.stdOrder})</span>
                         <span>Actual: <strong>{fmt(hoveredDiag.actual, 2)}</strong></span>
@@ -1847,22 +1928,25 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                         <span>Lever: <strong>{fmt(hoveredDiag.leverage, 3)}</strong></span>
                       </div>
                     ) : (
-                      <div className="text-[11px] text-slate-600">
+                      <div className="text-[11px]" style={{ color: '#334155' }}>
                         Hover any colored box or line to inspect & highlight that run across all 6 plots.
                       </div>
                     )}
                   </div>
 
-                  {/* 6 Large Pure-White Diagnostic Cards (2 per row on xl, 1 per row on smaller) */}
+                  {/* 6 Large Diagnostic Cards */}
                   <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
                     {/* 1. Normal Plot of Residuals */}
-                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
-                      <div className="flex justify-between items-center">
-                        <span className="text-sm font-bold text-slate-900">1. Normal Plot of Residuals</span>
-                        <span className="text-[10px] font-mono text-slate-600">Normality Check</span>
+                    <div className="border border-slate-700 bg-[#0F1722] rounded-xl p-4 space-y-2.5">
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-sm font-bold text-white">1. Normal Plot of Residuals</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono text-slate-300">Normality Check</span>
+                          <DownloadBtn id="m7-diag-normal" title="Normal Plot of Residuals" file={`${activeStudy.doe_id}_normal_plot`} />
+                        </div>
                       </div>
                       <div className="flex items-stretch gap-2">
-                        <svg viewBox="0 0 360 225" className="w-full h-64 bg-white">
+                        <svg id="m7-diag-normal" viewBox="0 0 360 225" className="w-full h-64">
                           <rect x="48" y="14" width="294" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
                           {[0.25, 0.5, 0.75].map((g) => (
                             <line key={g} x1={48 + g * 294} y1={14} x2={48 + g * 294} y2={184} stroke="#E2E8F0" strokeWidth="0.8" />
@@ -1881,9 +1965,9 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                   const y = 99 - (z / 2.6) * 76;
                                   return (
                                     <g key={pct}>
-                                      <line x1={44} y1={y} x2={48} y2={y} stroke="#111827" />
+                                      <line x1={44} y1={y} x2={48} y2={y} stroke="#F8FAFC" />
                                       <line x1={48} y1={y} x2={342} y2={y} stroke="#F1F5F9" strokeWidth="0.7" />
-                                      <text x="40" y={y + 3} textAnchor="end" fontSize="8.5" fill="#1E293B" fontFamily="Arial,sans-serif">{pct}</text>
+                                      <text x="40" y={y + 3} textAnchor="end" fontSize="8.5" fill="#F8FAFC" fontFamily="Arial,sans-serif">{pct}</text>
                                     </g>
                                   );
                                 })}
@@ -1892,8 +1976,8 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                   const tx = 48 + t * 294;
                                   return (
                                     <g key={t}>
-                                      <line x1={tx} y1={184} x2={tx} y2={188} stroke="#111827" />
-                                      <text x={tx} y={199} textAnchor="middle" fontSize="8.5" fill="#1E293B" fontFamily="Arial,sans-serif">{xv.toFixed(1)}</text>
+                                      <line x1={tx} y1={184} x2={tx} y2={188} stroke="#F8FAFC" />
+                                      <text x={tx} y={199} textAnchor="middle" fontSize="8.5" fill="#F8FAFC" fontFamily="Arial,sans-serif">{xv.toFixed(1)}</text>
                                     </g>
                                   );
                                 })}
@@ -1922,30 +2006,32 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                     </rect>
                                   );
                                 })}
-                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Externally Studentized Residuals</text>
-                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Normal % Probability</text>
+                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#F8FAFC" fontWeight="bold" fontFamily="Arial,sans-serif">Externally Studentized Residuals</text>
+                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#F8FAFC" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Normal % Probability</text>
                               </>
                             );
                           })()}
                         </svg>
                         <ColorLegend />
                       </div>
-                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
-                        <strong>Statistical Summary:</strong>{' '}
-                        {studExceed.length === 0
-                          ? `All ${diagList.length} experimental runs follow close to the straight red line, meaning errors are normally distributed and the model assumptions hold well.`
-                          : `${studExceed.length} run(s) (${studExceed.map((r) => `#${r.runOrder}`).join(', ')}) deviate strongly (|Stud. R| > 3.0) from the red line — inspect those runs for possible outliers or measurement error.`}
+                      <div className="m7-white-box border rounded-lg px-3.5 py-2.5 text-[11.5px] leading-relaxed" style={{ color: '#0F172A' }}>
+                        <strong>Simple Interpretation & Conclusion:</strong> This graph checks whether the small leftover errors in <strong>{respName} ({respUnit})</strong> behave like pure random lab noise after accounting for your factors (<strong>{factorListText}</strong>). Across your {diagList.length} experimental runs—from the lowest result (<strong>Run #{minRun?.runOrder} at {fmt(minRun?.actual, 2)} {respUnit}</strong>, blue box) to the highest result (<strong>Run #{maxRun?.runOrder} at {fmt(maxRun?.actual, 2)} {respUnit}</strong>, red box)—{studExceed.length === 0
+                          ? `every single square stays neatly close to the straight red line. That means your model is healthy, unbiased, and statistically ${modelSigText}; you can safely trust its p-values and predictions when choosing the best factor settings.`
+                          : `${studExceed.length} run(s) (${studExceed.map((r) => `Run #${r.runOrder}`).join(', ')}) sit noticeably far from the straight red line (|Stud. R| > 3.0). Check your lab notes for those runs for possible weighing, pipetting, or recording mistakes before locking in your optimum.`}
                       </div>
                     </div>
 
                     {/* 2. Residuals vs. Predicted */}
-                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
-                      <div className="flex justify-between items-center">
-                        <span className="text-sm font-bold text-slate-900">2. Residuals vs. Predicted</span>
-                        <span className="text-[10px] font-mono text-slate-600">Constant Variance Check</span>
+                    <div className="border border-slate-700 bg-[#0F1722] rounded-xl p-4 space-y-2.5">
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-sm font-bold text-white">2. Residuals vs. Predicted</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono text-slate-300">Constant Variance</span>
+                          <DownloadBtn id="m7-diag-rvsp" title="Residuals vs. Predicted" file={`${activeStudy.doe_id}_resid_vs_pred`} />
+                        </div>
                       </div>
                       <div className="flex items-stretch gap-2">
-                        <svg viewBox="0 0 360 225" className="w-full h-64 bg-white">
+                        <svg id="m7-diag-rvsp" viewBox="0 0 360 225" className="w-full h-64">
                           <rect x="48" y="14" width="294" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
                           <line x1={48} y1={99} x2={342} y2={99} stroke="#111827" strokeWidth="1.2" />
                           <line x1={48} y1={30} x2={342} y2={30} stroke="#DC2626" strokeWidth="1.8" />
@@ -1964,8 +2050,8 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                   const tx = 54 + t * 282;
                                   return (
                                     <g key={t}>
-                                      <line x1={tx} y1={184} x2={tx} y2={188} stroke="#111827" />
-                                      <text x={tx} y={199} textAnchor="middle" fontSize="8.5" fill="#1E293B" fontFamily="Arial,sans-serif">{xv.toFixed(1)}</text>
+                                      <line x1={tx} y1={184} x2={tx} y2={188} stroke="#F8FAFC" />
+                                      <text x={tx} y={199} textAnchor="middle" fontSize="8.5" fill="#F8FAFC" fontFamily="Arial,sans-serif">{xv.toFixed(1)}</text>
                                     </g>
                                   );
                                 })}
@@ -1973,7 +2059,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                   const y = 99 - yf * 69;
                                   const rv = yf * maxStud * 0.82;
                                   return (
-                                    <text key={yf} x="42" y={y + 3} textAnchor="end" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{rv.toFixed(1)}</text>
+                                    <text key={yf} x="42" y={y + 3} textAnchor="end" fontSize="8" fill="#F8FAFC" fontFamily="Arial,sans-serif">{rv.toFixed(1)}</text>
                                   );
                                 })}
                                 {diagList.map((d, i) => {
@@ -1999,33 +2085,35 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                     </rect>
                                   );
                                 })}
-                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Predicted {activeResponse?.name}</text>
-                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Studentized Residual</text>
+                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#F8FAFC" fontWeight="bold" fontFamily="Arial,sans-serif">Predicted {respName}</text>
+                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#F8FAFC" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Studentized Residual</text>
                               </>
                             );
                           })()}
                         </svg>
                         <ColorLegend />
                       </div>
-                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
-                        <strong>Statistical Summary:</strong>{' '}
-                        {studExceed.length === 0
-                          ? 'Points are randomly scattered between the red limits with no megaphone/funnel shape — this confirms constant error variance across low, medium, and high predicted responses.'
-                          : `Run(s) ${studExceed.map((r) => `#${r.runOrder}`).join(', ')} fall near or outside the red limit lines. Consider checking variance or applying a Box–Cox transform.`}
+                      <div className="m7-white-box border rounded-lg px-3.5 py-2.5 text-[11.5px] leading-relaxed" style={{ color: '#0F172A' }}>
+                        <strong>Simple Interpretation & Conclusion:</strong> This plot tests whether your model predicts <strong>{respName} ({respUnit})</strong> equally accurately at both low and high values (controlled mainly by <strong>{topFactorLabel}</strong>). What you want to see is a random scatter inside the two red lines—no widening "cone" or U-shape curve. {studExceed.length === 0
+                          ? `Your runs are evenly scattered around zero between the red safety boundaries, meaning the error size stays steady from ${fmt(vMin, 1)} to ${fmt(vMax, 1)} ${respUnit}. Conclusion: no extra data transformation is needed to stabilize variance.`
+                          : `Run(s) ${studExceed.map((r) => `#${r.runOrder}`).join(', ')} push near or beyond the red limit lines. Conclusion: try inspecting those runs or check the Box–Cox plot below to see if a Log or Square-Root transform tightens the spread.`}
                       </div>
                     </div>
 
                     {/* 3. Box-Cox Plot for Power Transforms */}
-                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
-                      <div className="flex justify-between items-center">
-                        <span className="text-sm font-bold text-slate-900">3. Box–Cox Plot for Power Transforms</span>
-                        <span className="text-[10.5px] font-mono text-blue-700 font-semibold">Current λ = {activeAnalysis.currentLambda ?? 1} · Best = {fmt(activeAnalysis.boxCoxBestLambda, 2)}</span>
+                    <div className="border border-slate-700 bg-[#0F1722] rounded-xl p-4 space-y-2.5">
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-sm font-bold text-white">3. Box–Cox Plot for Power Transforms</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10.5px] font-mono text-sky-300 font-semibold">λ = {activeAnalysis.currentLambda ?? 1} · Best = {fmt(activeAnalysis.boxCoxBestLambda, 2)}</span>
+                          <DownloadBtn id="m7-diag-boxcox" title="Box-Cox Plot" file={`${activeStudy.doe_id}_boxcox`} />
+                        </div>
                       </div>
-                      <svg viewBox="0 0 380 225" className="w-full h-64 bg-white">
+                      <svg id="m7-diag-boxcox" viewBox="0 0 380 225" className="w-full h-64">
                         <rect x="52" y="14" width="310" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
                         {(() => {
                           const pts = activeAnalysis.boxCoxCurve;
-                          if (!pts.length) return <text x="205" y="100" textAnchor="middle" fontSize="11" fill="#64748B">Response has ≤ 0 values; shift positive to compute Box–Cox.</text>;
+                          if (!pts.length) return <text x="205" y="100" textAnchor="middle" fontSize="11" fill="#475569">Response has ≤ 0 values; shift positive to compute Box–Cox.</text>;
                           const lMin = pts[0].lambda;
                           const lMax = pts[pts.length - 1].lambda;
                           const lSpan = Math.max(1e-5, lMax - lMin);
@@ -2046,7 +2134,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                 return (
                                   <g key={yf}>
                                     <line x1={52} y1={yy} x2={362} y2={yy} stroke="#F1F5F9" strokeWidth="0.8" />
-                                    <text x="46" y={yy + 3} textAnchor="end" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{yv.toFixed(1)}</text>
+                                    <text x="46" y={yy + 3} textAnchor="end" fontSize="8" fill="#F8FAFC" fontFamily="Arial,sans-serif">{yv.toFixed(1)}</text>
                                   </g>
                                 );
                               })}
@@ -2058,32 +2146,35 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                               <path d={dPath} fill="none" stroke="#0F172A" strokeWidth="2.2" />
                               {[-3, -2, -1, 0, 1, 2, 3].map((tk) => (
                                 <g key={tk}>
-                                  <line x1={xOf(tk)} y1={184} x2={xOf(tk)} y2={188} stroke="#111827" />
-                                  <text x={xOf(tk)} y={199} textAnchor="middle" fontSize="8.5" fill="#1E293B" fontFamily="Arial,sans-serif">{tk}</text>
+                                  <line x1={xOf(tk)} y1={184} x2={xOf(tk)} y2={188} stroke="#F8FAFC" />
+                                  <text x={xOf(tk)} y={199} textAnchor="middle" fontSize="8.5" fill="#F8FAFC" fontFamily="Arial,sans-serif">{tk}</text>
                                 </g>
                               ))}
-                              <text x="207" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Lambda (λ)</text>
-                              <text x="14" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 14 99)" fontFamily="Arial,sans-serif">Ln(Residual SS)</text>
+                              <text x="207" y="216" textAnchor="middle" fontSize="10" fill="#F8FAFC" fontWeight="bold" fontFamily="Arial,sans-serif">Lambda (λ)</text>
+                              <text x="14" y="99" textAnchor="middle" fontSize="9.5" fill="#F8FAFC" fontWeight="bold" transform="rotate(-90 14 99)" fontFamily="Arial,sans-serif">Ln(Residual SS)</text>
                             </>
                           );
                         })()}
                       </svg>
-                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
-                        <strong>Statistical Summary:</strong>{' '}
+                      <div className="m7-white-box border rounded-lg px-3.5 py-2.5 text-[11.5px] leading-relaxed" style={{ color: '#0F172A' }}>
+                        <strong>Simple Interpretation & Conclusion:</strong> The Box–Cox curve tells you whether transforming <strong>{respName}</strong> (for example taking Log or Square Root) would reduce prediction error. The <strong>green line</strong> shows the mathematical best λ ({fmt(activeAnalysis.boxCoxBestLambda, 2)}), the <strong>blue line</strong> is your current setting (λ = {activeAnalysis.currentLambda ?? 1}), and the <strong>two red lines</strong> mark the acceptable 95% range [{fmt(activeAnalysis.boxCoxCiLow, 2)}, {fmt(activeAnalysis.boxCoxCiHigh, 2)}].{' '}
                         {needsTransform
-                          ? `The blue line (current λ = ${activeAnalysis.currentLambda ?? 1}) lies outside the red 95% CI [${fmt(activeAnalysis.boxCoxCiLow, 2)}, ${fmt(activeAnalysis.boxCoxCiHigh, 2)}]. Recommended transform: ${activeAnalysis.boxCoxRecommendation}.`
-                          : `The blue line (λ = 1, no transform) sits inside the red 95% confidence interval [${fmt(activeAnalysis.boxCoxCiLow, 2)}, ${fmt(activeAnalysis.boxCoxCiHigh, 2)}], so no power transformation is required.`}
+                          ? `Because your blue line sits outside the red range, the model suggests switching to: ${activeAnalysis.boxCoxRecommendation} using the Transform dropdown at the top.`
+                          : `Because your blue line sits comfortably inside the red confidence band, leaving ${respName} in its original natural units (${respUnit}) is statistically sound—no transform is required.`}
                       </div>
                     </div>
 
                     {/* 4. Cook's Distance */}
-                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
-                      <div className="flex justify-between items-center">
-                        <span className="text-sm font-bold text-slate-900">4. Cook's Distance (Run Influence)</span>
-                        <span className="text-[10.5px] font-mono text-red-600 font-semibold">Limit = {activeAnalysis.cooksThreshold}</span>
+                    <div className="border border-slate-700 bg-[#0F1722] rounded-xl p-4 space-y-2.5">
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-sm font-bold text-white">4. Cook's Distance (Run Influence)</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10.5px] font-mono text-rose-400 font-semibold">Limit = {activeAnalysis.cooksThreshold}</span>
+                          <DownloadBtn id="m7-diag-cooks" title="Cook's Distance" file={`${activeStudy.doe_id}_cooks_distance`} />
+                        </div>
                       </div>
                       <div className="flex items-stretch gap-2">
-                        <svg viewBox="0 0 360 225" className="w-full h-64 bg-white">
+                        <svg id="m7-diag-cooks" viewBox="0 0 360 225" className="w-full h-64">
                           <rect x="48" y="14" width="294" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
                           {(() => {
                             const byRun = [...diagList].sort((a, b) => a.runOrder - b.runOrder);
@@ -2096,7 +2187,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                   return (
                                     <g key={yf}>
                                       <line x1={48} y1={y} x2={342} y2={y} stroke="#F1F5F9" strokeWidth="0.8" />
-                                      <text x="42" y={y + 3} textAnchor="end" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{(yf * maxC).toFixed(2)}</text>
+                                      <text x="42" y={y + 3} textAnchor="end" fontSize="8" fill="#F8FAFC" fontFamily="Arial,sans-serif">{(yf * maxC).toFixed(2)}</text>
                                     </g>
                                   );
                                 })}
@@ -2117,36 +2208,39 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                       <line x1={cx} y1={184} x2={cx} y2={cy} stroke={lineCol} strokeWidth={isHot ? 3 : 2} />
                                       <rect x={cx - s / 2} y={cy - s / 2} width={s} height={s} fill={colorOf(d.actual)} stroke="#0F172A" strokeWidth={isHot ? 2 : 0.9} />
                                       {(i % Math.max(1, Math.floor(byRun.length / 8)) === 0 || i === byRun.length - 1) && (
-                                        <text x={cx} y={199} textAnchor="middle" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{d.runOrder}</text>
+                                        <text x={cx} y={199} textAnchor="middle" fontSize="8" fill="#F8FAFC" fontFamily="Arial,sans-serif">{d.runOrder}</text>
                                       )}
                                       <title>{`Run #${d.runOrder} | Cook's D: ${fmt(d.cooksD, 3)} | Lever: ${fmt(d.leverage, 3)}`}</title>
                                     </g>
                                   );
                                 })}
-                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Run Number</text>
-                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Cook's Distance</text>
+                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#F8FAFC" fontWeight="bold" fontFamily="Arial,sans-serif">Run Number</text>
+                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#F8FAFC" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Cook's Distance</text>
                               </>
                             );
                           })()}
                         </svg>
                         <ColorLegend />
                       </div>
-                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
-                        <strong>Statistical Summary:</strong>{' '}
+                      <div className="m7-white-box border rounded-lg px-3.5 py-2.5 text-[11.5px] leading-relaxed" style={{ color: '#0F172A' }}>
+                        <strong>Simple Interpretation & Conclusion:</strong> Cook's Distance measures how much the entire predicted formula for <strong>{respName}</strong> would shift if a single experiment were deleted. Short stems are ideal because every run shares equal influence.{' '}
                         {cooksExceed.length === 0
-                          ? `Every run lies below the red limit (${activeAnalysis.cooksThreshold}). Max Cook's D is ${fmt(maxCooks, 3)}, meaning no single experimental run is overly distorting the regression model.`
-                          : `${cooksExceed.length} run(s) (${cooksExceed.map((r) => `#${r.runOrder}`).join(', ')}) exceed the Cook's D limit (${activeAnalysis.cooksThreshold}). Verify lab records for those runs before locking the optimum.`}
+                          ? `All ${diagList.length} runs remain safely below the red danger line (${activeAnalysis.cooksThreshold}), with a maximum of ${fmt(maxCooks, 3)}. Conclusion: no single batch is overpowering your equation—your factor relationships are stable and reliable.`
+                          : `${cooksExceed.length} run(s) (${cooksExceed.map((r) => `Run #${r.runOrder}`).join(', ')}) poke above the red line (${activeAnalysis.cooksThreshold}). Conclusion: double-check the raw lab data for those specific runs before finalizing your optimized formulation.`}
                       </div>
                     </div>
 
                     {/* 5. Predicted vs. Actual */}
-                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
-                      <div className="flex justify-between items-center">
-                        <span className="text-sm font-bold text-slate-900">5. Predicted vs. Actual</span>
-                        <span className="text-[10.5px] font-mono text-emerald-700 font-semibold">R² = {fmt(activeAnalysis.r2, 4)}</span>
+                    <div className="border border-slate-700 bg-[#0F1722] rounded-xl p-4 space-y-2.5">
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-sm font-bold text-white">5. Predicted vs. Actual</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10.5px] font-mono text-emerald-400 font-semibold">R² = {fmt(activeAnalysis.r2, 4)}</span>
+                          <DownloadBtn id="m7-diag-pva" title="Predicted vs. Actual" file={`${activeStudy.doe_id}_pred_vs_actual`} />
+                        </div>
                       </div>
                       <div className="flex items-stretch gap-2">
-                        <svg viewBox="0 0 360 225" className="w-full h-64 bg-white">
+                        <svg id="m7-diag-pva" viewBox="0 0 360 225" className="w-full h-64">
                           <rect x="48" y="14" width="294" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
                           <line x1={48} y1={184} x2={342} y2={14} stroke="#16A34A" strokeWidth="2" strokeDasharray="5,3" />
                           {(() => {
@@ -2164,8 +2258,8 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                     <g key={t}>
                                       <line x1={tx} y1={14} x2={tx} y2={184} stroke="#F1F5F9" strokeWidth="0.8" />
                                       <line x1={48} y1={ty} x2={342} y2={ty} stroke="#F1F5F9" strokeWidth="0.8" />
-                                      <text x={tx} y={199} textAnchor="middle" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{tv.toFixed(1)}</text>
-                                      <text x="42" y={ty + 3} textAnchor="end" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{tv.toFixed(1)}</text>
+                                      <text x={tx} y={199} textAnchor="middle" fontSize="8" fill="#F8FAFC" fontFamily="Arial,sans-serif">{tv.toFixed(1)}</text>
+                                      <text x="42" y={ty + 3} textAnchor="end" fontSize="8" fill="#F8FAFC" fontFamily="Arial,sans-serif">{tv.toFixed(1)}</text>
                                     </g>
                                   );
                                 })}
@@ -2192,30 +2286,33 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                     </rect>
                                   );
                                 })}
-                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Actual ({activeResponse?.unit})</text>
-                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Predicted ({activeResponse?.unit})</text>
+                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#F8FAFC" fontWeight="bold" fontFamily="Arial,sans-serif">Actual ({respUnit})</text>
+                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#F8FAFC" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Predicted ({respUnit})</text>
                               </>
                             );
                           })()}
                         </svg>
                         <ColorLegend />
                       </div>
-                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
-                        <strong>Statistical Summary:</strong>{' '}
+                      <div className="m7-white-box border rounded-lg px-3.5 py-2.5 text-[11.5px] leading-relaxed" style={{ color: '#0F172A' }}>
+                        <strong>Simple Interpretation & Conclusion:</strong> This is the easiest "report card" for your experiment. Every colored square compares what your lab actually measured for <strong>{respName}</strong> against what your mathematical model predicted using <strong>{factorListText}</strong>.{' '}
                         {activeAnalysis.r2 >= 0.85
-                          ? `Points hug the green 45° diagonal closely (R² = ${fmt(activeAnalysis.r2, 4)}, Adj R² = ${fmt(activeAnalysis.adjR2, 4)}), showing strong agreement between experimental lab results and model predictions.`
-                          : `Moderate scatter around the diagonal (R² = ${fmt(activeAnalysis.r2, 4)}). Consider checking higher-order terms, outliers, or adding replicate runs to improve prediction accuracy.`}
+                          ? `Because your squares tightly hug the green 45° diagonal line (R² = ${fmt(activeAnalysis.r2, 4)}, Adjusted R² = ${fmt(activeAnalysis.adjR2, 4)}), your equation accurately captures real-world lab behavior. Conclusion: you can confidently use the 2D Contour and Optimization tabs to pick your target formula.`
+                          : `The squares show noticeable scatter away from the green line (R² = ${fmt(activeAnalysis.r2, 4)}). Conclusion: the chosen factors explain only part of the change in ${respName}; consider pruning weak terms with Auto-Reduce, checking outliers, or testing a wider factor range.`}
                       </div>
                     </div>
 
                     {/* 6. Residuals vs. Run Order */}
-                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
-                      <div className="flex justify-between items-center">
-                        <span className="text-sm font-bold text-slate-900">6. Residuals vs. Run Order</span>
-                        <span className="text-[10px] font-mono text-slate-600">Time-Drift / Independence Check</span>
+                    <div className="border border-slate-700 bg-[#0F1722] rounded-xl p-4 space-y-2.5">
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-sm font-bold text-white">6. Residuals vs. Run Order</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono text-slate-300">Drift Check</span>
+                          <DownloadBtn id="m7-diag-runorder" title="Residuals vs. Run Order" file={`${activeStudy.doe_id}_resid_vs_run`} />
+                        </div>
                       </div>
                       <div className="flex items-stretch gap-2">
-                        <svg viewBox="0 0 360 225" className="w-full h-64 bg-white">
+                        <svg id="m7-diag-runorder" viewBox="0 0 360 225" className="w-full h-64">
                           <rect x="48" y="14" width="294" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
                           <line x1={48} y1={99} x2={342} y2={99} stroke="#111827" strokeWidth="1.2" />
                           <line x1={48} y1={30} x2={342} y2={30} stroke="#DC2626" strokeWidth="1.8" />
@@ -2228,7 +2325,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                             return (
                               <>
                                 {[-1, -0.5, 0, 0.5, 1].map((yf) => (
-                                  <text key={yf} x="42" y={99 - yf * 69 + 3} textAnchor="end" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{(yf * maxStud * 0.82).toFixed(1)}</text>
+                                  <text key={yf} x="42" y={99 - yf * 69 + 3} textAnchor="end" fontSize="8" fill="#F8FAFC" fontFamily="Arial,sans-serif">{(yf * maxStud * 0.82).toFixed(1)}</text>
                                 ))}
                                 <path d={pathD} fill="none" stroke="#64748B" strokeWidth="1.5" />
                                 {byRun.map((d, i) => {
@@ -2245,40 +2342,40 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                     >
                                       <rect x={cx - s / 2} y={cy - s / 2} width={s} height={s} fill={colorOf(d.actual)} stroke="#0F172A" strokeWidth={isHot ? 2 : 0.9} />
                                       {(i % Math.max(1, Math.floor(byRun.length / 8)) === 0 || i === byRun.length - 1) && (
-                                        <text x={cx} y={199} textAnchor="middle" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{d.runOrder}</text>
+                                        <text x={cx} y={199} textAnchor="middle" fontSize="8" fill="#F8FAFC" fontFamily="Arial,sans-serif">{d.runOrder}</text>
                                       )}
                                       <title>{`Run #${d.runOrder} | Stud. R: ${fmt(d.studentizedResid, 2)}`}</title>
                                     </g>
                                   );
                                 })}
-                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Run Order</text>
-                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Studentized Residual</text>
+                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#F8FAFC" fontWeight="bold" fontFamily="Arial,sans-serif">Run Order</text>
+                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#F8FAFC" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Studentized Residual</text>
                               </>
                             );
                           })()}
                         </svg>
                         <ColorLegend />
                       </div>
-                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
-                        <strong>Statistical Summary:</strong>{' '}
+                      <div className="m7-white-box border rounded-lg px-3.5 py-2.5 text-[11.5px] leading-relaxed" style={{ color: '#0F172A' }}>
+                        <strong>Simple Interpretation & Conclusion:</strong> This timeline checks whether something unmeasured crept into your lab over time—like equipment warming up, raw material aging, or operator fatigue—while measuring <strong>{respName}</strong>.{' '}
                         {flaggedRuns.length === 0
-                          ? 'Residuals bounce randomly above and below zero over run order, showing no time-dependent drift, batch aging, or operator fatigue during experiments.'
-                          : `Watch flagged run(s) ${flaggedRuns.map((r) => `#${r.runOrder}`).join(', ')} for any sequential drift or lurking variables across experimental blocks.`}
+                          ? `The zig-zag line jumps randomly up and down around zero from Run #1 to Run #${diagList.length}, staying inside both red limits. Conclusion: randomization worked properly and your experimental results are independent of run sequence.`
+                          : `Flagged run(s) ${flaggedRuns.map((r) => `#${r.runOrder}`).join(', ')} stand out from the rest of the sequence. Conclusion: review whether a batch change, temperature shift, or calibration drift occurred during those specific runs.`}
                       </div>
                     </div>
                   </div>
 
-                  {/* Influence Case Table on White Card */}
-                  <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2">
-                    <div className="text-xs font-bold text-slate-900">Complete Diagnostic Case Statistics (All Runs)</div>
-                    <div className="text-[11px] font-mono text-slate-700">
+                  {/* Influence Case Table */}
+                  <div className="m7-white-box border rounded-xl p-4 shadow-sm space-y-2" style={{ color: '#0F172A' }}>
+                    <div className="text-xs font-bold">Complete Diagnostic Case Statistics (All Runs)</div>
+                    <div className="text-[11px] font-mono">
                       Box–Cox Recommendation: <strong className="text-emerald-700">{activeAnalysis.boxCoxRecommendation}</strong>
                       {' · '}Cook's D Limit: <strong>{activeAnalysis.cooksThreshold}</strong>
                       {' · '}Leverage Limit: <strong>{activeAnalysis.leverageThreshold}</strong>
                     </div>
                     <div className="overflow-x-auto max-h-60 border border-slate-300 rounded">
-                      <table className="w-full text-[11px] font-mono text-slate-800">
-                        <thead className="bg-slate-100 text-slate-700 sticky top-0 border-b border-slate-300">
+                      <table className="w-full text-[11px] font-mono" style={{ color: '#0F172A' }}>
+                        <thead className="bg-slate-200 sticky top-0 border-b border-slate-300" style={{ color: '#0F172A' }}>
                           <tr>
                             <th className="px-2 py-1.5 text-left">Std</th>
                             <th className="px-2 py-1.5 text-left">Run</th>
@@ -2299,9 +2396,9 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                               onMouseLeave={() => setHoveredRunOrder(null)}
                               className={`border-t border-slate-200 cursor-pointer ${
                                 hoveredRunOrder === d.runOrder
-                                  ? 'bg-sky-100 font-semibold'
+                                  ? 'bg-sky-200 font-semibold'
                                   : d.flagged
-                                    ? 'bg-rose-50 text-rose-800 font-semibold'
+                                    ? 'bg-rose-100 text-rose-900 font-semibold'
                                     : ''
                               }`}
                             >
@@ -2555,17 +2652,24 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                   </div>
 
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                    <div className="lg:col-span-9 bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
-                      <div className="flex items-center justify-between mb-1 px-1">
-                        <span className="text-xs font-bold">{activeResponse.name} ({activeResponse.unit})</span>
-                        <div className="flex items-center gap-2 text-[10px] font-mono text-slate-600">
-                          <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-red-600 border border-black inline-block" /> Design Points</span>
-                          <span>{fmt(surfaceData.zMin, 1)}</span>
-                          <span className="inline-block w-16 h-2.5 border border-slate-500" style={{ background: `linear-gradient(90deg, ${mapPaletteColor(0, palette)}, ${mapPaletteColor(0.5, palette)}, ${mapPaletteColor(1, palette)})` }} />
-                          <span>{fmt(surfaceData.zMax, 1)}</span>
+                    <div className="lg:col-span-9 border border-slate-700 bg-[#0F1722] rounded-xl p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                        <span className="text-sm font-bold text-white">{activeResponse.name} ({activeResponse.unit})</span>
+                        <div className="flex items-center gap-2 text-[10px] font-mono text-slate-200">
+                          <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-red-600 border border-white inline-block" /> Design Points</span>
+                          <span className="text-blue-300 font-bold">MIN {fmt(surfaceData.zMin, 1)}</span>
+                          <span className="inline-block w-16 h-2.5 border border-slate-400" style={{ background: `linear-gradient(90deg, ${mapPaletteColor(0, palette)}, ${mapPaletteColor(0.5, palette)}, ${mapPaletteColor(1, palette)})` }} />
+                          <span className="text-amber-300 font-bold">MAX {fmt(surfaceData.zMax, 1)}</span>
+                          <button
+                            onClick={() => downloadSvgAsPng('m7-contour-svg', `${activeResponse.name} — 2D Contour (${safeX} × ${safeY})`, `${activeStudy.doe_id}_contour_${safeX}_${safeY}`)}
+                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-mono text-amber-300 flex items-center gap-1"
+                            title="Download high-resolution white-background PNG contour plot"
+                          >
+                            <Download className="w-3 h-3" /> PNG
+                          </button>
                         </div>
                       </div>
-                      <svg viewBox="0 0 360 290" className="w-full max-w-[520px] mx-auto block bg-white">
+                      <svg id="m7-contour-svg" viewBox="0 0 360 290" className="w-full max-w-[560px] mx-auto block">
                         {surfaceData.zGrid.map((row, yi) =>
                           row.map((z, xi) => {
                             const frac = Math.max(0, Math.min(1, (z - surfaceData.zMin) / (surfaceData.zMax - surfaceData.zMin)));
@@ -2597,10 +2701,10 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                           const yv = fY ? fY.low + t * (fY.high - fY.low) : t;
                           return (
                             <g key={t}>
-                              <line x1={tx} y1={plotY0 + plotH} x2={tx} y2={plotY0 + plotH + 4} stroke="#111827" />
-                              <text x={tx} y={plotY0 + plotH + 14} textAnchor="middle" fontSize="8" fill="#1F2937" fontFamily="Arial,sans-serif">{xv.toFixed(1)}</text>
-                              <line x1={plotX0 - 4} y1={ty} x2={plotX0} y2={ty} stroke="#111827" />
-                              <text x={plotX0 - 7} y={ty + 3} textAnchor="end" fontSize="8" fill="#1F2937" fontFamily="Arial,sans-serif">{yv.toFixed(1)}</text>
+                              <line x1={tx} y1={plotY0 + plotH} x2={tx} y2={plotY0 + plotH + 4} stroke="#F8FAFC" />
+                              <text x={tx} y={plotY0 + plotH + 14} textAnchor="middle" fontSize="8" fill="#F8FAFC" fontFamily="Arial,sans-serif">{xv.toFixed(1)}</text>
+                              <line x1={plotX0 - 4} y1={ty} x2={plotX0} y2={ty} stroke="#F8FAFC" />
+                              <text x={plotX0 - 7} y={ty + 3} textAnchor="end" fontSize="8" fill="#F8FAFC" fontFamily="Arial,sans-serif">{yv.toFixed(1)}</text>
                             </g>
                           );
                         })}
@@ -2622,25 +2726,25 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                             </g>
                           );
                         })}
-                        <text x={plotX0 + plotW / 2} y={276} textAnchor="middle" fill="#111827" fontSize="9.5" fontWeight="bold" fontFamily="Arial,sans-serif">
+                        <text x={plotX0 + plotW / 2} y={276} textAnchor="middle" fill="#F8FAFC" fontSize="9.5" fontWeight="bold" fontFamily="Arial,sans-serif">
                           {safeX}: {fX?.name || ''} ({fX?.unit || ''})
                         </text>
-                        <text x={14} y={plotY0 + plotH / 2} textAnchor="middle" fill="#111827" fontSize="9.5" fontWeight="bold" fontFamily="Arial,sans-serif" transform={`rotate(-90 14 ${plotY0 + plotH / 2})`}>
+                        <text x={14} y={plotY0 + plotH / 2} textAnchor="middle" fill="#F8FAFC" fontSize="9.5" fontWeight="bold" fontFamily="Arial,sans-serif" transform={`rotate(-90 14 ${plotY0 + plotH / 2})`}>
                           {safeY}: {fY?.name || ''} ({fY?.unit || ''})
                         </text>
                       </svg>
                     </div>
 
                     {/* Right-hand Factors Slice Controls */}
-                    <div className="lg:col-span-3 bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm space-y-2.5 text-xs">
-                      <div className="font-bold border-b border-slate-200 pb-1">Factors Tool</div>
-                      <div className="text-[11px] font-mono space-y-1 text-slate-700">
+                    <div className="lg:col-span-3 m7-white-box border rounded-xl p-3 shadow-sm space-y-2.5 text-xs" style={{ color: '#0F172A' }}>
+                      <div className="font-bold border-b border-slate-300 pb-1">Factors Tool</div>
+                      <div className="text-[11px] font-mono space-y-1">
                         <div><strong>X1:</strong> {safeX} ({fX?.name})</div>
                         <div><strong>X2:</strong> {safeY} ({fY?.name})</div>
                       </div>
                       {otherFactors.length > 0 && (
-                        <div className="space-y-2 pt-1 border-t border-slate-200">
-                          <div className="text-[10px] font-bold uppercase text-slate-500">Actual Factor Slices</div>
+                        <div className="space-y-2 pt-1 border-t border-slate-300">
+                          <div className="text-[10px] font-bold uppercase text-slate-600">Actual Factor Slices</div>
                           {otherFactors.map((f) => {
                             const cv = effectiveSlice[f.code] ?? 0;
                             const actVal = isMix ? cv * activeStudy.mixtureTotal : f.low + ((cv + 1) / 2) * (f.high - f.low);
@@ -2666,11 +2770,8 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                       )}
                     </div>
                   </div>
-                  <div className="bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-[11px] text-slate-700 leading-relaxed shadow-sm">
-                    <strong className="text-slate-900">Statistical Summary (2D Contour):</strong>{' '}
-                    Across <strong>{safeX}</strong> ({fX?.name}) and <strong>{safeY}</strong> ({fY?.name}), predicted <strong>{activeResponse.name}</strong> spans from{' '}
-                    <strong>{fmt(surfaceData.zMin, 2)} {activeResponse.unit}</strong> (min color) to <strong>{fmt(surfaceData.zMax, 2)} {activeResponse.unit}</strong> (max color).{' '}
-                    Red circles mark actual experimental runs (numbers indicate replicate points). Use the right-hand slice sliders to explore curvature at different settings of the other factors.
+                  <div className="m7-white-box border rounded-xl px-4 py-3 text-[11.5px] leading-relaxed shadow-sm" style={{ color: '#0F172A' }}>
+                    <strong>Simple Interpretation & Conclusion (2D Contour):</strong> This map shows how changing <strong>{safeX} ({fX?.name})</strong> and <strong>{safeY} ({fY?.name})</strong> together pushes <strong>{activeResponse.name}</strong> from its lowest predicted zone of <strong>{fmt(surfaceData.zMin, 2)} {activeResponse.unit}</strong> (cool/dark end of color bar) up to its highest zone of <strong>{fmt(surfaceData.zMax, 2)} {activeResponse.unit}</strong> (bright/warm end of color bar). Curved or tilted color bands mean the two factors interact with each other—changing one factor alters how strongly the other works. Red dots mark where your actual lab runs were performed (numbers show replicate runs at that point). To hit your target goal (<strong>{activeResponse.goal}</strong>), move into the matching color zone and confirm using the <strong>Optimize & Confirm</strong> tab.
                   </div>
                 </div>
               );

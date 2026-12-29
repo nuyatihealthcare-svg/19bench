@@ -215,6 +215,16 @@
   color: var(--mod-ink-primary) !important;
 }
 
+/* Module 7 explicit white box guarantee: pure white bg + crisp black text */
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box {
+  background-color: #FFFFFF !important;
+  color: #0F172A !important;
+  border-color: #CBD5E1 !important;
+}
+.bench-module-surface .ws-content-slot [data-module="07"] svg.bg-white {
+  background-color: transparent !important;
+}
+
 .bench-module-surface .ws-content-slot input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]),
 .bench-module-surface .ws-content-slot select,
 .bench-module-surface .ws-content-slot textarea,
