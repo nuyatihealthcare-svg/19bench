@@ -244,10 +244,10 @@ export function ccdAlphaFromType(k: number, type: CcdAlphaType, centerPoints = 5
 }
 
 export function codedToActual(val: number, low: number, high: number, isMixture = false, mixTotal = 100): number {
-  if (isMixture) return Number((val * mixTotal).toFixed(3));
+  if (isMixture) return Number((val * mixTotal).toFixed(6));
   const mid = (low + high) / 2;
   const half = (high - low) / 2;
-  return Number((mid + val * half).toFixed(3));
+  return Number((mid + val * half).toFixed(6));
 }
 
 export function actualToCoded(val: number, low: number, high: number, isMixture = false, mixTotal = 100): number {
