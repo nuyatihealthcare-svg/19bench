@@ -248,6 +248,21 @@
 .bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box .text-rose-900 {
   color: #BE123C !important;
 }
+/* Inner light-slate panels inside white cards (Fit Statistics grid, Model row, heatmap first col) */
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box .bg-slate-50,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box .bg-slate-100,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box .bg-slate-200 {
+  background-color: #F1F5F9 !important;
+  color: #0F172A !important;
+}
+/* Dark table header rows inside white cards: crisp PURE WHITE text */
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box thead,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box thead tr,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box thead th {
+  background-color: #1E293B !important;
+  color: #FFFFFF !important;
+  border-color: #334155 !important;
+}
 .bench-module-surface .ws-content-slot [data-module="07"] .m7-white-svg {
   background-color: #FFFFFF !important;
   border-color: #CBD5E1 !important;

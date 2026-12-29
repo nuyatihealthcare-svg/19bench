@@ -113,7 +113,14 @@ function migrateStudy(raw: Module7Study): Module7Study {
     raw.evaluation.maxVif == null ||
     raw.replicates == null ||
     raw.evalDeltaSigma == null ||
-    Object.values(raw.analyses || {}).some((a) => a.aicc == null || a.bic == null);
+    Object.values(raw.analyses || {}).some(
+      (a) =>
+        a.aicc == null ||
+        a.bic == null ||
+        !Array.isArray(a.sequentialSs) ||
+        a.sequentialSs.length === 0 ||
+        a.boxCoxCiThreshold == null
+    );
 
   const normalized: Module7Study = {
     ...raw,
