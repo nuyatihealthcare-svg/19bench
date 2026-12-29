@@ -1427,31 +1427,376 @@ function buildAcademicExperimentHTML(
             const m6 = ledger.module6_assessment!;
             const s = m6.studies.find((x) => x.cs_id === (m6.locked_cs_id || m6.active_cs_id)) || m6.studies[0];
             if (!s) return '';
+
+            const badgeColor = (v: string) =>
+              v === 'COMPATIBLE' || v === 'SAFE' || v === 'CALIBRATED' || v === 'UNCHANGED'
+                ? 'background:#dcfce7;color:#166534;border:1px solid #86efac;'
+                : v === 'CAUTION' || v === 'MODERATE' || v === 'SHIFTED' || v === 'BROADENED' || v === 'SCREENING'
+                ? 'background:#fef3c7;color:#92400e;border:1px solid #fcd34d;'
+                : 'background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;';
+
+            // 1. Mixture composition dataset rows
+            const compRows = s.components
+              .map(
+                (c) =>
+                  `<tr>
+                    <td><strong>${esc(c.name)}</strong></td>
+                    <td>${esc(c.role)}</td>
+                    <td>${esc(c.source)}${c.sourceId ? ` (${esc(c.sourceId)})` : ''}</td>
+                    <td style="text-align:right;">${c.amount} ${esc(c.unit)}</td>
+                    <td style="text-align:right;">${c.massMg.toFixed(2)}</td>
+                    <td style="text-align:right;"><strong>${c.wtPct.toFixed(1)}%</strong></td>
+                    <td style="text-align:right;">${c.molesMmol.toFixed(3)}</td>
+                    <td style="text-align:right;">${c.mw.toFixed(2)}</td>
+                    <td style="text-align:right;">${c.meltingPointC} &deg;C</td>
+                    <td style="font-size:8.5px;color:#475569;">${esc(c.functionalGroups.slice(0, 6).join(', ') || '—')}</td>
+                  </tr>`
+              )
+              .join('');
+
+            // 2. Radar / Web SVG (6 domains)
+            const domains = [
+              { label: 'Physicochem.', value: s.domainScores.physicochemical },
+              { label: 'Mol. Chem.', value: s.domainScores.molecularChemistry },
+              { label: 'Thermo/DSC', value: s.domainScores.thermodynamics },
+              { label: 'Process/Env', value: s.domainScores.processEnvironment },
+              { label: 'Analytical', value: s.domainScores.analyticalScreening },
+              { label: 'Bio-Perf.', value: s.domainScores.biologicalPerformance },
+            ];
+            const rcx = 135, rcy = 104, rR = 68;
+            const rPt = (i: number, frac: number) => {
+              const a = -Math.PI / 2 + (i * 2 * Math.PI) / domains.length;
+              return [rcx + Math.cos(a) * rR * frac, rcy + Math.sin(a) * rR * frac];
+            };
+            const rPoly = (vals: number[]) =>
+              vals.map((v, i) => rPt(i, Math.max(0.05, v / 100)).map((n) => n.toFixed(1)).join(',')).join(' ');
+            const radarSvg = `<svg viewBox="0 0 270 208" style="width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;">
+              <text x="135" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-size="9" font-weight="700" fill="#0f172a">6-Domain Compatibility Web</text>
+              ${[25, 50, 75, 100].map((lvl) => `<polygon points="${rPoly(domains.map(() => lvl))}" fill="none" stroke="#e2e8f0" stroke-width="0.9"/>`).join('')}
+              ${domains
+                .map((d, i) => {
+                  const [x, y] = rPt(i, 1);
+                  const [lx, ly] = rPt(i, 1.27);
+                  return `<line x1="${rcx}" y1="${rcy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#cbd5e1" stroke-width="0.8"/><text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="middle" font-family="Arial,sans-serif" font-size="7.5" fill="#334155">${esc(d.label)}</text>`;
+                })
+                .join('')}
+              <polygon points="${rPoly(domains.map((d) => d.value))}" fill="rgba(217,119,6,0.20)" stroke="#d97706" stroke-width="1.8"/>
+              ${domains
+                .map((d, i) => {
+                  const [x, y] = rPt(i, Math.max(0.05, d.value / 100));
+                  return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="#0284c7"/>`;
+                })
+                .join('')}
+            </svg>`;
+
+            // Domain Bar Chart SVG
+            const domainBarsSvg = `<svg viewBox="0 0 380 208" style="width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;">
+              <text x="190" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-size="9" font-weight="700" fill="#0f172a">Domain Score Breakdown (0–100)</text>
+              ${domains
+                .map((d, i) => {
+                  const y = 32 + i * 27;
+                  const bw = Math.max(2, (d.value / 100) * 218);
+                  const fill = d.value >= 75 ? '#16a34a' : d.value >= 50 ? '#d97706' : '#dc2626';
+                  return `<text x="96" y="${y + 11}" text-anchor="end" font-family="Arial,sans-serif" font-size="8.5" fill="#334155">${esc(d.label)}</text>
+                    <rect x="104" y="${y}" width="218" height="15" rx="2" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="0.6"/>
+                    <rect x="104" y="${y}" width="${bw.toFixed(1)}" height="15" rx="2" fill="${fill}"/>
+                    <text x="330" y="${y + 11}" font-family="Arial,sans-serif" font-size="8.5" font-weight="700" fill="#0f172a">${d.value}/100</text>`;
+                })
+                .join('')}
+            </svg>`;
+
+            // 3. Pairwise Bar Chart SVG + Full Matrix Table
+            const pairBarsSvg = s.pairwise.length
+              ? `<svg viewBox="0 0 680 ${Math.max(76, 36 + s.pairwise.length * 22)}" style="width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;margin:6px 0;">
+                  <text x="340" y="16" text-anchor="middle" font-family="Arial,sans-serif" font-size="9.5" font-weight="700" fill="#0f172a">Pairwise Compatibility Score Chart (Higher = Safer)</text>
+                  ${s.pairwise
+                    .map((p, idx) => {
+                      const y = 28 + idx * 22;
+                      const lbl = `${p.aName} ↔ ${p.bName}`;
+                      const shortLbl = lbl.length > 34 ? lbl.slice(0, 33) + '…' : lbl;
+                      const bw = Math.max(2, (p.compatScore / 100) * 340);
+                      const col = p.severity === 'SAFE' ? '#16a34a' : p.severity === 'MODERATE' ? '#d97706' : '#dc2626';
+                      return `<text x="235" y="${y + 11}" text-anchor="end" font-family="Arial,sans-serif" font-size="8" fill="#334155">${esc(shortLbl)}</text>
+                        <rect x="242" y="${y}" width="340" height="13" rx="2" fill="#f1f5f9"/>
+                        <rect x="242" y="${y}" width="${bw.toFixed(1)}" height="13" rx="2" fill="${col}"/>
+                        <text x="588" y="${y + 10.5}" font-family="Arial,sans-serif" font-size="8" font-weight="700" fill="#0f172a">${p.compatScore}/100 (${esc(p.severity)})</text>`;
+                    })
+                    .join('')}
+                </svg>`
+              : '';
+
             const pairHtml = s.pairwise
               .map(
                 (p) =>
-                  `<tr><td><strong>${esc(p.aName)} &harr; ${esc(p.bName)}</strong></td><td>${p.compatScore}/100</td><td>${esc(p.severity)}</td><td>${esc(p.rulesTriggered.join(', '))}</td><td>${esc(p.mitigation)}</td></tr>`
+                  `<tr>
+                    <td><strong>${esc(p.aName)} &harr; ${esc(p.bName)}</strong></td>
+                    <td style="text-align:right;">${p.stoichWeight}</td>
+                    <td style="text-align:right;"><strong>${p.compatScore}/100</strong></td>
+                    <td><span style="padding:1px 5px;border-radius:3px;font-size:8px;font-weight:700;${badgeColor(p.severity)}">${esc(p.severity)}</span></td>
+                    <td style="font-size:8.5px;">${esc(p.rulesTriggered.join(', '))}</td>
+                    <td style="font-size:8.5px;">${esc(p.mechanism)}</td>
+                    <td style="font-size:8.5px;color:#166534;">${esc(p.mitigation)}</td>
+                  </tr>`
               )
               .join('');
+
+            // 4. Simulated ATR-FTIR SVG (inverted 4000 -> 400 cm-1) + Full Assignment Table
+            const ftirSvg = s.ftirCurve.length
+              ? (() => {
+                  const xOf = (wn: number) => 46 + ((4000 - wn) / 3600) * 608;
+                  const yOf = (t: number) => 136 - (t / 105) * 106;
+                  const idealPts = s.ftirCurve.map((p) => `${xOf(p.wavenumber).toFixed(1)},${yOf(p.idealT).toFixed(1)}`).join(' ');
+                  const mixPts = s.ftirCurve.map((p) => `${xOf(p.wavenumber).toFixed(1)},${yOf(p.mixtureT).toFixed(1)}`).join(' ');
+                  return `<svg viewBox="0 0 680 164" style="width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;margin:6px 0;">
+                    <text x="340" y="16" text-anchor="middle" font-family="Arial,sans-serif" font-size="9.5" font-weight="700" fill="#0f172a">Simulated ATR-FTIR Spectrum (4000 &rarr; 400 cm&#8315;&sup1;) — ESTIMATED / REFERENCE-SHIFT</text>
+                    ${[4000, 3500, 3000, 2500, 2000, 1500, 1000, 500]
+                      .map((wn) => `<line x1="${xOf(wn).toFixed(1)}" y1="26" x2="${xOf(wn).toFixed(1)}" y2="136" stroke="#e2e8f0" stroke-dasharray="2,2"/><text x="${xOf(wn).toFixed(1)}" y="149" text-anchor="middle" font-family="Arial,sans-serif" font-size="7.5" fill="#475569">${wn}</text>`)
+                      .join('')}
+                    <text x="340" y="160" text-anchor="middle" font-family="Arial,sans-serif" font-size="7.5" fill="#64748b">Wavenumber (cm&#8315;&sup1;)</text>
+                    <text x="40" y="34" text-anchor="end" font-family="Arial,sans-serif" font-size="7.5" fill="#475569">100%T</text>
+                    <text x="40" y="136" text-anchor="end" font-family="Arial,sans-serif" font-size="7.5" fill="#475569">0%T</text>
+                    <polyline fill="none" stroke="#0284c7" stroke-width="1.4" stroke-dasharray="4,2" points="${idealPts}"/>
+                    <polyline fill="none" stroke="#d97706" stroke-width="2" points="${mixPts}"/>
+                    <text x="652" y="35" text-anchor="end" font-family="Arial,sans-serif" font-size="8" font-weight="700" fill="#d97706">&#9472; Mixture</text>
+                    <text x="595" y="35" text-anchor="end" font-family="Arial,sans-serif" font-size="8" fill="#0284c7">&#9476; Ideal</text>
+                  </svg>`;
+                })()
+              : '';
+
+            const ftirHtml = s.ftirTable
+              .map(
+                (r) =>
+                  `<tr>
+                    <td><strong>${r.wavenumberCm1 || '&mdash;'} &rarr; ${r.shiftedWavenumberCm1}</strong></td>
+                    <td style="text-align:right;">${r.deltaCm1 ? (r.deltaCm1 > 0 ? `+${r.deltaCm1}` : r.deltaCm1) : '0'}</td>
+                    <td>${esc(r.componentName)}</td>
+                    <td>${esc(r.bondGroup)}</td>
+                    <td>${esc(r.intensity)}</td>
+                    <td><span style="padding:1px 4px;border-radius:3px;font-size:7.5px;font-weight:700;${badgeColor(r.status)}">${esc(r.status)}</span></td>
+                    <td style="font-size:8.5px;">${esc(r.interpretation)}</td>
+                  </tr>`
+              )
+              .join('');
+
+            // 5. Simulated DSC Thermogram SVG + Full Temperature Table
+            const dscSvg = s.dscCurve.length
+              ? (() => {
+                  const vals = s.dscCurve.flatMap((p) => [p.idealHeatFlow, p.mixtureHeatFlow]);
+                  const minV = Math.min(-4, ...vals);
+                  const maxV = Math.max(2, ...vals);
+                  const rng = Math.max(1, maxV - minV);
+                  const xOf = (t: number) => 46 + ((t - 25) / 275) * 608;
+                  const yOf = (v: number) => 136 - ((v - minV) / rng) * 106;
+                  const idealPts = s.dscCurve.map((p) => `${xOf(p.tempC).toFixed(1)},${yOf(p.idealHeatFlow).toFixed(1)}`).join(' ');
+                  const mixPts = s.dscCurve.map((p) => `${xOf(p.tempC).toFixed(1)},${yOf(p.mixtureHeatFlow).toFixed(1)}`).join(' ');
+                  return `<svg viewBox="0 0 680 164" style="width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;margin:6px 0;">
+                    <text x="340" y="16" text-anchor="middle" font-family="Arial,sans-serif" font-size="9.5" font-weight="700" fill="#0f172a">Simulated DSC Thermogram (25 &rarr; 300 &deg;C &middot; Endotherm &darr; &middot; SvL &Delta;T<sub>m</sub> = ${s.eutecticDeltaTmC ?? 0} &deg;C)</text>
+                    <line x1="46" y1="${yOf(0).toFixed(1)}" x2="654" y2="${yOf(0).toFixed(1)}" stroke="#94a3b8" stroke-dasharray="3,2"/>
+                    ${[50, 100, 150, 200, 250, 300]
+                      .map((t) => `<line x1="${xOf(t).toFixed(1)}" y1="26" x2="${xOf(t).toFixed(1)}" y2="136" stroke="#e2e8f0" stroke-dasharray="2,2"/><text x="${xOf(t).toFixed(1)}" y="149" text-anchor="middle" font-family="Arial,sans-serif" font-size="7.5" fill="#475569">${t}&deg;C</text>`)
+                      .join('')}
+                    <text x="340" y="160" text-anchor="middle" font-family="Arial,sans-serif" font-size="7.5" fill="#64748b">Temperature (&deg;C)</text>
+                    <text x="40" y="34" text-anchor="end" font-family="Arial,sans-serif" font-size="7.5" fill="#475569">${maxV.toFixed(1)} mW</text>
+                    <text x="40" y="135" text-anchor="end" font-family="Arial,sans-serif" font-size="7.5" fill="#475569">${minV.toFixed(1)} mW</text>
+                    <polyline fill="none" stroke="#0284c7" stroke-width="1.4" stroke-dasharray="4,2" points="${idealPts}"/>
+                    <polyline fill="none" stroke="#d97706" stroke-width="2" points="${mixPts}"/>
+                    <text x="652" y="35" text-anchor="end" font-family="Arial,sans-serif" font-size="8" font-weight="700" fill="#d97706">&#9472; Mixture</text>
+                    <text x="595" y="35" text-anchor="end" font-family="Arial,sans-serif" font-size="8" fill="#0284c7">&#9476; Ideal</text>
+                  </svg>`;
+                })()
+              : '';
+
             const dscHtml = s.dscTable
               .map(
                 (r) =>
-                  `<tr><td>${r.tempC} &deg;C</td><td>${r.idealMw.toFixed(2)}</td><td>${r.mixtureMw.toFixed(2)}</td><td>${esc(r.event)}</td><td>${esc(r.interpretation)}</td></tr>`
+                  `<tr>
+                    <td><strong>${r.tempC} &deg;C</strong></td>
+                    <td style="text-align:right;">${r.idealMw.toFixed(2)}</td>
+                    <td style="text-align:right;">${r.mixtureMw.toFixed(2)}</td>
+                    <td style="text-align:right;">${r.deltaMw >= 0 ? `+${r.deltaMw.toFixed(2)}` : r.deltaMw.toFixed(2)}</td>
+                    <td><strong>${esc(r.event)}</strong></td>
+                    <td style="font-size:8.5px;">${esc(r.interpretation)}</td>
+                  </tr>`
               )
               .join('');
-            const ftirHtml = s.ftirTable
-              .slice(0, 12)
+
+            // 6. Dual Biostatistics SVGs: Assay Retention vs Time & Arrhenius ln(k) vs 1000/T
+            const retentionSvg = s.stats.stressSeries.length
+              ? (() => {
+                  const maxD = Math.max(1, ...s.stats.stressSeries.map((p) => p.day));
+                  const xOf = (d: number) => 38 + (d / maxD) * 268;
+                  const yOf = (r: number) => 116 - (r / 105) * 86;
+                  const pts = s.stats.stressSeries.map((p) => `${xOf(p.day).toFixed(1)},${yOf(p.retentionPct).toFixed(1)}`).join(' ');
+                  return `<svg viewBox="0 0 330 142" style="width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;">
+                    <text x="165" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-size="8.5" font-weight="700" fill="#0f172a">Assay Retention vs Time (R&sup2; = ${s.stats.linearityR2})</text>
+                    <line x1="38" y1="${yOf(90).toFixed(1)}" x2="306" y2="${yOf(90).toFixed(1)}" stroke="#dc2626" stroke-dasharray="3,2"/>
+                    <text x="304" y="${(yOf(90) - 3).toFixed(1)}" text-anchor="end" font-family="Arial,sans-serif" font-size="7" fill="#dc2626">90% Shelf-Life Limit</text>
+                    <polyline fill="none" stroke="#d97706" stroke-width="2" points="${pts}"/>
+                    ${s.stats.stressSeries
+                      .map((p) => `<circle cx="${xOf(p.day).toFixed(1)}" cy="${yOf(p.retentionPct).toFixed(1)}" r="2.8" fill="#0284c7"/><text x="${xOf(p.day).toFixed(1)}" y="130" text-anchor="middle" font-family="Arial,sans-serif" font-size="7" fill="#475569">${p.day}d</text>`)
+                      .join('')}
+                    <text x="33" y="34" text-anchor="end" font-family="Arial,sans-serif" font-size="7" fill="#475569">100%</text>
+                    <text x="33" y="116" text-anchor="end" font-family="Arial,sans-serif" font-size="7" fill="#475569">0%</text>
+                  </svg>`;
+                })()
+              : '';
+
+            const arrheniusSvg = s.stats.arrheniusPlot?.length
+              ? (() => {
+                  const ap = s.stats.arrheniusPlot;
+                  const xs = ap.map((p) => p.invTKx1000);
+                  const ys = ap.map((p) => p.lnK);
+                  const minX = Math.min(...xs) - 0.05;
+                  const maxX = Math.max(...xs) + 0.05;
+                  const minY = Math.min(...ys) - 0.5;
+                  const maxY = Math.max(...ys) + 0.5;
+                  const xOf = (v: number) => 42 + ((v - minX) / Math.max(0.05, maxX - minX)) * 264;
+                  const yOf = (v: number) => 116 - ((v - minY) / Math.max(0.5, maxY - minY)) * 84;
+                  const pts = ap.map((p) => `${xOf(p.invTKx1000).toFixed(1)},${yOf(p.lnK).toFixed(1)}`).join(' ');
+                  const isMeas = s.stats.arrheniusMode === 'MEASURED_OLS';
+                  return `<svg viewBox="0 0 330 142" style="width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;">
+                    <text x="165" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-size="8.5" font-weight="700" fill="#0f172a">Arrhenius ln(k) vs 1000/T (${isMeas ? `OLS R²=${s.stats.arrheniusR2}` : 'Proxy'})</text>
+                    <polyline fill="none" stroke="#0284c7" stroke-width="1.8" ${isMeas ? '' : 'stroke-dasharray="4,2"'} points="${pts}"/>
+                    ${ap
+                      .map((p) => `<circle cx="${xOf(p.invTKx1000).toFixed(1)}" cy="${yOf(p.lnK).toFixed(1)}" r="3" fill="#d97706"/><text x="${xOf(p.invTKx1000).toFixed(1)}" y="${(yOf(p.lnK) - 5).toFixed(1)}" text-anchor="middle" font-family="Arial,sans-serif" font-size="7" fill="#334155">${p.tempC}&deg;C</text>`)
+                      .join('')}
+                    <text x="174" y="134" text-anchor="middle" font-family="Arial,sans-serif" font-size="7.5" fill="#64748b">1000 / T (K&#8315;&sup1;)</text>
+                  </svg>`;
+                })()
+              : '';
+
+            // 7. Cross-Study CS-k Comparison Chart + Table
+            const compareSvg = m6.studies.length > 0
+              ? `<svg viewBox="0 0 680 ${Math.max(66, 36 + m6.studies.length * 22)}" style="width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;margin:6px 0;">
+                  <text x="340" y="16" text-anchor="middle" font-family="Arial,sans-serif" font-size="9.5" font-weight="700" fill="#0f172a">Saved Studies Comparison (CS-k Compatibility Index &plusmn; Uncertainty)</text>
+                  ${m6.studies
+                    .map((st, idx) => {
+                      const y = 28 + idx * 22;
+                      const lbl = `${st.cs_id}: ${st.label}`;
+                      const shortLbl = lbl.length > 34 ? lbl.slice(0, 33) + '…' : lbl;
+                      const bw = st.verdict === 'INVALID_OUT_OF_SCOPE' ? 0 : Math.max(2, (st.compatibilityScore / 100) * 340);
+                      const col = st.verdict === 'COMPATIBLE' ? '#16a34a' : st.verdict === 'CAUTION' ? '#d97706' : '#dc2626';
+                      return `<text x="235" y="${y + 11}" text-anchor="end" font-family="Arial,sans-serif" font-size="8" fill="#334155">${esc(shortLbl)}</text>
+                        <rect x="242" y="${y}" width="340" height="13" rx="2" fill="#f1f5f9"/>
+                        <rect x="242" y="${y}" width="${bw.toFixed(1)}" height="13" rx="2" fill="${col}"/>
+                        <text x="588" y="${y + 10.5}" font-family="Arial,sans-serif" font-size="8" font-weight="700" fill="#0f172a">${st.verdict === 'INVALID_OUT_OF_SCOPE' ? 'HALT' : `${st.compatibilityScore}±${st.scoreUncertainty ?? 14}`}</text>`;
+                    })
+                    .join('')}
+                </svg>`
+              : '';
+
+            const compareRows = m6.studies
               .map(
-                (r) =>
-                  `<tr><td>${r.wavenumberCm1 || '&mdash;'} &rarr; ${r.shiftedWavenumberCm1} cm<sup>-1</sup></td><td>${esc(r.componentName)}</td><td>${esc(r.bondGroup)}</td><td>${esc(r.status)}</td></tr>`
+                (st) =>
+                  `<tr>
+                    <td><strong>${esc(st.cs_id)}</strong>${st.cs_id === m6.locked_cs_id ? ' (LOCKED)' : ''}</td>
+                    <td>${esc(st.label)}</td>
+                    <td style="text-align:center;">${st.components.length}</td>
+                    <td>${esc(st.condition.tier)}</td>
+                    <td>${st.condition.tempC ?? '—'}&deg;C / ${st.condition.rhPct ?? '—'}% / ${st.condition.contactTimeDays}d</td>
+                    <td style="text-align:right;"><strong>${st.verdict === 'INVALID_OUT_OF_SCOPE' ? '—' : `${st.compatibilityScore} &plusmn; ${st.scoreUncertainty ?? 14}`}</strong></td>
+                    <td style="text-align:right;">${st.stats.predictedAssayRetentionPct}%</td>
+                    <td style="text-align:right;">${st.stats.activationEnergyKjMol} kJ/mol</td>
+                    <td style="text-align:right;">${st.stats.projectedShelfLifeDays} d</td>
+                    <td><span style="padding:1px 4px;border-radius:3px;font-size:7.5px;font-weight:700;${badgeColor(st.verdict)}">${esc(st.verdict)}</span></td>
+                  </tr>`
               )
               .join('');
-            return `<h3>2E. Module 6 — Compatibility Studies (${esc(s.cs_id)}: ${esc(s.label)})</h3>
-              <p><strong>Verdict:</strong> ${esc(s.verdict)} &nbsp;|&nbsp; <strong>Compatibility Index:</strong> ${s.compatibilityScore} &plusmn; ${s.scoreUncertainty ?? 14}/100 (${esc(s.confidenceTier || 'SCREENING')}) &nbsp;|&nbsp; <strong>Condition:</strong> ${esc(s.condition.tier)} (${s.condition.tempC ?? '—'} &deg;C, ${s.condition.rhPct ?? '—'}% RH, ${s.condition.contactTimeDays} d) &nbsp;|&nbsp; <strong>Arrhenius (${esc(s.stats.arrheniusMode || 'ESTIMATED_PROXY')}):</strong> E<sub>a</sub> = ${s.stats.activationEnergyKjMol} kJ/mol, t<sub>90</sub>(25 &deg;C) = ${s.stats.projectedShelfLifeDays} d (${s.stats.shelfLife25CLowDays ?? s.stats.projectedShelfLifeDays}–${s.stats.shelfLife25CHighDays ?? s.stats.projectedShelfLifeDays} d) &nbsp;|&nbsp; <strong>SvL &Delta;T<sub>m</sub>:</strong> ${s.eutecticDeltaTmC ?? 0} &deg;C</p>
+
+            const arrPtsHtml = (s.analytical.arrheniusPoints || []).length
+              ? `<p style="margin-top:6px;"><strong>Entered Multi-Temperature Arrhenius Calibration Data (Wet-Lab HPLC)</strong></p>
+                 <table><thead><tr><th>Temp (&deg;C)</th><th>Time (days)</th><th>Measured Retention (%)</th></tr></thead>
+                 <tbody>${(s.analytical.arrheniusPoints || [])
+                   .map((pt) => `<tr><td>${pt.tempC} &deg;C</td><td>${pt.timeDays} d</td><td>${pt.retentionPct}%</td></tr>`)
+                   .join('')}</tbody></table>`
+              : '';
+
+            const refusalHtml = s.refusalReasons?.length
+              ? `<div style="margin:6px 0;padding:8px 10px;border:1px solid #fca5a5;background:#fef2f2;border-radius:4px;font-size:9px;color:#991b1b;">
+                  <strong>REFUSAL / OUT-OF-SCOPE SAFETY GATE TRIGGERED:</strong>
+                  <ul style="margin:4px 0 0 16px;">${s.refusalReasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
+                </div>`
+              : '';
+
+            return `<div class="m2-subhead">2E. Module 6 — Compatibility Studies &amp; Stability Screening (${esc(s.cs_id)}: ${esc(s.label)}) ${m2StatusBadge(s.provenance === 'MIXED (ESTIMATED + WET-LAB)' ? 'COMPUTED' : 'ESTIMATED')}</div>
+              <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:6px 0 8px 0;">
+                <div style="border:1px solid #cbd5e1;border-radius:4px;padding:6px;background:#f8fafc;">
+                  <div style="font-size:7.5px;color:#64748b;text-transform:uppercase;">Compat. Index</div>
+                  <div style="font-size:13px;font-weight:700;color:#0f172a;">${s.verdict === 'INVALID_OUT_OF_SCOPE' ? 'HALT' : `${s.compatibilityScore} &plusmn; ${s.scoreUncertainty ?? 14}`}</div>
+                  <div style="font-size:7.5px;font-weight:700;">${esc(s.verdict)}</div>
+                </div>
+                <div style="border:1px solid #cbd5e1;border-radius:4px;padding:6px;background:#f8fafc;">
+                  <div style="font-size:7.5px;color:#64748b;text-transform:uppercase;">Confidence Tier</div>
+                  <div style="font-size:11px;font-weight:700;color:#0284c7;">${esc(s.confidenceTier || 'SCREENING')}</div>
+                  <div style="font-size:7.5px;color:#475569;">${esc(s.provenance)}</div>
+                </div>
+                <div style="border:1px solid #cbd5e1;border-radius:4px;padding:6px;background:#f8fafc;">
+                  <div style="font-size:7.5px;color:#64748b;text-transform:uppercase;">Condition Tier</div>
+                  <div style="font-size:10.5px;font-weight:700;color:#0f172a;">${esc(s.condition.tier)}</div>
+                  <div style="font-size:7.5px;color:#475569;">${s.condition.tempC ?? '—'}&deg;C / ${s.condition.rhPct ?? '—'}% RH / ${s.condition.contactTimeDays}d</div>
+                </div>
+                <div style="border:1px solid #cbd5e1;border-radius:4px;padding:6px;background:#f8fafc;">
+                  <div style="font-size:7.5px;color:#64748b;text-transform:uppercase;">High-Risk Pairs</div>
+                  <div style="font-size:12px;font-weight:700;color:#b91c1c;">${s.pairwise.filter((p) => p.severity === 'INCOMPATIBLE' || p.severity === 'SEVERE').length} / ${s.pairwise.length}</div>
+                  <div style="font-size:7.5px;color:#475569;">20-rule matrix</div>
+                </div>
+                <div style="border:1px solid #cbd5e1;border-radius:4px;padding:6px;background:#f8fafc;">
+                  <div style="font-size:7.5px;color:#64748b;text-transform:uppercase;">Arrhenius E<sub>a</sub> / t<sub>90</sub></div>
+                  <div style="font-size:10.5px;font-weight:700;color:#0f172a;">${s.stats.activationEnergyKjMol} kJ/mol</div>
+                  <div style="font-size:7.5px;color:#475569;">${s.stats.shelfLife25CLowDays ?? s.stats.projectedShelfLifeDays}–${s.stats.shelfLife25CHighDays ?? s.stats.projectedShelfLifeDays} d @ 25&deg;C</div>
+                </div>
+                <div style="border:1px solid #cbd5e1;border-radius:4px;padding:6px;background:#f8fafc;">
+                  <div style="font-size:7.5px;color:#64748b;text-transform:uppercase;">SvL Eutectic &Delta;T<sub>m</sub></div>
+                  <div style="font-size:12px;font-weight:700;color:#0f172a;">${s.eutecticDeltaTmC ?? 0} &deg;C</div>
+                  <div style="font-size:7.5px;color:#475569;">Schr&ouml;der&ndash;van Laar</div>
+                </div>
+              </div>
+              ${refusalHtml}
               <p>${esc(s.conclusionSummary)}</p>
-              ${pairHtml ? `<table><thead><tr><th>Pair</th><th>Score</th><th>Severity</th><th>Rules Triggered</th><th>Mitigation</th></tr></thead><tbody>${pairHtml}</tbody></table>` : ''}
-              ${ftirHtml ? `<p><strong>Simulated ATR-FTIR Assignments (ESTIMATED — Confirm by Wet-Lab FTIR)</strong></p><table><thead><tr><th>Wavenumber Shift</th><th>Component</th><th>Bond / Group</th><th>Status</th></tr></thead><tbody>${ftirHtml}</tbody></table>` : ''}
-              ${dscHtml ? `<p><strong>Simulated DSC Temperature Table (ESTIMATED — Confirm by Wet-Lab DSC)</strong></p><table><thead><tr><th>Temp</th><th>Ideal (mW)</th><th>Mix (mW)</th><th>Event</th><th>Interpretation</th></tr></thead><tbody>${dscHtml}</tbody></table>` : ''}`;
+
+              <p><strong>2E.1 Heterogeneous Mixture Composition &amp; Stoichiometry Dataset</strong></p>
+              <table>
+                <thead><tr><th>Component</th><th>Role</th><th>Source</th><th>Amount</th><th>Mass (mg)</th><th>w/w%</th><th>mmol</th><th>MW</th><th>T<sub>m</sub></th><th>Functional Groups</th></tr></thead>
+                <tbody>${compRows}</tbody>
+              </table>
+
+              <p><strong>2E.2 Multi-Domain Compatibility Profile (Radar Web &amp; Scores)</strong></p>
+              <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;align-items:center;margin:6px 0;">
+                ${radarSvg}
+                ${domainBarsSvg}
+              </div>
+
+              ${pairHtml ? `<p><strong>2E.3 Pairwise Reactive Interaction Analysis (20-Rule Matrix)</strong></p>${pairBarsSvg}<table><thead><tr><th>Pair</th><th>w</th><th>Score</th><th>Severity</th><th>Rules Triggered</th><th>Mechanism</th><th>Recommended Mitigation</th></tr></thead><tbody>${pairHtml}</tbody></table>` : ''}
+
+              ${ftirSvg ? `<p><strong>2E.4 Simulated ATR-FTIR Spectrum &amp; Wavenumber Assignment Table (ESTIMATED)</strong></p>${ftirSvg}<table><thead><tr><th>cm<sup>-1</sup> (Ref&rarr;Mix)</th><th>&Delta;</th><th>Component</th><th>Bond / Group</th><th>Intensity</th><th>Status</th><th>Interpretation</th></tr></thead><tbody>${ftirHtml}</tbody></table>` : ''}
+
+              ${dscSvg ? `<p><strong>2E.5 Simulated DSC Thermogram &amp; Temperature-Step Table (ESTIMATED)</strong></p>${dscSvg}<table><thead><tr><th>Temp</th><th>Ideal (mW)</th><th>Mix (mW)</th><th>&Delta; mW</th><th>Event</th><th>Interpretation</th></tr></thead><tbody>${dscHtml}</tbody></table>` : ''}
+
+              <p><strong>2E.6 Applied Biostatistics, Linearity &amp; Multi-Temperature Arrhenius Kinetics</strong></p>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0;">
+                ${retentionSvg}
+                ${arrheniusSvg}
+              </div>
+              <table>
+                <thead><tr><th>Pair Mean &plusmn; SD</th><th>95% CI</th><th>Min–Max Score</th><th>Degrad. Slope</th><th>Linearity R<sup>2</sup></th><th>Arrhenius Mode</th><th>E<sub>a</sub> (kJ/mol)</th><th>t<sub>90</sub> @ 25&deg;C</th></tr></thead>
+                <tbody><tr>
+                  <td>${s.stats.meanScore} &plusmn; ${s.stats.sdScore}</td>
+                  <td>${s.stats.ci95Low}–${s.stats.ci95High}</td>
+                  <td>${s.stats.minScore}–${s.stats.maxScore}</td>
+                  <td>${s.stats.linearitySlope}</td>
+                  <td><strong>${s.stats.linearityR2}</strong></td>
+                  <td>${esc(s.stats.arrheniusMode || 'ESTIMATED_PROXY')}${s.stats.arrheniusR2 != null ? ` (R²=${s.stats.arrheniusR2})` : ''}</td>
+                  <td>${s.stats.activationEnergyKjMol}</td>
+                  <td>${s.stats.projectedShelfLifeDays} d (${s.stats.shelfLife25CLowDays ?? s.stats.projectedShelfLifeDays}–${s.stats.shelfLife25CHighDays ?? s.stats.projectedShelfLifeDays} d)</td>
+                </tr></tbody>
+              </table>
+              ${arrPtsHtml}
+
+              ${compareRows ? `<p><strong>2E.7 Saved Studies Comparison Dataset (${m6.studies.length} Study/Studies)</strong></p>${compareSvg}<table><thead><tr><th>Study</th><th>Label</th><th>n</th><th>Tier</th><th>T / RH / Time</th><th>Score &plusmn; Unc</th><th>Ret. %</th><th>E<sub>a</sub></th><th>t<sub>90</sub></th><th>Verdict</th></tr></thead><tbody>${compareRows}</tbody></table>` : ''}
+
+              <p><strong>2E.8 Prioritized Recommendations &amp; Required Wet-Lab Confirmation Checklist</strong></p>
+              <ul style="margin:4px 0 8px 18px;font-size:9px;color:#1e293b;">${s.recommendations.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
+              <ul style="margin:4px 0 8px 18px;font-size:9px;color:#475569;">${s.wetLabChecklist.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`;
           })()
         : ledger.m6.length
         ? `<table>
