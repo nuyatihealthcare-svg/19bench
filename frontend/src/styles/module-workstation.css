@@ -215,10 +215,41 @@
   color: var(--mod-ink-primary) !important;
 }
 
-/* Module 7 explicit white box guarantee: pure white bg + crisp black text */
+/* Module 7 explicit white box guarantee: pure white bg + crisp black text everywhere inside */
 .bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box {
   background-color: #FFFFFF !important;
   color: #0F172A !important;
+  border-color: #CBD5E1 !important;
+}
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box h1,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box h2,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box h3,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box h4,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box p,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box div,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box span,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box strong,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box label,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box th,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box td,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box code {
+  color: #0F172A !important;
+}
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box .text-emerald-700,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box .text-emerald-800 {
+  color: #047857 !important;
+}
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box .text-sky-700 {
+  color: #0369A1 !important;
+}
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box .text-rose-600,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box .text-rose-700,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box .text-rose-800,
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-box .text-rose-900 {
+  color: #BE123C !important;
+}
+.bench-module-surface .ws-content-slot [data-module="07"] .m7-white-svg {
+  background-color: #FFFFFF !important;
   border-color: #CBD5E1 !important;
 }
 .bench-module-surface .ws-content-slot [data-module="07"] svg.bg-white {

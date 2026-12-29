@@ -1449,7 +1449,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                 {/* 2-Column White Statistical Evaluation Cards */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   {/* Left: Fit Summary */}
-                  <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
+                  <div className="m7-white-box text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
                     <div className="flex items-center justify-between mb-2">
                       <div>
                         <h3 className="text-sm font-bold text-slate-900">Fit Summary</h3>
@@ -1501,7 +1501,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                   </div>
 
                   {/* Right: Sequential Model Sum of Squares [Type I] */}
-                  <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
+                  <div className="m7-white-box text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
                     <div className="mb-2">
                       <h3 className="text-sm font-bold text-slate-900">Sequential Model Sum of Squares [Type I]</h3>
                       <p className="text-[11px] text-slate-500">Incremental variance test across polynomial orders</p>
@@ -1545,7 +1545,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
 
                 {/* White-Background FDS Curve + Term Correlation Heatmap */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
+                  <div className="m7-white-box text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
                     <div className="flex justify-between items-center mb-1.5">
                       <span className="text-xs font-bold text-slate-800">FDS Curve (Fraction of Design Space)</span>
                       <span className="text-[10px] font-mono text-slate-600">I-Eff: {activeStudy.evaluation.iEfficiency}% · D-Eff: {activeStudy.evaluation.dEfficiency}%</span>
@@ -1585,7 +1585,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                   </div>
 
                   {/* White-background Pearson Term Correlation Heatmap */}
-                  <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
+                  <div className="m7-white-box text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
                     <div className="flex justify-between items-center mb-2">
                       <span className="text-xs font-bold text-slate-800">Term Correlation Heatmap (|r|)</span>
                       <span className="text-[10px] font-mono text-slate-600">Max VIF: {activeStudy.evaluation?.maxVif ?? '—'}</span>
@@ -1635,7 +1635,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
               <div className="space-y-4">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                   {/* Left: ANOVA Table + Interpretation Callout */}
-                  <div className="lg:col-span-6 bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm space-y-2.5">
+                  <div className="lg:col-span-6 m7-white-box text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="text-sm font-bold text-slate-900">ANOVA for {activeResponse?.selectedModel} model</h3>
@@ -1698,7 +1698,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
 
                   {/* Right: Fit Statistics Card + Coefficients with Real VIF */}
                   <div className="lg:col-span-6 space-y-4">
-                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm space-y-2">
+                    <div className="m7-white-box text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm space-y-2">
                       <h3 className="text-sm font-bold text-slate-900">Fit Statistics</h3>
                       <div className="grid grid-cols-2 gap-x-4 gap-y-1 border border-slate-300 rounded p-2.5 text-[11px] font-mono bg-slate-50">
                         <div className="flex justify-between"><span>Std. Dev.</span><strong>{fmt(activeAnalysis.stdDev, 3)}</strong></div>
@@ -1721,7 +1721,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                       </div>
                     </div>
 
-                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
+                    <div className="m7-white-box text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
                       <h3 className="text-sm font-bold text-slate-900 mb-1.5">Coefficients in Terms of Coded Factors</h3>
                       <div className="overflow-x-auto border border-slate-300 rounded">
                         <table className="w-full text-[10.5px] font-mono text-slate-800">
@@ -1755,11 +1755,11 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
 
                 {/* Coded & Actual Equations */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-[11px]">
-                  <div className="bg-white text-slate-800 border border-slate-300 rounded-xl p-3 shadow-sm">
+                  <div className="m7-white-box text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
                     <div className="text-[10px] font-bold text-emerald-700 uppercase mb-1">Final Equation in Coded Factors</div>
                     <div className="break-words leading-relaxed">{activeAnalysis.codedEquation}</div>
                   </div>
-                  <div className="bg-white text-slate-800 border border-slate-300 rounded-xl p-3 shadow-sm">
+                  <div className="m7-white-box text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
                     <div className="text-[10px] font-bold text-sky-700 uppercase mb-1">Final Equation in Actual Factors</div>
                     <div className="break-words leading-relaxed">{activeAnalysis.actualEquation}</div>
                   </div>
@@ -1778,7 +1778,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Half-Normal Probability Plot */}
-                  <div className="bg-white border border-slate-300 rounded-xl p-3.5 shadow-sm space-y-1.5">
+                  <div className="m7-white-box border border-slate-300 rounded-xl p-3.5 shadow-sm space-y-1.5">
                     <div className="text-xs font-bold text-slate-900">Half-Normal Probability Plot of |Effect|</div>
                     <svg viewBox="0 0 260 190" className="w-full h-56 bg-white">
                       <rect x="34" y="10" width="212" height="150" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
@@ -2778,66 +2778,361 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
             })()}
 
             {/* 7. 3D SURFACE */}
-            {rightTab === 'surface3d' && surfaceData && (
-              <div className="space-y-3">
-                <div className="flex justify-between text-xs font-mono text-slate-400">
-                  <span>Drag canvas to rotate 3D Response Surface ({safeX} × {safeY})</span>
-                  <button
-                    onClick={() => { setRotYaw(0.75); setRotPitch(0.55); }}
-                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1"
-                  >
-                    <RotateCcw className="w-3 h-3" /> Reset
-                  </button>
+            {rightTab === 'surface3d' && surfaceData && activeResponse && (() => {
+              const fX = activeStudy.factors.find((f) => f.code === safeX);
+              const fY = activeStudy.factors.find((f) => f.code === safeY);
+              const otherFactors = activeStudy.factors.filter((f) => f.code !== safeX && f.code !== safeY);
+              const { n, zGrid, zMin, zMax } = surfaceData;
+              const zSpan = Math.max(1e-6, zMax - zMin);
+              const floorZ = -0.78;
+              const topZ = 0.72;
+              const zHeight = topZ - floorZ;
+
+              const proj3D = (x: number, y: number, zNorm: number) => {
+                // x, y in [-1, 1], zNorm in [floorZ, topZ]
+                const rx = x * Math.cos(rotYaw) - y * Math.sin(rotYaw);
+                const ry = x * Math.sin(rotYaw) + y * Math.cos(rotYaw);
+                const sy = ry * Math.sin(rotPitch) - zNorm * Math.cos(rotPitch);
+                // True rotated depth (larger = closer to viewer)
+                const depth = ry * Math.cos(rotPitch) + zNorm * Math.sin(rotPitch);
+                return { sx: 270 + rx * 128, sy: 196 + sy * 110, depth };
+              };
+
+              const zToNorm = (zVal: number) => floorZ + 0.25 + ((zVal - zMin) / zSpan) * (zHeight - 0.30);
+
+              // Find peak & valley grid cells for summary paragraph
+              let peakVal = -Infinity, peakX = 0, peakY = 0;
+              let lowVal = Infinity, lowX = 0, lowY = 0;
+              for (let yi = 0; yi < n; yi++) {
+                for (let xi = 0; xi < n; xi++) {
+                  const zv = zGrid[yi][xi];
+                  const xv = fX ? fX.low + (xi / (n - 1)) * (fX.high - fX.low) : xi;
+                  const yv = fY ? fY.low + (yi / (n - 1)) * (fY.high - fY.low) : yi;
+                  if (zv > peakVal) { peakVal = zv; peakX = xv; peakY = yv; }
+                  if (zv < lowVal) { lowVal = zv; lowX = xv; lowY = yv; }
+                }
+              }
+
+              // Corners of 3D bounding box
+              const c = {
+                b00: proj3D(-1, -1, floorZ), b10: proj3D(1, -1, floorZ),
+                b11: proj3D(1, 1, floorZ), b01: proj3D(-1, 1, floorZ),
+                t00: proj3D(-1, -1, topZ), t10: proj3D(1, -1, topZ),
+                t11: proj3D(1, 1, topZ), t01: proj3D(-1, 1, topZ),
+              };
+              const backWalls = [
+                { pts: `${c.b00.sx},${c.b00.sy} ${c.b10.sx},${c.b10.sy} ${c.t10.sx},${c.t10.sy} ${c.t00.sx},${c.t00.sy}`, d: (c.b00.depth + c.b10.depth) / 2 },
+                { pts: `${c.b10.sx},${c.b10.sy} ${c.b11.sx},${c.b11.sy} ${c.t11.sx},${c.t11.sy} ${c.t10.sx},${c.t10.sy}`, d: (c.b10.depth + c.b11.depth) / 2 },
+                { pts: `${c.b11.sx},${c.b11.sy} ${c.b01.sx},${c.b01.sy} ${c.t01.sx},${c.t01.sy} ${c.t11.sx},${c.t11.sy}`, d: (c.b11.depth + c.b01.depth) / 2 },
+                { pts: `${c.b01.sx},${c.b01.sy} ${c.b00.sx},${c.b00.sy} ${c.t00.sx},${c.t00.sy} ${c.t01.sx},${c.t01.sy}`, d: (c.b01.depth + c.b00.depth) / 2 },
+              ].sort((a, b) => a.d - b.d).slice(0, 2);
+
+              // Floor contour projection (subtle low-resolution tiles for speed & clarity)
+              const floorQuads: Array<{ pts: string; color: string }> = [];
+              const stepF = 2;
+              for (let yi = 0; yi < n - stepF; yi += stepF) {
+                for (let xi = 0; xi < n - stepF; xi += stepF) {
+                  const x0 = -1 + (2 * xi) / (n - 1);
+                  const x1 = -1 + (2 * (xi + stepF)) / (n - 1);
+                  const y0 = -1 + (2 * yi) / (n - 1);
+                  const y1 = -1 + (2 * (yi + stepF)) / (n - 1);
+                  const p1 = proj3D(x0, y0, floorZ);
+                  const p2 = proj3D(x1, y0, floorZ);
+                  const p3 = proj3D(x1, y1, floorZ);
+                  const p4 = proj3D(x0, y1, floorZ);
+                  const avgZ = (zGrid[yi][xi] + zGrid[yi][xi + stepF] + zGrid[yi + stepF][xi + stepF] + zGrid[yi + stepF][xi]) / 4;
+                  const frac = Math.max(0, Math.min(1, (avgZ - zMin) / zSpan));
+                  floorQuads.push({
+                    pts: `${p1.sx},${p1.sy} ${p2.sx},${p2.sy} ${p3.sx},${p3.sy} ${p4.sx},${p4.sy}`,
+                    color: mapPaletteColor(frac, palette),
+                  });
+                }
+              }
+
+              // Main 3D surface polygons sorted by true camera depth
+              const quads: Array<{ depth: number; pts: string; color: string }> = [];
+              for (let yi = 0; yi < n - 1; yi++) {
+                for (let xi = 0; xi < n - 1; xi++) {
+                  const x0 = -1 + (2 * xi) / (n - 1);
+                  const x1 = -1 + (2 * (xi + 1)) / (n - 1);
+                  const y0 = -1 + (2 * yi) / (n - 1);
+                  const y1 = -1 + (2 * (yi + 1)) / (n - 1);
+                  const p1 = proj3D(x0, y0, zToNorm(zGrid[yi][xi]));
+                  const p2 = proj3D(x1, y0, zToNorm(zGrid[yi][xi + 1]));
+                  const p3 = proj3D(x1, y1, zToNorm(zGrid[yi + 1][xi + 1]));
+                  const p4 = proj3D(x0, y1, zToNorm(zGrid[yi + 1][xi]));
+                  const avgZ = (zGrid[yi][xi] + zGrid[yi][xi + 1] + zGrid[yi + 1][xi + 1] + zGrid[yi + 1][xi]) / 4;
+                  const frac = Math.max(0, Math.min(1, (avgZ - zMin) / zSpan));
+                  const depth = (p1.depth + p2.depth + p3.depth + p4.depth) / 4;
+                  quads.push({
+                    depth,
+                    pts: `${p1.sx},${p1.sy} ${p2.sx},${p2.sy} ${p3.sx},${p3.sy} ${p4.sx},${p4.sy}`,
+                    color: mapPaletteColor(frac, palette),
+                  });
+                }
+              }
+              quads.sort((a, b) => a.depth - b.depth);
+
+              // Actual design points projected in 3D
+              const designDots = activeStudy.runs
+                .filter((r) => !r.disabled && r.responses[activeResponse.id] != null)
+                .map((r) => {
+                  const xC = Math.max(-1, Math.min(1, r.coded[safeX] ?? 0));
+                  const yC = Math.max(-1, Math.min(1, r.coded[safeY] ?? 0));
+                  const val = Number(r.responses[activeResponse.id]);
+                  const zN = Math.max(floorZ, Math.min(topZ, zToNorm(val)));
+                  return {
+                    runOrder: r.runOrder,
+                    val,
+                    pt: proj3D(xC, yC, zN),
+                    floorPt: proj3D(xC, yC, floorZ),
+                  };
+                });
+
+              // Z-axis vertical corner (pick leftmost back corner for clean ticks)
+              const zTicks = [0, 0.25, 0.5, 0.75, 1];
+              const xyTicks = [0, 0.5, 1];
+
+              return (
+                <div className="space-y-3">
+                  {/* Top Controls */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select value={safeX} onChange={(e) => setXFactor(e.target.value)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-amber-300">
+                        {activeStudy.factors.map((f) => <option key={f.code} value={f.code}>X1: {f.code}</option>)}
+                      </select>
+                      <select value={safeY} onChange={(e) => setYFactor(e.target.value)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-cyan-300">
+                        {activeStudy.factors.map((f) => <option key={f.code} value={f.code}>X2: {f.code}</option>)}
+                      </select>
+                      <select value={palette} onChange={(e) => setPalette(e.target.value as DoeColorPalette)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1">
+                        <option value="VIRIDIS">Viridis</option>
+                        <option value="PLASMA">Plasma</option>
+                        <option value="CIVIDIS">Cividis</option>
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => { setRotYaw(0.72); setRotPitch(0.48); }}
+                        className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Reset View
+                      </button>
+                      <button
+                        onClick={() => downloadSvgAsPng('m7-surface3d-svg', `${activeResponse.name} — 3D Surface (${safeX} × ${safeY})`, `${activeStudy.doe_id}_3d_surface_${safeX}_${safeY}`)}
+                        className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300 flex items-center gap-1"
+                      >
+                        <Download className="w-3 h-3" /> PNG
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* White Publication 3D Card + Color Legend + Factors Tool */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                    <div className="lg:col-span-9 m7-white-box border rounded-xl p-3.5 shadow-sm space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                        <div>
+                          <div className="text-sm font-bold" style={{ color: '#0F172A' }}>
+                            3D Response Surface — {activeResponse.name} ({activeResponse.unit})
+                          </div>
+                          <div className="text-[10.5px] font-mono" style={{ color: '#475569' }}>
+                            Drag anywhere inside the graph to rotate 360° · Red dots = experimental lab runs · Floor = 2D contour projection
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-stretch gap-2">
+                        <svg
+                          id="m7-surface3d-svg"
+                          viewBox="0 0 540 370"
+                          className="w-full h-[380px] m7-white-svg border border-slate-300 rounded-lg cursor-grab active:cursor-grabbing select-none"
+                          style={{ backgroundColor: '#FFFFFF' }}
+                          onMouseDown={(e) => setDragging({ x: e.clientX, y: e.clientY })}
+                          onMouseMove={(e) => {
+                            if (!dragging) return;
+                            setRotYaw((v) => v + (e.clientX - dragging.x) * 0.01);
+                            setRotPitch((v) => Math.max(0.18, Math.min(1.25, v + (e.clientY - dragging.y) * 0.01)));
+                            setDragging({ x: e.clientX, y: e.clientY });
+                          }}
+                          onMouseUp={() => setDragging(null)}
+                          onMouseLeave={() => setDragging(null)}
+                        >
+                          {/* Back Walls */}
+                          {backWalls.map((w, idx) => (
+                            <polygon key={idx} points={w.pts} fill="#F8FAFC" stroke="#94A3B8" strokeWidth="0.9" />
+                          ))}
+
+                          {/* Horizontal Z gridlines across back wall */}
+                          {zTicks.map((t) => {
+                            const zn = floorZ + t * zHeight;
+                            const pA = proj3D(-1, -1, zn);
+                            const pB = proj3D(1, -1, zn);
+                            const pC = proj3D(1, 1, zn);
+                            const pD = proj3D(-1, 1, zn);
+                            return (
+                              <g key={t}>
+                                <polyline points={`${pA.sx},${pA.sy} ${pB.sx},${pB.sy} ${pC.sx},${pC.sy} ${pD.sx},${pD.sy}`} fill="none" stroke="#CBD5E1" strokeWidth="0.6" strokeDasharray="3,2" />
+                              </g>
+                            );
+                          })}
+
+                          {/* Floor Contour Projection */}
+                          <g opacity="0.62">
+                            {floorQuads.map((fq, i) => (
+                              <polygon key={i} points={fq.pts} fill={fq.color} stroke="none" />
+                            ))}
+                          </g>
+
+                          {/* Crisp Floor Bounding Box */}
+                          <polygon
+                            points={`${c.b00.sx},${c.b00.sy} ${c.b10.sx},${c.b10.sy} ${c.b11.sx},${c.b11.sy} ${c.b01.sx},${c.b01.sy}`}
+                            fill="none"
+                            stroke="#0F172A"
+                            strokeWidth="1.3"
+                          />
+
+                          {/* Vertical Box Edges */}
+                          <line x1={c.b00.sx} y1={c.b00.sy} x2={c.t00.sx} y2={c.t00.sy} stroke="#64748B" strokeWidth="0.9" />
+                          <line x1={c.b10.sx} y1={c.b10.sy} x2={c.t10.sx} y2={c.t10.sy} stroke="#64748B" strokeWidth="0.9" />
+                          <line x1={c.b11.sx} y1={c.b11.sy} x2={c.t11.sx} y2={c.t11.sy} stroke="#64748B" strokeWidth="0.9" />
+                          <line x1={c.b01.sx} y1={c.b01.sy} x2={c.t01.sx} y2={c.t01.sy} stroke="#64748B" strokeWidth="0.9" />
+
+                          {/* 3D Surface Mesh (True Depth-Sorted) */}
+                          {quads.map((q, i) => (
+                            <polygon key={i} points={q.pts} fill={q.color} stroke="#1E293B" strokeWidth="0.32" fillOpacity="0.96" />
+                          ))}
+
+                          {/* Actual Design Points + Drop Stems */}
+                          {designDots.map((dotPt) => (
+                            <g key={dotPt.runOrder}>
+                              <line x1={dotPt.floorPt.sx} y1={dotPt.floorPt.sy} x2={dotPt.pt.sx} y2={dotPt.pt.sy} stroke="#DC2626" strokeWidth="0.7" strokeDasharray="2,2" opacity="0.6" />
+                              <circle cx={dotPt.pt.sx} cy={dotPt.pt.sy} r="3.6" fill="#DC2626" stroke="#FFFFFF" strokeWidth="0.9">
+                                <title>{`Run #${dotPt.runOrder}: ${fmt(dotPt.val, 2)} ${activeResponse.unit}`}</title>
+                              </circle>
+                            </g>
+                          ))}
+
+                          {/* Z-Axis Ticks & Label (leftmost vertical edge) */}
+                          {zTicks.map((t) => {
+                            const zn = floorZ + t * zHeight;
+                            const zVal = zMin + (t * 0.9) * zSpan;
+                            const p = proj3D(-1, -1, zn);
+                            return (
+                              <g key={t}>
+                                <line x1={p.sx - 5} y1={p.sy} x2={p.sx} y2={p.sy} stroke="#0F172A" strokeWidth="1" />
+                                <text x={p.sx - 8} y={p.sy + 3} textAnchor="end" fontSize="9" fill="#0F172A" fontFamily="Arial,sans-serif">{zVal.toFixed(1)}</text>
+                              </g>
+                            );
+                          })}
+                          {(() => {
+                            const zp = proj3D(-1, -1, (floorZ + topZ) / 2);
+                            return (
+                              <text x={zp.sx - 44} y={zp.sy} textAnchor="middle" fontSize="10" fontWeight="bold" fill="#0F172A" fontFamily="Arial,sans-serif" transform={`rotate(-90 ${zp.sx - 44} ${zp.sy})`}>
+                                {activeResponse.name} ({activeResponse.unit})
+                              </text>
+                            );
+                          })()}
+
+                          {/* X1 Axis Ticks & Title */}
+                          {xyTicks.map((t) => {
+                            const xC = -1 + 2 * t;
+                            const xVal = fX ? fX.low + t * (fX.high - fX.low) : xC;
+                            const p = proj3D(xC, -1, floorZ);
+                            return (
+                              <text key={t} x={p.sx} y={p.sy + 14} textAnchor="middle" fontSize="9" fill="#0F172A" fontFamily="Arial,sans-serif">{xVal.toFixed(1)}</text>
+                            );
+                          })}
+                          {(() => {
+                            const xp = proj3D(0, -1, floorZ);
+                            return (
+                              <text x={xp.sx} y={xp.sy + 28} textAnchor="middle" fontSize="10.5" fontWeight="bold" fill="#0F172A" fontFamily="Arial,sans-serif">
+                                {safeX}: {fX?.name || ''} ({fX?.unit || ''})
+                              </text>
+                            );
+                          })()}
+
+                          {/* X2 Axis Ticks & Title */}
+                          {xyTicks.map((t) => {
+                            const yC = -1 + 2 * t;
+                            const yVal = fY ? fY.low + t * (fY.high - fY.low) : yC;
+                            const p = proj3D(1, yC, floorZ);
+                            return (
+                              <text key={t} x={p.sx + 10} y={p.sy + 10} textAnchor="start" fontSize="9" fill="#0F172A" fontFamily="Arial,sans-serif">{yVal.toFixed(1)}</text>
+                            );
+                          })}
+                          {(() => {
+                            const yp = proj3D(1, 0, floorZ);
+                            return (
+                              <text x={yp.sx + 26} y={yp.sy + 24} textAnchor="start" fontSize="10.5" fontWeight="bold" fill="#0F172A" fontFamily="Arial,sans-serif">
+                                {safeY}: {fY?.name || ''} ({fY?.unit || ''})
+                              </text>
+                            );
+                          })()}
+                        </svg>
+
+                        {/* Vertical Min -> Max Legend beside 3D Plot */}
+                        <div className="flex flex-col items-center justify-center gap-1 px-2 py-2 border border-slate-300 rounded bg-slate-100 shrink-0 text-[9px] font-mono" style={{ color: '#0F172A' }}>
+                          <span className="font-bold">MAX</span>
+                          <span>{fmt(zMax, 1)}</span>
+                          <span
+                            className="w-4 h-40 border border-slate-700 rounded-[2px]"
+                            style={{ background: `linear-gradient(180deg, ${mapPaletteColor(1, palette)}, ${mapPaletteColor(0.67, palette)}, ${mapPaletteColor(0.33, palette)}, ${mapPaletteColor(0, palette)})` }}
+                          />
+                          <span>{fmt(zMin, 1)}</span>
+                          <span className="font-bold">MIN</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right-hand Factors Tool */}
+                    <div className="lg:col-span-3 m7-white-box border rounded-xl p-3.5 shadow-sm space-y-2.5 text-xs" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+                      <div className="font-bold border-b border-slate-300 pb-1">3D Factors Tool</div>
+                      <div className="text-[11px] font-mono space-y-1">
+                        <div><strong>X1:</strong> {safeX} ({fX?.name})</div>
+                        <div><strong>X2:</strong> {safeY} ({fY?.name})</div>
+                        <div><strong>Z:</strong> {activeResponse.name}</div>
+                      </div>
+                      {otherFactors.length > 0 && (
+                        <div className="space-y-2 pt-2 border-t border-slate-300">
+                          <div className="text-[10px] font-bold uppercase">Hold Other Factors At</div>
+                          {otherFactors.map((f) => {
+                            const cv = effectiveSlice[f.code] ?? 0;
+                            const actVal = isMix ? cv * activeStudy.mixtureTotal : f.low + ((cv + 1) / 2) * (f.high - f.low);
+                            return (
+                              <div key={f.code} className="space-y-0.5">
+                                <div className="flex justify-between text-[10px] font-mono">
+                                  <span>{f.code}: {f.name}</span>
+                                  <strong>{fmt(actVal, 2)}</strong>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={isMix ? 0 : -1}
+                                  max={1}
+                                  step={0.05}
+                                  value={cv}
+                                  onChange={(e) => setSliceCoded((prev) => ({ ...prev, [f.code]: Number(e.target.value) }))}
+                                  className="w-full accent-sky-600"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <div className="pt-2 border-t border-slate-300 text-[10px] font-mono space-y-0.5">
+                        <div><strong>Peak:</strong> {fmt(peakVal, 2)} {activeResponse.unit}</div>
+                        <div>at {safeX}={fmt(peakX, 2)}, {safeY}={fmt(peakY, 2)}</div>
+                        <div className="pt-1"><strong>Valley:</strong> {fmt(lowVal, 2)} {activeResponse.unit}</div>
+                        <div>at {safeX}={fmt(lowX, 2)}, {safeY}={fmt(lowY, 2)}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Deep Plain-English Experimental Conclusion */}
+                  <div className="m7-white-box border rounded-xl px-4 py-3 text-[11.5px] leading-relaxed shadow-sm" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+                    <strong>Simple Interpretation & Conclusion (3D Surface):</strong> This 3D surface shows the full landscape of how <strong>{safeX} ({fX?.name})</strong> and <strong>{safeY} ({fY?.name})</strong> work together to shape <strong>{activeResponse.name} ({activeResponse.unit})</strong>. The highest peak reaches <strong>{fmt(peakVal, 2)} {activeResponse.unit}</strong> around <strong>{safeX} = {fmt(peakX, 2)} {fX?.unit}</strong> and <strong>{safeY} = {fmt(peakY, 2)} {fY?.unit}</strong>, while the lowest valley drops to <strong>{fmt(lowVal, 2)} {activeResponse.unit}</strong> around <strong>{safeX} = {fmt(lowX, 2)} {fX?.unit}</strong> and <strong>{safeY} = {fmt(lowY, 2)} {fY?.unit}</strong>. Notice the colored flat shadow on the floor (the 2D contour projection) and the red dots showing where your real lab experiments sit. A curved dome or saddle means there is a clear sweet-spot interaction—adjust the slice sliders on the right or drag the graph to inspect hidden angles, then verify your target goal (<strong>{activeResponse.goal}</strong>) in <strong>Optimize & Confirm</strong>.
+                  </div>
                 </div>
-                <svg
-                  viewBox="0 0 420 280"
-                  className="w-full max-w-[560px] mx-auto block bg-white border border-slate-300 rounded-xl shadow-sm cursor-grab select-none"
-                  onMouseDown={(e) => setDragging({ x: e.clientX, y: e.clientY })}
-                  onMouseMove={(e) => {
-                    if (!dragging) return;
-                    setRotYaw((v) => v + (e.clientX - dragging.x) * 0.01);
-                    setRotPitch((v) => Math.max(0.2, Math.min(1.2, v + (e.clientY - dragging.y) * 0.01)));
-                    setDragging({ x: e.clientX, y: e.clientY });
-                  }}
-                  onMouseUp={() => setDragging(null)}
-                  onMouseLeave={() => setDragging(null)}
-                >
-                  {(() => {
-                    const { n, zGrid, zMin, zMax } = surfaceData;
-                    const proj = (ix: number, iy: number, zVal: number) => {
-                      const x = -1 + (2 * ix) / (n - 1);
-                      const y = -1 + (2 * iy) / (n - 1);
-                      const z = ((zVal - zMin) / (zMax - zMin)) * 1.4 - 0.5;
-                      const rx = x * Math.cos(rotYaw) - y * Math.sin(rotYaw);
-                      const ry = x * Math.sin(rotYaw) + y * Math.cos(rotYaw);
-                      const sy = ry * Math.sin(rotPitch) - z * Math.cos(rotPitch);
-                      return [210 + rx * 95, 165 + sy * 80] as [number, number];
-                    };
-                    const quads: Array<{ depth: number; pts: string; color: string }> = [];
-                    for (let yi = 0; yi < n - 1; yi++) {
-                      for (let xi = 0; xi < n - 1; xi++) {
-                        const p1 = proj(xi, yi, zGrid[yi][xi]);
-                        const p2 = proj(xi + 1, yi, zGrid[yi][xi + 1]);
-                        const p3 = proj(xi + 1, yi + 1, zGrid[yi + 1][xi + 1]);
-                        const p4 = proj(xi, yi + 1, zGrid[yi + 1][xi]);
-                        const avgZ = (zGrid[yi][xi] + zGrid[yi][xi + 1] + zGrid[yi + 1][xi + 1] + zGrid[yi + 1][xi]) / 4;
-                        const frac = (avgZ - zMin) / (zMax - zMin);
-                        const depth = (p1[1] + p2[1] + p3[1] + p4[1]) / 4;
-                        quads.push({
-                          depth,
-                          pts: `${p1[0]},${p1[1]} ${p2[0]},${p2[1]} ${p3[0]},${p3[1]} ${p4[0]},${p4[1]}`,
-                          color: mapPaletteColor(frac, palette),
-                        });
-                      }
-                    }
-                    quads.sort((a, b) => a.depth - b.depth);
-                    return quads.map((q, i) => (
-                      <polygon key={i} points={q.pts} fill={q.color} stroke="#07131A" strokeWidth="0.35" />
-                    ));
-                  })()}
-                </svg>
-              </div>
-            )}
+              );
+            })()}
 
             {/* 8. DESIGN SPACE OVERLAY (SWEET SPOT) */}
             {rightTab === 'overlay' && overlayResult && (
