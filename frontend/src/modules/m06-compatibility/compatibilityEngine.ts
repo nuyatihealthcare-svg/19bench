@@ -118,6 +118,9 @@ export function detectFunctionalGroups(name: string, smiles: string, extraTags: 
   if (/ascorb|tocopherol|bht|bha|glutathione|cysteine|metabisulfite/.test(low)) groups.add('antioxidant');
   if (/water|pbs|buffer|sgf|fassif|fessif/.test(low)) groups.add('aqueous_water');
   if (/hygroscop|glycerol|sorbitol|lactose|pvp|peg|citric/.test(low)) groups.add('hygroscopic');
+  if (/lauryl sulfate|sls|sds|docusate|oleate|anionic surfactant/.test(low)) groups.add('anionic_surfactant');
+  if (/silica|aerosil|cab-o-sil|talc|kaolin|bentonite|clay/.test(low)) groups.add('silica_adsorbent');
+  if (/penicillin|amoxicillin|cephalosporin|carbapenem|lactam/.test(low)) groups.add('beta_lactam');
 
   // SMILES-based deterministic detection
   if (s) {
@@ -125,12 +128,16 @@ export function detectFunctionalGroups(name: string, smiles: string, extraTags: 
     if (/C\(=O\)O[A-Za-z0-9]/.test(s)) groups.add('ester_lactone');
     if (/C\(=O\)N/.test(s)) groups.add('amide');
     if (/c\d+.*\(O\)|c\d+O(?:$|[).\]])/.test(s)) groups.add('phenol_catechol');
+    if (/\(O\)c\(O\)|c1ccc\(O\)c\(O\)|c\(O\)c\(O\)/.test(s)) groups.add('catechol');
     if (/O[H]|\(O\)|CO\b|CCO/.test(s)) groups.add('alcohol_oh');
     if (/S(?:$|[).\]])|SH|CSC|CSSC/.test(s)) groups.add('thiol_sulfide');
     if (/C=O|C\(=O\)[C]/.test(s)) groups.add('aldehyde_ketone');
     if (/C=C|\/C=C\\/.test(s)) groups.add('alkene');
+    if (/C=CC\(=O\)|C=C\/C\(=O\)|\/C=C\/C\(=O\)|C\(=O\)C=C/.test(s)) groups.add('michael_acceptor');
+    if (/OCO|OC\(.*\)O/.test(s)) groups.add('acetal');
     if (/COC|CCO[C]/.test(s)) groups.add('ether');
     if (/c1|c2/.test(s)) groups.add('aromatic');
+    if (/N1C\(=O\)C\d?C1/.test(s)) groups.add('beta_lactam');
 
     // Primary / secondary amine (exclude amides, nitros, nitriles)
     const stripped = s
@@ -299,6 +306,60 @@ function evaluatePair(
     rules.push('SHEAR_AGGREGATION');
     mechs.push('High mechanical shear risks Ostwald ripening, coalescence, or drug expulsion.');
     mits.push('Optimize homogenization RPM/time and verify PDI/zeta potential after stress.');
+  }
+  if (hasBoth('michael_acceptor', 'amine') || hasBoth('michael_acceptor', 'thiol_sulfide')) {
+    rawRisk += 44;
+    rules.push('MICHAEL_ACCEPTOR_ADDITION');
+    mechs.push('Conjugate 1,4-addition between α,β-unsaturated carbonyl (Michael acceptor) and amine/thiol nucleophile.');
+    mits.push('Eliminate nucleophilic excipients or protect reactive carbonyl under dry low-T storage.');
+  }
+  if (hasBoth('anionic_surfactant', 'amine') && ph <= 8.0) {
+    rawRisk += 30;
+    rules.push('ANIONIC_CATIONIC_ION_PAIR');
+    mechs.push('Anionic surfactant (e.g., SLS) forms poorly soluble ion-pair precipitate with protonated amine API.');
+    mits.push('Switch to non-ionic surfactant (Tween 80, Poloxamer 188) or adjust pH above amine pKa.');
+  }
+  if ((either('catechol') || either('phenol_catechol')) && (either('alkaline_basic') || ph >= 7.8)) {
+    rawRisk += 34;
+    rules.push('CATECHOL_ALKALINE_AUTOXIDATION');
+    mechs.push('Phenolate/catecholate ions undergo rapid O₂ autoxidation to quinones/polymers at alkaline pH.');
+    mits.push('Buffer below pH 6.0 and include chelating antioxidant (EDTA + ascorbic acid).');
+  }
+  if (hasBoth('ester_lactone', 'alcohol_oh') && (a.role === 'SOLVENT' || b.role === 'SOLVENT') && (tempC >= 38 || ph <= 3.5 || ph >= 7.8)) {
+    rawRisk += 22;
+    rules.push('TRANSESTERIFICATION_ALCOHOL');
+    mechs.push('Alcohol solvent (ethanol/PG/PEG) promotes slow transesterification of ester/lactone APIs.');
+    mits.push('Minimize alcoholic co-solvent fraction and monitor ethyl/propyl ester adducts by LC-MS.');
+  }
+  if (either('acetal') && ph <= 2.5) {
+    rawRisk += 36;
+    rules.push('ACETAL_ETHER_CLEAVAGE');
+    mechs.push('Strong acidic pH (≤ 2.5) cleaves acid-labile acetal/ketal glycosidic linkages.');
+    mits.push('Use alkaline stabilizer or enteric coating to shield from gastric fluid.');
+  }
+  if (either('amide') && (ph >= 9.0 || (either('alkaline_basic') && tempC >= 45))) {
+    rawRisk += 24;
+    rules.push('IMIDE_AMIDE_RING_OPENING');
+    mechs.push('Strong alkaline microenvironment at elevated T°C hydrolyzes amide/cyclic imide bonds.');
+    mits.push('Maintain neutral/weakly acidic pH (5.0–7.0) and exclude strongly basic fillers.');
+  }
+  if (either('antioxidant') && (cond.peroxideSpike || cond.metalSpike)) {
+    rawRisk += 28;
+    rules.push('REDUCING_OXIDIZING_REDOX');
+    mechs.push('Rapid sacrificial depletion of antioxidant/reducing agent under peroxide or metal stress.');
+    mits.push('Increase antioxidant headspace protection (N₂ purge) and verify peroxide value of excipients.');
+  }
+  if (either('beta_lactam') && (either('aqueous_water') || rh >= 70 || ph <= 4.0 || ph >= 8.0)) {
+    rawRisk += 48;
+    rules.push('BETA_LACTAM_HYDROLYSIS');
+    mechs.push('Strained β-lactam ring rapidly hydrolyzes in moisture or off-neutral pH.');
+    mits.push('Formulate as dry powder for reconstitution with desiccant blister packaging.');
+  }
+  if (either('silica_adsorbent') && Math.min(a.wtPct, b.wtPct) <= 10 && (a.role === 'API' || b.role === 'API')) {
+    rawRisk += 18;
+    rules.push('SILICA_SURFACE_ADSORPTION');
+    mechs.push('High-surface-area silica/clay can irreversibly adsorb low-dose lipophilic API, lowering assay recovery.');
+    mits.push('Verify HPLC extraction recovery (≥ 98%) with organic modifier during method validation.');
   }
 
   const finalRisk = Math.round(Math.max(0, Math.min(100, rawRisk * ratioBalance * envMult)));
@@ -469,11 +530,35 @@ function simulateDsc(
   pairwise: PairwiseInteraction[],
   cond: CompatConditionConfig,
   dscObservedShiftC: number | null
-): { curve: DscCurvePoint[]; table: DscTempRow[] } {
+): { curve: DscCurvePoint[]; table: DscTempRow[]; eutecticDeltaTmC: number } {
   const maxRisk = pairwise.length ? Math.max(...pairwise.map((p) => p.riskScore)) : 0;
   const allRules = new Set(pairwise.flatMap((p) => p.rulesTriggered));
   const solids = components.filter((c) => c.meltingPointC >= 30 && c.meltingPointC <= 290);
-  const autoShift = dscObservedShiftC != null ? dscObservedShiftC : -(maxRisk / 100) * 14 - (allRules.has('EUTECTIC_DEPRESSION') ? 8 : 0);
+  const totalSolidMoles = solids.reduce((s, c) => s + Math.max(1e-6, c.molesMmol), 0);
+  const R_GAS = 8.31446; // J mol-1 K-1
+  const DEFAULT_DH_FUSION = 25000; // typical organic API/excipient ΔHf ≈ 25 kJ/mol
+
+  // Real Schröder–van Laar eutectic depression for each solid: 1/Tmix = 1/Tm - (R/ΔHf)*ln(x_i)
+  const svlShiftById = new Map<string, number>();
+  let primarySvlShift = 0;
+  for (const c of solids) {
+    if (solids.length < 2 || totalSolidMoles <= 0) {
+      svlShiftById.set(c.id, 0);
+      continue;
+    }
+    const xi = Math.max(0.08, Math.min(0.999, c.molesMmol / totalSolidMoles));
+    const tmK = c.meltingPointC + 273.15;
+    const invTmix = (1 / tmK) - (R_GAS / DEFAULT_DH_FUSION) * Math.log(xi);
+    const tMixC = (1 / Math.max(1e-4, invTmix)) - 273.15;
+    const delta = Math.max(-35, Math.min(0, tMixC - c.meltingPointC));
+    svlShiftById.set(c.id, delta);
+    if (c.role === 'API' || primarySvlShift === 0) primarySvlShift = delta;
+  }
+
+  const autoShift =
+    dscObservedShiftC != null
+      ? dscObservedShiftC
+      : primarySvlShift - (maxRisk / 100) * 6.5 - (allRules.has('EUTECTIC_DEPRESSION') ? 4.0 : 0);
 
   const curve: DscCurvePoint[] = [];
   for (let t = 25; t <= 300; t += 2.5) {
@@ -486,7 +571,9 @@ function simulateDsc(
       const sigma = 4.2 + (c.role === 'NANOCARRIER' ? 2.5 : 0);
       ideal += gaussian(t, c.meltingPointC, sigma, amp);
 
-      const shiftedTm = Math.max(30, c.meltingPointC + autoShift * (c.role === 'API' ? 1.0 : 0.45));
+      const svlShift = svlShiftById.get(c.id) ?? 0;
+      const chemShift = dscObservedShiftC != null ? dscObservedShiftC : -(maxRisk / 100) * 6.5;
+      const shiftedTm = Math.max(30, c.meltingPointC + svlShift * 0.65 + chemShift * (c.role === 'API' ? 1.0 : 0.4));
       const broaden = sigma * (1 + (maxRisk / 100) * 0.75);
       mix += gaussian(t, shiftedTm, broaden, amp * (1 - (maxRisk / 100) * 0.25));
     }
@@ -542,14 +629,15 @@ function simulateDsc(
     };
   });
 
-  return { curve, table };
+  return { curve, table, eutecticDeltaTmC: Number(primarySvlShift.toFixed(1)) };
 }
 
 function computeBiostats(
   pairwise: PairwiseInteraction[],
   cond: CompatConditionConfig,
   overallScore: number,
-  hplcOverride: number | null
+  hplcOverride: number | null,
+  arrheniusPoints: Array<{ id: string; tempC: number; timeDays: number; retentionPct: number }> = []
 ): CompatStatsSummary {
   const scores = pairwise.length ? pairwise.map((p) => p.compatScore) : [overallScore];
   const n = scores.length;
@@ -559,13 +647,76 @@ function computeBiostats(
   const se = n > 1 ? sd / Math.sqrt(n) : 0;
   const ciHalf = 1.96 * se;
 
+  const R_GAS = 8.31446;
   const tempC = cond.tempC ?? 25;
   const tempK = tempC + 273.15;
-  // Estimate activation energy (kJ/mol) from risk profile (typical pharma range 45–110 kJ/mol)
-  const eaKj = Number(Math.max(42, Math.min(115, 55 + (overallScore / 100) * 52)).toFixed(1));
-  const riskFrac = Math.max(0.01, (100 - overallScore) / 100);
   const days = Math.max(1, cond.contactTimeDays || 14);
-  const kDay = Math.max(0.0001, (riskFrac * 0.0065) * Math.exp(((eaKj * 1000) / 8.314) * (1 / 298.15 - 1 / tempK)));
+
+  // Check for real multi-temperature Arrhenius points (≥2 distinct temperatures)
+  const validArr = arrheniusPoints.filter(
+    (p) =>
+      Number.isFinite(p.tempC) &&
+      p.tempC >= -20 &&
+      p.tempC <= 150 &&
+      Number.isFinite(p.timeDays) &&
+      p.timeDays > 0 &&
+      Number.isFinite(p.retentionPct) &&
+      p.retentionPct > 0 &&
+      p.retentionPct < 100
+  );
+  const distinctTemps = new Set(validArr.map((p) => p.tempC));
+
+  let eaKj = Number(Math.max(42, Math.min(115, 55 + (overallScore / 100) * 52)).toFixed(1));
+  let kDay = Math.max(0.0001, ((Math.max(1, 100 - overallScore)) / 100) * 0.0065 * Math.exp(((eaKj * 1000) / R_GAS) * (1 / 298.15 - 1 / tempK)));
+  let k25C = Math.max(0.00005, ((Math.max(1, 100 - overallScore)) / 100) * 0.0065);
+  let arrheniusMode: 'MEASURED_OLS' | 'ESTIMATED_PROXY' = 'ESTIMATED_PROXY';
+  let arrheniusR2: number | null = null;
+  let arrheniusSlope: number | null = null;
+  let arrheniusIntercept: number | null = null;
+  let arrheniusPlot: Array<{ invTKx1000: number; tempC: number; lnK: number; kDay: number }> = [];
+
+  if (validArr.length >= 2 && distinctTemps.size >= 2) {
+    arrheniusPlot = validArr
+      .map((p) => {
+        const tK = p.tempC + 273.15;
+        const k = Math.max(1e-7, -Math.log(p.retentionPct / 100) / p.timeDays);
+        return {
+          invTKx1000: Number(((1000 / tK)).toFixed(4)),
+          tempC: p.tempC,
+          lnK: Number(Math.log(k).toFixed(4)),
+          kDay: Number(k.toFixed(6)),
+        };
+      })
+      .sort((a, b) => a.invTKx1000 - b.invTKx1000);
+
+    const olsArr = fitLinearOLS(
+      arrheniusPlot.map((p) => p.invTKx1000 / 1000),
+      arrheniusPlot.map((p) => p.lnK)
+    );
+    // ln(k) = ln(A) - (Ea/R) * (1/T)  =>  Ea = -slope * R / 1000 (kJ/mol)
+    const computedEa = (-olsArr.slope * R_GAS) / 1000;
+    if (Number.isFinite(computedEa) && computedEa > 0) {
+      arrheniusMode = 'MEASURED_OLS';
+      arrheniusSlope = Number(olsArr.slope.toFixed(1));
+      arrheniusIntercept = Number(olsArr.intercept.toFixed(3));
+      arrheniusR2 = Number(olsArr.r2.toFixed(4));
+      eaKj = Number(Math.max(10, Math.min(220, computedEa)).toFixed(1));
+      k25C = Math.max(1e-6, Math.exp(olsArr.intercept + olsArr.slope / 298.15));
+      kDay = Math.max(1e-6, Math.exp(olsArr.intercept + olsArr.slope / tempK));
+    }
+  } else {
+    // Generate directional proxy Arrhenius curve at 25 / 40 / 60 °C for visual reference
+    arrheniusPlot = [60, 40, 25].map((tC) => {
+      const tK = tC + 273.15;
+      const k = Math.max(1e-6, k25C * Math.exp(((eaKj * 1000) / R_GAS) * (1 / 298.15 - 1 / tK)));
+      return {
+        invTKx1000: Number((1000 / tK).toFixed(4)),
+        tempC: tC,
+        lnK: Number(Math.log(k).toFixed(4)),
+        kDay: Number(k.toFixed(6)),
+      };
+    });
+  }
 
   const timePts = [0, 0.25, 0.5, 0.75, 1.0].map((f) => Number((days * f).toFixed(1)));
   const stressSeries = timePts.map((day, idx) => {
@@ -581,7 +732,10 @@ function computeBiostats(
     stressSeries.map((pt) => pt.day),
     stressSeries.map((pt) => pt.retentionPct)
   );
-  const projectedShelfLifeDays = Number(Math.min(1825, Math.max(1, Math.log(100 / 90) / Math.max(1e-5, kDay))).toFixed(0));
+  const projectedShelfLifeDays = Number(Math.min(1825, Math.max(1, Math.log(100 / 90) / Math.max(1e-5, k25C))).toFixed(0));
+  const relUnc = arrheniusMode === 'MEASURED_OLS' && (arrheniusR2 ?? 0) >= 0.9 ? 0.18 : 0.38;
+  const shelfLife25CLowDays = Math.max(1, Math.round(projectedShelfLifeDays * (1 - relUnc)));
+  const shelfLife25CHighDays = Math.min(2500, Math.round(projectedShelfLifeDays * (1 + relUnc)));
 
   return {
     nPairs: n,
@@ -598,6 +752,13 @@ function computeBiostats(
     activationEnergyKjMol: eaKj,
     projectedShelfLifeDays,
     predictedAssayRetentionPct: stressSeries[stressSeries.length - 1].retentionPct,
+    arrheniusMode,
+    arrheniusR2,
+    arrheniusSlope,
+    arrheniusIntercept,
+    arrheniusPlot,
+    shelfLife25CLowDays,
+    shelfLife25CHighDays,
   };
 }
 
@@ -664,23 +825,58 @@ export function runCompatibilityStudy(params: {
       };
 
   const ftir = isInvalid ? { curve: [], table: [] } : simulateFtir(components, pairwise);
-  const dsc = isInvalid ? { curve: [], table: [] } : simulateDsc(components, pairwise, params.condition, params.analytical.dscObservedShiftC);
+  const dsc = isInvalid
+    ? { curve: [], table: [], eutecticDeltaTmC: 0 }
+    : simulateDsc(components, pairwise, params.condition, params.analytical.dscObservedShiftC);
   const stats = isInvalid
     ? {
         nPairs: 0, meanScore: 0, sdScore: 0, minScore: 0, maxScore: 0, ci95Low: 0, ci95High: 0,
         stressSeries: [], linearitySlope: 0, linearityIntercept: 0, linearityR2: 0,
         activationEnergyKjMol: 0, projectedShelfLifeDays: 0, predictedAssayRetentionPct: 0,
+        arrheniusMode: 'ESTIMATED_PROXY' as const,
+        arrheniusR2: null,
+        arrheniusSlope: null,
+        arrheniusIntercept: null,
+        arrheniusPlot: [],
+        shelfLife25CLowDays: 0,
+        shelfLife25CHighDays: 0,
       }
-    : computeBiostats(pairwise, params.condition, overallScore, params.analytical.hplcRetentionPct);
+    : computeBiostats(
+        pairwise,
+        params.condition,
+        overallScore,
+        params.analytical.hplcRetentionPct,
+        params.analytical.arrheniusPoints || []
+      );
+
+  // Calibrated uncertainty band shrinks with real measured wet-lab & multi-T Arrhenius data
+  const wetLabEvidenceCount =
+    (params.analytical.hplcRetentionPct != null ? 1 : 0) +
+    (params.analytical.lcmsDegradantPct != null ? 1 : 0) +
+    (params.analytical.dscObservedShiftC != null ? 1 : 0) +
+    (params.analytical.pxrdObservation.trim() ? 1 : 0) +
+    (params.analytical.ftirObservedShift.trim() ? 1 : 0);
+  const hasCalibratedArr = stats.arrheniusMode === 'MEASURED_OLS' && (stats.arrheniusR2 ?? 0) >= 0.9;
+  const scoreUncertainty = isInvalid
+    ? 0
+    : hasCalibratedArr && wetLabEvidenceCount >= 1
+    ? 4
+    : hasCalibratedArr || wetLabEvidenceCount >= 2
+    ? 6
+    : wetLabEvidenceCount === 1
+    ? 9
+    : 14;
+  const confidenceTier: Module6Study['confidenceTier'] =
+    scoreUncertainty <= 4 ? 'CALIBRATED' : scoreUncertainty <= 9 ? 'MODERATE' : 'SCREENING';
 
   const severePairs = pairwise.filter((p) => p.severity === 'INCOMPATIBLE' || p.severity === 'SEVERE');
   const conclusionSummary = isInvalid
     ? `Study ${params.cs_id} was halted by the Refusal / Out-of-Scope Safety Gate: ${refusalReasons.join(' ')}`
-    : `${params.cs_id} (${components.length} components, ${params.condition.tier} tier @ ${params.condition.tempC} °C / ${params.condition.rhPct}% RH / ${params.condition.contactTimeDays} d) achieved a Compatibility Index of ${overallScore}/100 (${verdict}). ${
+    : `${params.cs_id} (${components.length} components, ${params.condition.tier} tier @ ${params.condition.tempC} °C / ${params.condition.rhPct}% RH / ${params.condition.contactTimeDays} d) achieved a Compatibility Index of ${overallScore} ± ${scoreUncertainty}/100 (${verdict} · ${confidenceTier}). ${
         severePairs.length
           ? `${severePairs.length} high-risk pair(s) flagged (${severePairs.map((p) => `${p.aName} ↔ ${p.bName}`).join(', ')}).`
-          : 'No severe chemical incompatibilities triggered in rule-based screening.'
-      } Estimated assay retention is ${stats.predictedAssayRetentionPct}% (R² = ${stats.linearityR2}). Confirm experimentally with wet-lab HPLC, DSC, FTIR, and PXRD.`;
+          : 'No severe chemical incompatibilities triggered in 20-rule screening.'
+      } Arrhenius ${stats.arrheniusMode === 'MEASURED_OLS' ? `OLS (R² = ${stats.arrheniusR2})` : 'proxy'}: Ea = ${stats.activationEnergyKjMol} kJ/mol, t₉₀(25 °C) ≈ ${stats.projectedShelfLifeDays} d (${stats.shelfLife25CLowDays}–${stats.shelfLife25CHighDays} d), SvL ΔTm ≈ ${dsc.eutecticDeltaTmC} °C.`;
 
   const recommendations = isInvalid
     ? ['Resolve the listed out-of-scope / unverified metadata errors above and re-run the compatibility engine.']
@@ -701,6 +897,9 @@ export function runCompatibilityStudy(params: {
     analytical: params.analytical,
     verdict,
     compatibilityScore: overallScore,
+    scoreUncertainty,
+    confidenceTier,
+    eutecticDeltaTmC: dsc.eutecticDeltaTmC,
     refusalReasons,
     domainScores,
     pairwise,

@@ -55,6 +55,13 @@ export interface CompatConditionConfig {
   siteVerified: boolean;
 }
 
+export interface ArrheniusPoint {
+  id: string;
+  tempC: number;
+  timeDays: number;
+  retentionPct: number;
+}
+
 export interface CompatAnalyticalInputs {
   hplcRetentionPct: number | null;
   lcmsDegradantPct: number | null;
@@ -62,6 +69,7 @@ export interface CompatAnalyticalInputs {
   ftirObservedShift: string;
   dscObservedShiftC: number | null;
   bioPerformanceNote: string;
+  arrheniusPoints?: ArrheniusPoint[];
 }
 
 export interface PairwiseInteraction {
@@ -134,6 +142,13 @@ export interface CompatStatsSummary {
   activationEnergyKjMol: number;
   projectedShelfLifeDays: number;
   predictedAssayRetentionPct: number;
+  arrheniusMode: 'MEASURED_OLS' | 'ESTIMATED_PROXY';
+  arrheniusR2: number | null;
+  arrheniusSlope: number | null;
+  arrheniusIntercept: number | null;
+  arrheniusPlot: Array<{ invTKx1000: number; tempC: number; lnK: number; kDay: number }>;
+  shelfLife25CLowDays: number;
+  shelfLife25CHighDays: number;
 }
 
 export interface Module6Study {
@@ -145,6 +160,9 @@ export interface Module6Study {
   analytical: CompatAnalyticalInputs;
   verdict: CompatVerdict;
   compatibilityScore: number; // 0..100
+  scoreUncertainty: number; // ± points (shrinks with wet-lab & Arrhenius data)
+  confidenceTier: 'SCREENING' | 'MODERATE' | 'CALIBRATED';
+  eutecticDeltaTmC: number;
   refusalReasons: string[];
   domainScores: CompatDomainScores;
   pairwise: PairwiseInteraction[];

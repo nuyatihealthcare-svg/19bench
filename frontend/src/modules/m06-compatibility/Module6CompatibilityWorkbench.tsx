@@ -889,8 +889,10 @@ export const Module6CompatibilityWorkbench: React.FC<Module6CompatibilityWorkben
           <div className="p-2.5 border border-[#1d545e] bg-[#0B2A30] grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div>
               <div className="text-[7.5px] text-[#83bcc6]">COMPATIBILITY INDEX</div>
-              <div className="text-[18px] font-bold text-[#F5A623] leading-tight">
-                {activeStudy.verdict === 'INVALID_OUT_OF_SCOPE' ? 'HALT' : `${activeStudy.compatibilityScore}/100`}
+              <div className="text-[16px] font-bold text-[#F5A623] leading-tight">
+                {activeStudy.verdict === 'INVALID_OUT_OF_SCOPE'
+                  ? 'HALT'
+                  : `${activeStudy.compatibilityScore} ± ${activeStudy.scoreUncertainty}/100`}
               </div>
               <span className={`inline-block mt-0.5 px-1.5 py-0.5 text-[7px] border font-bold ${verdictColor}`}>
                 {activeStudy.verdict}
@@ -904,14 +906,21 @@ export const Module6CompatibilityWorkbench: React.FC<Module6CompatibilityWorkben
               </div>
             </div>
             <div>
-              <div className="text-[7.5px] text-[#83bcc6]">EST. ASSAY RETENTION</div>
+              <div className="text-[7.5px] text-[#83bcc6]">EST. ASSAY / t₉₀ (25 °C)</div>
               <div className="text-[14px] font-bold text-cyan-300">{activeStudy.stats.predictedAssayRetentionPct}%</div>
-              <div className="text-[7.5px] text-[#9ecdd6]">t₉₀ ≈ {activeStudy.stats.projectedShelfLifeDays} d (R²={activeStudy.stats.linearityR2})</div>
+              <div className="text-[7px] text-[#9ecdd6]">
+                t₉₀ {activeStudy.stats.shelfLife25CLowDays}–{activeStudy.stats.shelfLife25CHighDays} d ({activeStudy.stats.arrheniusMode === 'MEASURED_OLS' ? 'OLS' : 'proxy'})
+              </div>
             </div>
             <div>
-              <div className="text-[7.5px] text-[#83bcc6]">PROVENANCE GATE</div>
-              <div className="text-[10px] font-bold text-amber-300 mt-0.5">ESTIMATED</div>
-              <div className="text-[7px] text-[#9ecdd6]">Confirm w/ HPLC, DSC, FTIR</div>
+              <div className="text-[7.5px] text-[#83bcc6]">CONFIDENCE TIER</div>
+              <div className={`text-[10px] font-bold mt-0.5 ${
+                activeStudy.confidenceTier === 'CALIBRATED' ? 'text-emerald-300' :
+                activeStudy.confidenceTier === 'MODERATE' ? 'text-cyan-300' : 'text-amber-300'
+              }`}>
+                {activeStudy.confidenceTier}
+              </div>
+              <div className="text-[7px] text-[#9ecdd6]">SvL ΔTm: {activeStudy.eutecticDeltaTmC} °C</div>
             </div>
           </div>
 
@@ -1179,9 +1188,9 @@ export const Module6CompatibilityWorkbench: React.FC<Module6CompatibilityWorkben
             </div>
           )}
 
-          {/* TAB 5: Applied Biostatistics & Linearity */}
+          {/* TAB 5: Applied Biostatistics, Multi-T Arrhenius & Linearity */}
           {tab === 'stats' && (
-            <div className="ws-panel p-2.5 space-y-2">
+            <div className="ws-panel p-2.5 space-y-2.5">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[8px]">
                 <div className="p-1.5 border border-[#223240] bg-[#0a1016]">
                   <div className="text-[#788b9e] text-[7px]">PAIR MEAN ± SD</div>
@@ -1189,44 +1198,157 @@ export const Module6CompatibilityWorkbench: React.FC<Module6CompatibilityWorkben
                   <div className="text-[7px] text-[#788b9e]">95% CI: {activeStudy.stats.ci95Low}–{activeStudy.stats.ci95High}</div>
                 </div>
                 <div className="p-1.5 border border-[#223240] bg-[#0a1016]">
-                  <div className="text-[#788b9e] text-[7px]">LINEARITY R²</div>
+                  <div className="text-[#788b9e] text-[7px]">DEGRAD. LINEARITY R²</div>
                   <div className="font-bold text-cyan-300">{activeStudy.stats.linearityR2}</div>
                   <div className="text-[7px] text-[#788b9e]">slope={activeStudy.stats.linearitySlope}</div>
                 </div>
                 <div className="p-1.5 border border-[#223240] bg-[#0a1016]">
-                  <div className="text-[#788b9e] text-[7px]">ARRHENIUS Ea (EST.)</div>
+                  <div className="text-[#788b9e] text-[7px]">
+                    ARRHENIUS Eₐ ({activeStudy.stats.arrheniusMode === 'MEASURED_OLS' ? 'OLS' : 'PROXY'})
+                  </div>
                   <div className="font-bold text-[#F5A623]">{activeStudy.stats.activationEnergyKjMol} kJ/mol</div>
+                  <div className="text-[7px] text-[#788b9e]">
+                    {activeStudy.stats.arrheniusR2 != null ? `Arr R²=${activeStudy.stats.arrheniusR2}` : 'Add ≥2 T points'}
+                  </div>
                 </div>
                 <div className="p-1.5 border border-[#223240] bg-[#0a1016]">
-                  <div className="text-[#788b9e] text-[7px]">PROJECTED t₉₀</div>
-                  <div className="font-bold text-emerald-300">{activeStudy.stats.projectedShelfLifeDays} days</div>
+                  <div className="text-[#788b9e] text-[7px]">t₉₀ @ 25 °C (UNC. BAND)</div>
+                  <div className="font-bold text-emerald-300">{activeStudy.stats.projectedShelfLifeDays} d</div>
+                  <div className="text-[7px] text-[#788b9e]">{activeStudy.stats.shelfLife25CLowDays}–{activeStudy.stats.shelfLife25CHighDays} d</div>
                 </div>
               </div>
-              {activeStudy.stats.stressSeries.length > 0 && (
-                <svg viewBox="0 0 500 125" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
-                  {(() => {
-                    const maxD = Math.max(1, ...activeStudy.stats.stressSeries.map((p) => p.day));
-                    const xOf = (d: number) => 44 + (d / maxD) * 432;
-                    const yOf = (r: number) => 100 - ((r - 0) / 105) * 80;
-                    const pts = activeStudy.stats.stressSeries.map((p) => `${xOf(p.day).toFixed(1)},${yOf(p.retentionPct).toFixed(1)}`).join(' ');
-                    return (
-                      <>
-                        <line x1={44} y1={yOf(90)} x2={476} y2={yOf(90)} stroke="#f43f5e" strokeDasharray="3,2" />
-                        <text x={474} y={yOf(90) - 3} fontSize="7" fill="#fb7185" textAnchor="end">90% Shelf-Life Limit</text>
-                        <polyline fill="none" stroke="#F5A623" strokeWidth="2" points={pts} />
-                        {activeStudy.stats.stressSeries.map((p) => (
-                          <g key={p.day}>
-                            <circle cx={xOf(p.day)} cy={yOf(p.retentionPct)} r="3" fill="#38bdf8" />
-                            <text x={xOf(p.day)} y={114} fontSize="7.5" fill="#788b9e" textAnchor="middle">{p.day}d</text>
-                          </g>
-                        ))}
-                        <text x={38} y={24} fontSize="7" fill="#788b9e" textAnchor="end">100%</text>
-                        <text x={38} y={100} fontSize="7" fill="#788b9e" textAnchor="end">0%</text>
-                      </>
-                    );
-                  })()}
-                </svg>
-              )}
+
+              {/* Dual Plots: Retention vs Time & Arrhenius ln(k) vs 1000/T */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {activeStudy.stats.stressSeries.length > 0 && (
+                  <svg viewBox="0 0 260 120" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
+                    {(() => {
+                      const maxD = Math.max(1, ...activeStudy.stats.stressSeries.map((p) => p.day));
+                      const xOf = (d: number) => 34 + (d / maxD) * 212;
+                      const yOf = (r: number) => 96 - ((r - 0) / 105) * 74;
+                      const pts = activeStudy.stats.stressSeries.map((p) => `${xOf(p.day).toFixed(1)},${yOf(p.retentionPct).toFixed(1)}`).join(' ');
+                      return (
+                        <>
+                          <text x={130} y={12} fontSize="7.2" fill="#F5A623" textAnchor="middle">Assay Retention vs Time</text>
+                          <line x1={34} y1={yOf(90)} x2={246} y2={yOf(90)} stroke="#f43f5e" strokeDasharray="3,2" />
+                          <polyline fill="none" stroke="#F5A623" strokeWidth="1.8" points={pts} />
+                          {activeStudy.stats.stressSeries.map((p) => (
+                            <g key={p.day}>
+                              <circle cx={xOf(p.day)} cy={yOf(p.retentionPct)} r="2.6" fill="#38bdf8" />
+                              <text x={xOf(p.day)} y={110} fontSize="6.8" fill="#788b9e" textAnchor="middle">{p.day}d</text>
+                            </g>
+                          ))}
+                          <text x={30} y={26} fontSize="6.8" fill="#788b9e" textAnchor="end">100%</text>
+                          <text x={30} y={96} fontSize="6.8" fill="#788b9e" textAnchor="end">0%</text>
+                        </>
+                      );
+                    })()}
+                  </svg>
+                )}
+
+                {activeStudy.stats.arrheniusPlot.length > 0 && (
+                  <svg viewBox="0 0 260 120" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
+                    {(() => {
+                      const ap = activeStudy.stats.arrheniusPlot;
+                      const xs = ap.map((p) => p.invTKx1000);
+                      const ys = ap.map((p) => p.lnK);
+                      const minX = Math.min(...xs) - 0.05;
+                      const maxX = Math.max(...xs) + 0.05;
+                      const minY = Math.min(...ys) - 0.5;
+                      const maxY = Math.max(...ys) + 0.5;
+                      const xOf = (v: number) => 38 + ((v - minX) / Math.max(0.05, maxX - minX)) * 208;
+                      const yOf = (v: number) => 96 - ((v - minY) / Math.max(0.5, maxY - minY)) * 74;
+                      const pts = ap.map((p) => `${xOf(p.invTKx1000).toFixed(1)},${yOf(p.lnK).toFixed(1)}`).join(' ');
+                      return (
+                        <>
+                          <text x={130} y={12} fontSize="7.2" fill="#38bdf8" textAnchor="middle">
+                            Arrhenius ln(k) vs 1000/T ({activeStudy.stats.arrheniusMode === 'MEASURED_OLS' ? 'Measured' : 'Proxy'})
+                          </text>
+                          <polyline fill="none" stroke="#38bdf8" strokeWidth="1.6" strokeDasharray={activeStudy.stats.arrheniusMode === 'MEASURED_OLS' ? undefined : '3,2'} points={pts} />
+                          {ap.map((p, idx) => (
+                            <g key={idx}>
+                              <circle cx={xOf(p.invTKx1000)} cy={yOf(p.lnK)} r="2.8" fill="#F5A623" />
+                              <text x={xOf(p.invTKx1000)} y={yOf(p.lnK) - 5} fontSize="6.4" fill="#c7d4e2" textAnchor="middle">{p.tempC}°C</text>
+                            </g>
+                          ))}
+                          <text x={140} y={112} fontSize="6.8" fill="#788b9e" textAnchor="middle">1000 / T (K⁻¹)</text>
+                        </>
+                      );
+                    })()}
+                  </svg>
+                )}
+              </div>
+
+              {/* Interactive Multi-Temperature Arrhenius Calibration Table */}
+              <div className="border border-[#223240] bg-[#070e14] p-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[8px]">
+                  <span className="text-[#F5A623] font-bold uppercase">Multi-Temperature Arrhenius Calibration Points (Optional Real HPLC)</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cur = analytical.arrheniusPoints || [];
+                      const nextT = cur.length === 0 ? 25 : cur.length === 1 ? 40 : 60;
+                      setAnalytical((p) => ({
+                        ...p,
+                        arrheniusPoints: [
+                          ...(p.arrheniusPoints || []),
+                          { id: `arr-${Date.now().toString(36)}`, tempC: nextT, timeDays: 30, retentionPct: nextT >= 60 ? 84 : nextT >= 40 ? 94 : 98.5 },
+                        ],
+                      }));
+                    }}
+                    className="px-1.5 py-0.5 border border-cyan-500/50 text-cyan-300 text-[7.5px]"
+                  >
+                    + Add Temp Point
+                  </button>
+                </div>
+                {(analytical.arrheniusPoints || []).length > 0 && (
+                  <div className="space-y-1">
+                    {(analytical.arrheniusPoints || []).map((pt) => (
+                      <div key={pt.id} className="grid grid-cols-4 gap-1 items-center text-[8px]">
+                        <input
+                          type="number"
+                          value={pt.tempC}
+                          onChange={(e) => setAnalytical((p) => ({ ...p, arrheniusPoints: (p.arrheniusPoints || []).map((x) => x.id === pt.id ? { ...x, tempC: Number(e.target.value) } : x) }))}
+                          className="px-1 py-0.5 bg-[#0a0f14] border border-[#263340]"
+                          title="Temperature (°C)"
+                        />
+                        <input
+                          type="number"
+                          value={pt.timeDays}
+                          onChange={(e) => setAnalytical((p) => ({ ...p, arrheniusPoints: (p.arrheniusPoints || []).map((x) => x.id === pt.id ? { ...x, timeDays: Number(e.target.value) } : x) }))}
+                          className="px-1 py-0.5 bg-[#0a0f14] border border-[#263340]"
+                          title="Time (days)"
+                        />
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={pt.retentionPct}
+                          onChange={(e) => setAnalytical((p) => ({ ...p, arrheniusPoints: (p.arrheniusPoints || []).map((x) => x.id === pt.id ? { ...x, retentionPct: Number(e.target.value) } : x) }))}
+                          className="px-1 py-0.5 bg-[#0a0f14] border border-[#263340]"
+                          title="Measured Assay Retention (%)"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setAnalytical((p) => ({ ...p, arrheniusPoints: (p.arrheniusPoints || []).filter((x) => x.id !== pt.id) }))}
+                          className="text-[#788b9e] hover:text-rose-400 text-[7.5px]"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                    <div className="flex justify-between items-center pt-1 text-[7.5px] text-[#788b9e]">
+                      <span>Columns: Temp (°C) · Time (d) · Measured HPLC Retention (%)</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRunAndSave(false)}
+                        className="px-2 py-0.5 bg-[#F5A623] text-[#101316] font-bold"
+                      >
+                        Fit Arrhenius &amp; Update {activeCsId}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -1289,7 +1411,7 @@ export const Module6CompatibilityWorkbench: React.FC<Module6CompatibilityWorkben
 
       {/* Status Footer */}
       <div className="ws-panel px-2.5 py-1 flex flex-wrap items-center justify-between text-[8px] font-mono text-[#788b9e]">
-        <span>Compat Engine: READY | Rule Matrix: 11 Pharmaceutical Failure Modes | FTIR/DSC: SIMULATED</span>
+        <span>Compat Engine: READY | Rule Matrix: 20 Pharmaceutical Failure Modes | Arrhenius OLS + SvL DSC</span>
         <span>Active: {activeStudy.cs_id} | Gate: {activeStudy.verdict} | EXP_ID: {ledger.experiment_id}</span>
       </div>
     </div>
