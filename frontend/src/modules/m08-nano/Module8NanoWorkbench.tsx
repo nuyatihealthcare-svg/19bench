@@ -16,6 +16,7 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  Search,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -57,6 +58,7 @@ import {
   toLegacyNanoBatch,
 } from './nanoEngine';
 import { buildScholarSearchUrl, fetchNanoLiterature } from './NanoLiteratureClient';
+import { buildApiFromModule2Mol, fetchApiFromPubChem, inferBarrierTriggers } from './NanoApiLookup';
 import { NanoCarrier3D } from './NanoCarrier3D';
 
 interface Props {
@@ -89,6 +91,9 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
   const [litLoading, setLitLoading] = useState(false);
   const [litStatus, setLitStatus] = useState<string | null>(null);
   const [scaleMult, setScaleMult] = useState(100);
+  const [apiSearchText, setApiSearchText] = useState(assessment.api.name);
+  const [apiLookupLoading, setApiLookupLoading] = useState(false);
+  const [apiLookupMsg, setApiLookupMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Formula calculator interactive inputs
   const [cSd, setCSd] = useState(28);
@@ -131,9 +136,63 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
 
   const syncFromLedger = () => {
     const api = buildApiFromLedger(ledger, assessment.api);
-    const gapReport = computeGapAnalysis(api);
-    const recommendations = recommendCarriers(api, gapReport);
-    commit({ ...assessment, api, gapReport, recommendations });
+    const inferred = inferBarrierTriggers(api);
+    const merged = { ...api, ...inferred };
+    setApiSearchText(merged.name);
+    const gapReport = computeGapAnalysis(merged);
+    const recommendations = recommendCarriers(merged, gapReport);
+    commit({ ...assessment, api: merged, gapReport, recommendations });
+    setApiLookupMsg({ ok: true, text: `Loaded "${merged.name}" from active ledger (M1/M2/M5) and auto-detected barriers.` });
+  };
+
+  const handleFetchByName = async () => {
+    setApiLookupLoading(true);
+    setApiLookupMsg(null);
+    const res = await fetchApiFromPubChem(apiSearchText || assessment.api.name, assessment.api, 'name');
+    setApiLookupLoading(false);
+    if (res.ok && res.patch) {
+      updateApi(res.patch);
+      setApiSearchText(res.patch.name || apiSearchText);
+    }
+    setApiLookupMsg({ ok: res.ok, text: res.message });
+  };
+
+  const handleFetchBySmiles = async () => {
+    setApiLookupLoading(true);
+    setApiLookupMsg(null);
+    const res = await fetchApiFromPubChem(assessment.api.smiles, assessment.api, 'smiles');
+    setApiLookupLoading(false);
+    if (res.ok && res.patch) {
+      updateApi(res.patch);
+      setApiSearchText(res.patch.name || apiSearchText);
+    }
+    setApiLookupMsg({ ok: res.ok, text: res.message });
+  };
+
+  const handleLoadLigand = (molId: string) => {
+    if (!molId) return;
+    if (molId === '__LEDGER__') {
+      syncFromLedger();
+      return;
+    }
+    const mol = ledger.module2_molecules?.find((m) => m.mol_id === molId);
+    if (!mol) return;
+    const patch = buildApiFromModule2Mol(mol, assessment.api);
+    updateApi(patch);
+    setApiSearchText(patch.name || mol.mol_id);
+    setApiLookupMsg({
+      ok: true,
+      text: `Loaded ligand ${mol.mol_id} (${patch.name}) — auto-filled MW ${patch.mw} Da, logP ${patch.logP}, est. solubility ${patch.solubilityMgMl} mg/mL, and ADME barrier triggers.`,
+    });
+  };
+
+  const handleAutoDetectTriggers = () => {
+    const triggers = inferBarrierTriggers(assessment.api);
+    updateApi(triggers);
+    setApiLookupMsg({
+      ok: true,
+      text: `Re-evaluated Active Barrier & Risk Triggers for ${assessment.api.name} (${assessment.api.route.replace(/_/g, ' ')}, dose ${assessment.api.doseMg} mg).`,
+    });
   };
 
   const runLiteratureFetch = async (carrierOverride?: NanoCarrierType) => {
@@ -375,40 +434,136 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
       {/* TAB 1: API INPUT + 8-DOMAIN GAP ENGINE */}
       {tab === 'gap' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-          {/* Left: API Profile + 14 Trigger Toggles */}
+          {/* Left: Guided API Sourcing -> Route & Dose -> Properties & Barriers */}
           <div className="xl:col-span-5 bg-[#0C131A] border border-slate-800 rounded-xl p-4 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-amber-300 flex items-center gap-2">
-                <Beaker className="w-4 h-4" /> API Profile ({assessment.api.sourceLabel})
+                <Beaker className="w-4 h-4" /> Step 1 · Source API &amp; Auto-Fill
               </h2>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-cyan-300 truncate max-w-[180px]">
+                {assessment.api.sourceLabel}
+              </span>
             </div>
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div className="col-span-2">
-                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">API Name</label>
-                <input
-                  value={assessment.api.name}
-                  onChange={(e) => updateApi({ name: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs"
-                />
-              </div>
-              <div className="col-span-2">
-                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Canonical SMILES</label>
-                <input
-                  value={assessment.api.smiles}
-                  onChange={(e) => updateApi({ smiles: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-cyan-200"
-                />
-              </div>
+
+            {/* Live Search by API Name */}
+            <div className="space-y-2.5 text-xs">
               <div>
-                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Route of Admin.</label>
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">
+                  Search API Name (Live PubChem Auto-Fill)
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    value={apiSearchText}
+                    onChange={(e) => setApiSearchText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleFetchByName();
+                    }}
+                    placeholder="e.g., Paclitaxel, Curcumin, Ibuprofen, Ritonavir…"
+                    className="flex-1 bg-slate-950 border border-slate-700 focus:border-[#F5A623] rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                  />
+                  <button
+                    onClick={() => void handleFetchByName()}
+                    disabled={apiLookupLoading}
+                    className="px-3 py-1.5 rounded-lg bg-[#F5A623] hover:bg-amber-400 disabled:opacity-50 text-black font-semibold text-xs flex items-center gap-1 shrink-0"
+                  >
+                    <Search className="w-3.5 h-3.5" /> {apiLookupLoading ? 'Finding…' : 'Find & Fill'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Paste Canonical SMILES */}
+              <div>
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">
+                  Or Paste Canonical SMILES
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    value={assessment.api.smiles}
+                    onChange={(e) => updateApi({ smiles: e.target.value })}
+                    placeholder="Paste SMILES string…"
+                    className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-cyan-200 outline-none"
+                  />
+                  <button
+                    onClick={() => void handleFetchBySmiles()}
+                    disabled={apiLookupLoading}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-mono text-cyan-300 shrink-0"
+                  >
+                    Resolve
+                  </button>
+                </div>
+              </div>
+
+              {/* Load Ligand from Earlier Modules (L1, L2, ...) */}
+              <div>
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">
+                  Or Load Ligand from Earlier Modules (M1 / M2 / M5)
+                </label>
                 <select
-                  value={assessment.api.route}
-                  onChange={(e) => updateApi({ route: e.target.value as NanoRoute })}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs"
+                  defaultValue=""
+                  onChange={(e) => {
+                    handleLoadLigand(e.target.value);
+                    e.target.value = '';
+                  }}
+                  className="w-full bg-slate-950 border border-cyan-700/60 rounded-lg px-2.5 py-1.5 text-xs text-cyan-200"
                 >
-                  {ROUTES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                  <option value="">Select a saved ligand or active ledger…</option>
+                  <option value="__LEDGER__">Active Ledger — {ledger.molecule_name || 'Current API'} (M1 / M2 / M5)</option>
+                  {(ledger.module2_molecules || []).map((mol) => (
+                    <option key={mol.mol_id} value={mol.mol_id}>
+                      {mol.mol_id} — {mol.identity?.common_name || mol.identity?.iupac_name || 'Ligand'} (MW {mol.props?.mw?.toFixed(1) ?? '—'})
+                    </option>
+                  ))}
                 </select>
               </div>
+
+              {apiLookupMsg && (
+                <div
+                  className={`rounded-lg px-2.5 py-2 text-[11px] border ${
+                    apiLookupMsg.ok
+                      ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-200'
+                      : 'bg-rose-500/10 border-rose-500/40 text-rose-200'
+                  }`}
+                >
+                  {apiLookupMsg.text}
+                </div>
+              )}
+            </div>
+
+            {/* Step 2: Highlighted Route of Administration & Target Dose */}
+            <div className="pt-3 border-t border-slate-800 space-y-2">
+              <div className="text-[11px] font-mono uppercase text-amber-300 font-semibold">
+                Step 2 · Route of Administration &amp; Target Dose
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 text-xs bg-[#0B2A30]/50 border border-cyan-800/60 rounded-lg p-2.5">
+                <div>
+                  <label className="text-[10.5px] font-mono text-cyan-300 block mb-1">Route of Admin.</label>
+                  <select
+                    value={assessment.api.route}
+                    onChange={(e) => {
+                      const nextRoute = e.target.value as NanoRoute;
+                      const triggers = inferBarrierTriggers({ ...assessment.api, route: nextRoute });
+                      updateApi({ route: nextRoute, ...triggers });
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs"
+                  >
+                    {ROUTES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10.5px] font-mono text-cyan-300 block mb-1">Target Dose (mg)</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={assessment.api.doseMg}
+                    onChange={(e) => updateApi({ doseMg: Number(e.target.value) })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-amber-200"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Auto-Filled Physicochemical Properties */}
+            <div className="grid grid-cols-2 gap-2.5 text-xs pt-2 border-t border-slate-800">
               <div>
                 <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Permeability</label>
                 <select
@@ -424,7 +579,6 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                 { label: 'MW (Da)', k: 'mw' as const },
                 { label: 'logP', k: 'logP' as const },
                 { label: 'Solubility (mg/mL)', k: 'solubilityMgMl' as const },
-                { label: 'Target Dose (mg)', k: 'doseMg' as const },
                 { label: 'Melting Pt (°C)', k: 'meltingPointC' as const },
                 { label: 'Half-life t½ (h)', k: 'tHalfHr' as const },
               ].map((f) => (
@@ -441,8 +595,19 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
               ))}
             </div>
 
+            {/* Step 3: Active Barrier & Risk Triggers */}
             <div className="space-y-2 pt-2 border-t border-slate-800">
-              <div className="text-[11px] font-mono uppercase text-cyan-300">Active Barrier &amp; Risk Triggers</div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[11px] font-mono uppercase text-cyan-300">
+                  Step 3 · Active Barrier &amp; Risk Triggers
+                </div>
+                <button
+                  onClick={handleAutoDetectTriggers}
+                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-mono text-amber-300 flex items-center gap-1"
+                >
+                  <Sparkles className="w-3 h-3" /> Auto-Detect
+                </button>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
                 {([
                   ['effluxSubstrate', 'P-gp / BCRP / MRP efflux'],
