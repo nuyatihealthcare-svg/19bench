@@ -24,8 +24,8 @@ import { Module2MolecularWorkbench } from './modules/Module2MolecularWorkbench';
 import { Module3DockingWorkbench } from './modules/m03-docking/Module3DockingWorkbench';
 import { Module4ToxicityWorkbench } from './modules/m04-toxicity/Module4ToxicityWorkbench';
 import { Module5SolubilityWorkbench } from './modules/m05-solubility/Module5SolubilityWorkbench';
+import { Module6CompatibilityWorkbench } from './modules/m06-compatibility/Module6CompatibilityWorkbench';
 import {
-  Module6Compatibility,
   Module7DoeAnalyzer,
 } from './modules/Modules1to7';
 import {
@@ -311,7 +311,14 @@ export function App() {
             updateLedger={updateLedger}
           />
         );
-      case 6: return <Module6Compatibility ledger={ledger} updateLedger={updateLedger} />;
+      case 6:
+        return (
+          <Module6CompatibilityWorkbench
+            ledger={ledger}
+            manualId={activeManual?.id || 'MAN-2026-01'}
+            updateLedger={updateLedger}
+          />
+        );
       case 7: return <Module7DoeAnalyzer ledger={ledger} updateLedger={updateLedger} />;
       case 8: return <Module8NanoBatch ledger={ledger} updateLedger={updateLedger} />;
       case 9: return <Module9Calibration ledger={ledger} updateLedger={updateLedger} />;

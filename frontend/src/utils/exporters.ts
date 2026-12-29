@@ -1422,7 +1422,38 @@ function buildAcademicExperimentHTML(
         : ''
     }
     ${
-      ledger.m6.length
+      ledger.module6_assessment?.studies?.length
+        ? (() => {
+            const m6 = ledger.module6_assessment!;
+            const s = m6.studies.find((x) => x.cs_id === (m6.locked_cs_id || m6.active_cs_id)) || m6.studies[0];
+            if (!s) return '';
+            const pairHtml = s.pairwise
+              .map(
+                (p) =>
+                  `<tr><td><strong>${esc(p.aName)} &harr; ${esc(p.bName)}</strong></td><td>${p.compatScore}/100</td><td>${esc(p.severity)}</td><td>${esc(p.rulesTriggered.join(', '))}</td><td>${esc(p.mitigation)}</td></tr>`
+              )
+              .join('');
+            const dscHtml = s.dscTable
+              .map(
+                (r) =>
+                  `<tr><td>${r.tempC} &deg;C</td><td>${r.idealMw.toFixed(2)}</td><td>${r.mixtureMw.toFixed(2)}</td><td>${esc(r.event)}</td><td>${esc(r.interpretation)}</td></tr>`
+              )
+              .join('');
+            const ftirHtml = s.ftirTable
+              .slice(0, 12)
+              .map(
+                (r) =>
+                  `<tr><td>${r.wavenumberCm1 || '&mdash;'} &rarr; ${r.shiftedWavenumberCm1} cm<sup>-1</sup></td><td>${esc(r.componentName)}</td><td>${esc(r.bondGroup)}</td><td>${esc(r.status)}</td></tr>`
+              )
+              .join('');
+            return `<h3>2E. Module 6 — Compatibility Studies (${esc(s.cs_id)}: ${esc(s.label)})</h3>
+              <p><strong>Verdict:</strong> ${esc(s.verdict)} &nbsp;|&nbsp; <strong>Compatibility Index:</strong> ${s.compatibilityScore}/100 &nbsp;|&nbsp; <strong>Condition:</strong> ${esc(s.condition.tier)} (${s.condition.tempC ?? '—'} &deg;C, ${s.condition.rhPct ?? '—'}% RH, ${s.condition.contactTimeDays} d) &nbsp;|&nbsp; <strong>Est. Retention:</strong> ${s.stats.predictedAssayRetentionPct}% (R&sup2; = ${s.stats.linearityR2}, t<sub>90</sub> &approx; ${s.stats.projectedShelfLifeDays} d)</p>
+              <p>${esc(s.conclusionSummary)}</p>
+              ${pairHtml ? `<table><thead><tr><th>Pair</th><th>Score</th><th>Severity</th><th>Rules Triggered</th><th>Mitigation</th></tr></thead><tbody>${pairHtml}</tbody></table>` : ''}
+              ${ftirHtml ? `<p><strong>Simulated ATR-FTIR Assignments (ESTIMATED — Confirm by Wet-Lab FTIR)</strong></p><table><thead><tr><th>Wavenumber Shift</th><th>Component</th><th>Bond / Group</th><th>Status</th></tr></thead><tbody>${ftirHtml}</tbody></table>` : ''}
+              ${dscHtml ? `<p><strong>Simulated DSC Temperature Table (ESTIMATED — Confirm by Wet-Lab DSC)</strong></p><table><thead><tr><th>Temp</th><th>Ideal (mW)</th><th>Mix (mW)</th><th>Event</th><th>Interpretation</th></tr></thead><tbody>${dscHtml}</tbody></table>` : ''}`;
+          })()
+        : ledger.m6.length
         ? `<table>
             <thead><tr><th>Excipient</th><th>Ratio</th><th>Condition</th><th>Physical Observation</th><th>Assay Retention</th><th>Status</th></tr></thead>
             <tbody>${compatRows}</tbody>

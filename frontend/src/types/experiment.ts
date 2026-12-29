@@ -531,6 +531,7 @@ export interface ExperimentLedger {
   m5: { mw: number; baselineMgMl: number; entries: SolubilityEntry[] };
   module5_assessment?: import('./module5').Module5Assessment;
   m6: CompatibilityRow[];
+  module6_assessment?: import('./module6').Module6Assessment;
   m7: DoeData;
   m8: NanoBatchData;
   m9: CalibrationPoint[];
