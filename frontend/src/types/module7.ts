@@ -131,6 +131,16 @@ export interface BoxCoxPoint {
   lnSse: number;
 }
 
+export interface SequentialSsRow {
+  source: string;
+  ss: number;
+  df: number;
+  ms: number;
+  fValue: number | null;
+  pValue: number | null;
+  note?: string;
+}
+
 export interface FitSummaryRow {
   order: DoeModelOrder;
   label: string;
@@ -144,6 +154,7 @@ export interface FitSummaryRow {
   aicc: number;
   bic: number;
   adeqPrecision: number;
+  sequentialPValue?: number | null;
   lofPValue: number | null;
   aliased: boolean;
   recommended: boolean;
@@ -166,6 +177,7 @@ export interface ResponseAnalysisResult {
   selectedModel: DoeModelOrder;
   terms: string[];
   fitSummary: FitSummaryRow[];
+  sequentialSs?: SequentialSsRow[];
   anova: AnovaRow[];
   modelF: number | null;
   modelP: number | null;
@@ -192,6 +204,8 @@ export interface ResponseAnalysisResult {
   boxCoxBestLambda: number;
   boxCoxCiLow: number;
   boxCoxCiHigh: number;
+  boxCoxCiThreshold?: number;
+  currentLambda?: number;
   boxCoxRecommendation: string;
   cooksThreshold: number;
   leverageThreshold: number;

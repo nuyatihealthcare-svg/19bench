@@ -170,6 +170,21 @@ function fmt(n: number | null | undefined, digits = 3): string {
   return n.toFixed(digits);
 }
 
+/** Crisp blue → green → yellow → red color scale for diagnostic points on white backgrounds. */
+function valueColorRgb(frac: number): string {
+  const t = Math.max(0, Math.min(1, frac));
+  if (t < 0.33) {
+    const u = t / 0.33;
+    return `rgb(${Math.round(37 + (22 - 37) * u)},${Math.round(99 + (163 - 99) * u)},${Math.round(235 + (74 - 235) * u)})`;
+  }
+  if (t < 0.67) {
+    const u = (t - 0.33) / 0.34;
+    return `rgb(${Math.round(22 + (234 - 22) * u)},${Math.round(163 + (179 - 163) * u)},${Math.round(74 + (8 - 74) * u)})`;
+  }
+  const u = (t - 0.67) / 0.33;
+  return `rgb(${Math.round(234 + (220 - 234) * u)},${Math.round(179 + (38 - 179) * u)},${Math.round(8 + (38 - 8) * u)})`;
+}
+
 export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) => {
   const assessment = useMemo(() => initAssessment(ledger), [ledger]);
   const activeStudy = useMemo(
@@ -1372,125 +1387,177 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
           <div className="bg-[#0C131A] border border-slate-800 rounded-xl p-4 min-h-[460px]">
             {/* 1. FIT & EVAL */}
             {rightTab === 'fit' && activeAnalysis && (
-              <div className="space-y-5">
-                <div>
-                  <h3 className="text-xs font-mono uppercase text-amber-300 mb-2">Model Fit Summary (with AICc & BIC)</h3>
-                  <div className="overflow-x-auto border border-slate-800 rounded-lg">
-                    <table className="w-full text-xs font-mono">
-                      <thead className="bg-slate-900 text-slate-400 text-[10px]">
-                        <tr>
-                          <th className="px-2.5 py-1.5 text-left">Source</th>
-                          <th className="px-2 py-1.5 text-right">df</th>
-                          <th className="px-2 py-1.5 text-right">Std. Dev.</th>
-                          <th className="px-2 py-1.5 text-right">R²</th>
-                          <th className="px-2 py-1.5 text-right">Adj R²</th>
-                          <th className="px-2 py-1.5 text-right">Pred R²</th>
-                          <th className="px-2 py-1.5 text-right">AICc</th>
-                          <th className="px-2 py-1.5 text-right">BIC</th>
-                          <th className="px-2 py-1.5 text-right">LOF p</th>
-                          <th className="px-2 py-1.5 text-center">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {activeAnalysis.fitSummary.map((row) => (
-                          <tr
-                            key={row.order}
-                            className={`border-t border-slate-800/70 ${
-                              row.recommended ? 'bg-emerald-500/10' : ''
-                            }`}
-                          >
-                            <td className="px-2.5 py-1.5 font-semibold">{row.label}</td>
-                            <td className="px-2 py-1.5 text-right">{row.dfResid}</td>
-                            <td className="px-2 py-1.5 text-right">{fmt(row.stdDev, 3)}</td>
-                            <td className="px-2 py-1.5 text-right">{fmt(row.r2, 4)}</td>
-                            <td className="px-2 py-1.5 text-right">{fmt(row.adjR2, 4)}</td>
-                            <td className="px-2 py-1.5 text-right">{fmt(row.predR2, 4)}</td>
-                            <td className="px-2 py-1.5 text-right">{fmt(row.aicc, 1)}</td>
-                            <td className="px-2 py-1.5 text-right">{fmt(row.bic, 1)}</td>
-                            <td className="px-2 py-1.5 text-right">{row.lofPValue != null ? fmt(row.lofPValue, 3) : '—'}</td>
-                            <td className="px-2 py-1.5 text-center text-[10px]">
-                              {row.recommended ? (
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">Suggested</span>
-                              ) : row.aliased ? (
-                                <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">Aliased</span>
-                              ) : (
-                                <span className="text-slate-500">Valid</span>
-                              )}
-                            </td>
+              <div className="space-y-4">
+                {/* 2-Column White Statistical Evaluation Cards */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* Left: Fit Summary */}
+                  <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
+                    <div className="flex items-center justify-between mb-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">Fit Summary</h3>
+                        <p className="text-[11px] text-slate-500">{activeResponse?.name} ({activeResponse?.unit})</p>
+                      </div>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700">
+                        AICc / BIC
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto border border-slate-300 rounded">
+                      <table className="w-full text-[11px] font-mono text-slate-800">
+                        <thead className="bg-slate-100 text-slate-700 text-[10px] border-b border-slate-300">
+                          <tr>
+                            <th className="px-2 py-1.5 text-left">Source</th>
+                            <th className="px-1.5 py-1.5 text-right">Seq. p</th>
+                            <th className="px-1.5 py-1.5 text-right">LOF p</th>
+                            <th className="px-1.5 py-1.5 text-right">Adj R²</th>
+                            <th className="px-1.5 py-1.5 text-right">Pred R²</th>
+                            <th className="px-1.5 py-1.5 text-right">AICc</th>
+                            <th className="px-1.5 py-1.5 text-center">Flag</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {activeAnalysis.fitSummary.map((row) => (
+                            <tr
+                              key={row.order}
+                              className={`border-t border-slate-200 ${row.recommended ? 'bg-emerald-50 font-semibold' : ''}`}
+                            >
+                              <td className="px-2 py-1.5 text-left">{row.label}</td>
+                              <td className="px-1.5 py-1.5 text-right">{row.sequentialPValue != null ? fmt(row.sequentialPValue, 4) : '—'}</td>
+                              <td className="px-1.5 py-1.5 text-right">{row.lofPValue != null ? fmt(row.lofPValue, 4) : '—'}</td>
+                              <td className="px-1.5 py-1.5 text-right">{fmt(row.adjR2, 4)}</td>
+                              <td className="px-1.5 py-1.5 text-right">{fmt(row.predR2, 4)}</td>
+                              <td className="px-1.5 py-1.5 text-right">{fmt(row.aicc, 1)}</td>
+                              <td className="px-1.5 py-1.5 text-center text-[10px]">
+                                {row.recommended ? (
+                                  <span className="font-bold text-emerald-700">Suggested</span>
+                                ) : row.aliased ? (
+                                  <span className="font-bold text-rose-600">Aliased</span>
+                                ) : (
+                                  <span className="text-slate-400">Valid</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Right: Sequential Model Sum of Squares [Type I] */}
+                  <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
+                    <div className="mb-2">
+                      <h3 className="text-sm font-bold text-slate-900">Sequential Model Sum of Squares [Type I]</h3>
+                      <p className="text-[11px] text-slate-500">Incremental variance test across polynomial orders</p>
+                    </div>
+                    <div className="overflow-x-auto border border-slate-300 rounded">
+                      <table className="w-full text-[11px] font-mono text-slate-800">
+                        <thead className="bg-slate-100 text-slate-700 text-[10px] border-b border-slate-300">
+                          <tr>
+                            <th className="px-2 py-1.5 text-left">Source</th>
+                            <th className="px-1.5 py-1.5 text-right">SS</th>
+                            <th className="px-1.5 py-1.5 text-right">df</th>
+                            <th className="px-1.5 py-1.5 text-right">MS</th>
+                            <th className="px-1.5 py-1.5 text-right">F</th>
+                            <th className="px-1.5 py-1.5 text-right">p-value</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(activeAnalysis.sequentialSs || []).map((row, idx) => (
+                            <tr
+                              key={idx}
+                              className={`border-t border-slate-200 ${row.note === 'Suggested' ? 'bg-emerald-50 font-semibold' : row.note === 'Aliased' ? 'text-rose-700' : ''}`}
+                            >
+                              <td className="px-2 py-1.5 text-left whitespace-nowrap">
+                                {row.source} {row.note && <span className={`ml-1 text-[9px] font-bold ${row.note === 'Aliased' ? 'text-rose-600' : 'text-emerald-700'}`}>({row.note})</span>}
+                              </td>
+                              <td className="px-1.5 py-1.5 text-right">{fmt(row.ss, 1)}</td>
+                              <td className="px-1.5 py-1.5 text-right">{row.df}</td>
+                              <td className="px-1.5 py-1.5 text-right">{fmt(row.ms, 1)}</td>
+                              <td className="px-1.5 py-1.5 text-right">{row.fValue != null ? fmt(row.fValue, 2) : '—'}</td>
+                              <td className="px-1.5 py-1.5 text-right">{row.pValue != null ? fmt(row.pValue, 4) : '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="mt-2.5 text-[11px] bg-sky-50 border border-sky-200 text-slate-700 rounded px-2.5 py-1.5">
+                      Select the highest-order polynomial where the additional terms are significant (<strong>p &lt; 0.05</strong>) and the model is not aliased.
+                    </div>
                   </div>
                 </div>
 
-                {/* Power + FDS + Correlation Matrix */}
+                {/* White-Background FDS Curve + Term Correlation Heatmap */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* FDS Curve */}
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-                    <div className="flex justify-between items-center mb-2">
-                      <span className="text-[11px] font-mono text-cyan-300">FDS Curve (Fraction of Design Space)</span>
-                      <span className="text-[10px] font-mono text-slate-400">I-Eff {activeStudy.evaluation.iEfficiency}%</span>
+                  <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
+                    <div className="flex justify-between items-center mb-1.5">
+                      <span className="text-xs font-bold text-slate-800">FDS Curve (Fraction of Design Space)</span>
+                      <span className="text-[10px] font-mono text-slate-600">I-Eff: {activeStudy.evaluation.iEfficiency}% · D-Eff: {activeStudy.evaluation.dEfficiency}%</span>
                     </div>
-                    <svg viewBox="0 0 280 150" className="w-full h-36">
-                      <rect x="34" y="10" width="234" height="114" fill="#07131A" stroke="#1E293B" />
+                    <svg viewBox="0 0 300 175" className="w-full h-44 bg-white">
+                      <rect x="40" y="12" width="244" height="128" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
                       {[0, 0.25, 0.5, 0.75, 1].map((g) => (
-                        <line key={g} x1={34 + g * 234} y1={10} x2={34 + g * 234} y2={124} stroke="#1E293B" strokeDasharray="2,2" />
+                        <g key={g}>
+                          <line x1={40 + g * 244} y1={12} x2={40 + g * 244} y2={140} stroke="#E5E7EB" strokeWidth="0.8" />
+                          <text x={33 + g * 244} y={152} fill="#374151" fontSize="8" fontFamily="Arial,sans-serif">{g.toFixed(2)}</text>
+                        </g>
                       ))}
                       {(() => {
                         const pts = activeStudy.evaluation.fdsCurve;
                         if (!pts.length) return null;
                         const maxY = Math.max(1.2, ...pts.map((p) => p.sePred)) * 1.1;
                         const d = pts
-                          .map((p, i) => `${i === 0 ? 'M' : 'L'} ${34 + p.fraction * 234} ${124 - (p.sePred / maxY) * 108}`)
+                          .map((p, i) => `${i === 0 ? 'M' : 'L'} ${40 + p.fraction * 244} ${140 - (p.sePred / maxY) * 120}`)
                           .join(' ');
                         return (
                           <>
-                            <path d={d} fill="none" stroke="#F5A623" strokeWidth="2.5" />
+                            <path d={d} fill="none" stroke="#2563EB" strokeWidth="2.4" />
                             {pts.map((p, i) => (
-                              <circle key={i} cx={34 + p.fraction * 234} cy={124 - (p.sePred / maxY) * 108} r="3" fill="#22D3EE" />
+                              <circle key={i} cx={40 + p.fraction * 244} cy={140 - (p.sePred / maxY) * 120} r="3.2" fill="#DC2626" stroke="#FFFFFF" strokeWidth="0.8" />
                             ))}
-                            <text x="6" y="20" fill="#94A3B8" fontSize="8">{maxY.toFixed(1)}</text>
-                            <text x="12" y="124" fill="#94A3B8" fontSize="8">0</text>
+                            {[0, 0.5, 1].map((yf) => (
+                              <g key={yf}>
+                                <line x1={40} y1={140 - yf * 120} x2={284} y2={140 - yf * 120} stroke="#E5E7EB" strokeWidth="0.8" />
+                                <text x="6" y={143 - yf * 120} fill="#374151" fontSize="8" fontFamily="Arial,sans-serif">{(yf * maxY).toFixed(2)}</text>
+                              </g>
+                            ))}
                           </>
                         );
                       })()}
-                      <text x="120" y="140" fill="#94A3B8" fontSize="9">Fraction of Design Space</text>
+                      <text x="115" y="168" fill="#111827" fontSize="9.5" fontWeight="bold" fontFamily="Arial,sans-serif">Fraction of Design Space</text>
                     </svg>
                   </div>
 
-                  {/* Pearson Term Correlation Heatmap */}
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                  {/* White-background Pearson Term Correlation Heatmap */}
+                  <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
                     <div className="flex justify-between items-center mb-2">
-                      <span className="text-[11px] font-mono text-amber-300">Term Correlation Heatmap (|r|)</span>
-                      <span className="text-[10px] font-mono text-slate-400">Max VIF {activeStudy.evaluation?.maxVif ?? '—'}</span>
+                      <span className="text-xs font-bold text-slate-800">Term Correlation Heatmap (|r|)</span>
+                      <span className="text-[10px] font-mono text-slate-600">Max VIF: {activeStudy.evaluation?.maxVif ?? '—'}</span>
                     </div>
                     <div className="overflow-auto">
-                      <table className="w-full text-[9px] font-mono text-center">
+                      <table className="w-full text-[10px] font-mono text-center border-collapse">
                         <thead>
                           <tr>
                             <th />
                             {(activeStudy.evaluation?.termCorrelation?.terms || []).map((t) => (
-                              <th key={t} className="p-1 text-slate-400">{t}</th>
+                              <th key={t} className="p-1.5 text-slate-700 font-bold border border-slate-200 bg-slate-50">{t}</th>
                             ))}
                           </tr>
                         </thead>
                         <tbody>
                           {(activeStudy.evaluation?.termCorrelation?.terms || []).map((rowT, ri) => (
                             <tr key={rowT}>
-                              <td className="p-1 text-slate-400 font-semibold">{rowT}</td>
+                              <td className="p-1.5 text-slate-700 font-bold border border-slate-200 bg-slate-50">{rowT}</td>
                               {(activeStudy.evaluation?.termCorrelation?.matrix?.[ri] || []).map((val, ci) => {
                                 const abs = Math.abs(val);
                                 const bg =
                                   ri === ci
-                                    ? 'bg-cyan-900/60 text-cyan-200'
+                                    ? 'bg-sky-100 text-sky-900 font-bold'
                                     : abs < 0.1
-                                      ? 'bg-emerald-900/30 text-emerald-300'
+                                      ? 'bg-emerald-50 text-emerald-800'
                                       : abs < 0.4
-                                        ? 'bg-amber-900/40 text-amber-200'
-                                        : 'bg-rose-900/50 text-rose-200';
+                                        ? 'bg-amber-100 text-amber-900'
+                                        : 'bg-rose-100 text-rose-800 font-semibold';
                                 return (
-                                  <td key={ci} className={`p-1 border border-slate-900 ${bg}`}>
+                                  <td key={ci} className={`p-1.5 border border-slate-200 ${bg}`}>
                                     {val.toFixed(2)}
                                   </td>
                                 );
@@ -1508,93 +1575,136 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
             {/* 2. ANOVA & EQUATIONS */}
             {rightTab === 'anova' && activeAnalysis && (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-mono uppercase text-amber-300">Analysis of Variance (Partial Sum of Squares — Type III)</h3>
-                  <button
-                    onClick={runBackwardElimination}
-                    className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-[11px] font-mono flex items-center gap-1"
-                    title="Automatically remove non-significant terms (p > 0.10) while strictly keeping hierarchy"
-                  >
-                    <Sparkles className="w-3 h-3" /> Auto-Reduce (p &gt; 0.10)
-                  </button>
-                </div>
-                <div className="overflow-x-auto border border-slate-800 rounded-lg">
-                  <table className="w-full text-xs font-mono">
-                    <thead className="bg-slate-900 text-slate-400 text-[10px]">
-                      <tr>
-                        <th className="px-2.5 py-1.5 text-left">Source</th>
-                        <th className="px-2 py-1.5 text-right">Sum of Squares</th>
-                        <th className="px-2 py-1.5 text-right">df</th>
-                        <th className="px-2 py-1.5 text-right">Mean Square</th>
-                        <th className="px-2 py-1.5 text-right">F-value</th>
-                        <th className="px-2 py-1.5 text-right">p-value</th>
-                        <th className="px-2 py-1.5 text-center">Sig.</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activeAnalysis.anova.map((row, idx) => (
-                        <tr key={idx} className="border-t border-slate-800/70">
-                          <td className="px-2.5 py-1.5 whitespace-pre">{row.source}</td>
-                          <td className="px-2 py-1.5 text-right">{fmt(row.ss, 3)}</td>
-                          <td className="px-2 py-1.5 text-right">{row.df}</td>
-                          <td className="px-2 py-1.5 text-right">{fmt(row.ms, 3)}</td>
-                          <td className="px-2 py-1.5 text-right">{row.fValue != null ? fmt(row.fValue, 2) : '—'}</td>
-                          <td className="px-2 py-1.5 text-right">{row.pValue != null ? fmt(row.pValue, 4) : '—'}</td>
-                          <td className="px-2 py-1.5 text-center text-[10px]">
-                            {row.significant ? (
-                              <span className="text-emerald-400 font-semibold">sig</span>
-                            ) : (
-                              <span className="text-slate-500">ns</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  {/* Left: ANOVA Table + Interpretation Callout */}
+                  <div className="lg:col-span-6 bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">ANOVA for {activeResponse?.selectedModel} model</h3>
+                        <p className="text-[11px] text-slate-500">{activeResponse?.name} ({activeResponse?.unit}) · Type III — Partial SS</p>
+                      </div>
+                      <button
+                        onClick={runBackwardElimination}
+                        className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-semibold flex items-center gap-1"
+                        title="Automatically remove non-significant terms (p > 0.10) while strictly keeping hierarchy"
+                      >
+                        <Sparkles className="w-3 h-3" /> Auto-Reduce (p &gt; 0.10)
+                      </button>
+                    </div>
+                    <div className="overflow-x-auto border border-slate-300 rounded">
+                      <table className="w-full text-[11px] font-mono text-slate-800">
+                        <thead className="bg-slate-100 text-slate-700 text-[10px] border-b border-slate-300">
+                          <tr>
+                            <th className="px-2 py-1.5 text-left">Source</th>
+                            <th className="px-1.5 py-1.5 text-right">SS</th>
+                            <th className="px-1.5 py-1.5 text-right">df</th>
+                            <th className="px-1.5 py-1.5 text-right">MS</th>
+                            <th className="px-1.5 py-1.5 text-right">F-value</th>
+                            <th className="px-1.5 py-1.5 text-right">p-value</th>
+                            <th className="px-1.5 py-1.5 text-center">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeAnalysis.anova.map((row, idx) => (
+                            <tr key={idx} className={`border-t border-slate-200 ${row.source === 'Model' ? 'bg-slate-50 font-semibold' : ''}`}>
+                              <td className="px-2 py-1 whitespace-pre">{row.source}</td>
+                              <td className="px-1.5 py-1 text-right">{fmt(row.ss, 2)}</td>
+                              <td className="px-1.5 py-1 text-right">{row.df}</td>
+                              <td className="px-1.5 py-1 text-right">{fmt(row.ms, 2)}</td>
+                              <td className="px-1.5 py-1 text-right">{row.fValue != null ? fmt(row.fValue, 2) : '—'}</td>
+                              <td className="px-1.5 py-1 text-right">{row.pValue != null ? fmt(row.pValue, 4) : '—'}</td>
+                              <td className="px-1.5 py-1 text-center text-[10px]">
+                                {row.significant ? (
+                                  <span className="font-bold text-emerald-700">significant</span>
+                                ) : row.pValue != null ? (
+                                  <span className="text-slate-500">not sig.</span>
+                                ) : ''}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="bg-sky-50 border border-sky-200 rounded p-2.5 text-[11px] text-slate-700 leading-relaxed space-y-1">
+                      <div>
+                        The <strong>Model F-value of {activeAnalysis.modelF ?? '—'}</strong> implies the model is{' '}
+                        <strong>{activeAnalysis.modelP != null && activeAnalysis.modelP < 0.05 ? 'significant' : 'not significant'}</strong> relative to the noise
+                        {activeAnalysis.modelP != null ? ` (p = ${activeAnalysis.modelP.toFixed(4)}).` : '.'}
+                      </div>
+                      <div>
+                        P-values <strong>&lt; 0.0500</strong> indicate significant model terms:{' '}
+                        <strong>{activeAnalysis.effects.filter((e) => e.selected).map((e) => e.term).join(', ') || 'None'}</strong>.
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right: Fit Statistics Card + Coefficients with Real VIF */}
+                  <div className="lg:col-span-6 space-y-4">
+                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm space-y-2">
+                      <h3 className="text-sm font-bold text-slate-900">Fit Statistics</h3>
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-1 border border-slate-300 rounded p-2.5 text-[11px] font-mono bg-slate-50">
+                        <div className="flex justify-between"><span>Std. Dev.</span><strong>{fmt(activeAnalysis.stdDev, 3)}</strong></div>
+                        <div className="flex justify-between"><span>R²</span><strong>{fmt(activeAnalysis.r2, 4)}</strong></div>
+                        <div className="flex justify-between"><span>Mean</span><strong>{fmt(activeAnalysis.mean, 2)}</strong></div>
+                        <div className="flex justify-between"><span>Adjusted R²</span><strong>{fmt(activeAnalysis.adjR2, 4)}</strong></div>
+                        <div className="flex justify-between"><span>C.V. %</span><strong>{fmt(activeAnalysis.cvPct, 2)}</strong></div>
+                        <div className="flex justify-between"><span>Predicted R²</span><strong>{fmt(activeAnalysis.predR2, 4)}</strong></div>
+                        <div className="flex justify-between"><span>PRESS</span><strong>{fmt(activeAnalysis.press, 1)}</strong></div>
+                        <div className="flex justify-between"><span>Adeq Precision</span><strong>{fmt(activeAnalysis.adeqPrecision, 2)}</strong></div>
+                      </div>
+                      <div className="bg-sky-50 border border-sky-200 rounded p-2 text-[11px] text-slate-700 space-y-0.5">
+                        {activeAnalysis.predR2 < 0 && (
+                          <div>• A negative <strong>Predicted R²</strong> implies the overall mean may predict better than the current model.</div>
+                        )}
+                        <div>
+                          • <strong>Adeq Precision ({fmt(activeAnalysis.adeqPrecision, 2)})</strong> measures signal-to-noise; ratio{' '}
+                          <strong>{activeAnalysis.adeqPrecision >= 4 ? '≥ 4 is desirable' : '< 4 indicates weak signal'}</strong>.
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
+                      <h3 className="text-sm font-bold text-slate-900 mb-1.5">Coefficients in Terms of Coded Factors</h3>
+                      <div className="overflow-x-auto border border-slate-300 rounded">
+                        <table className="w-full text-[10.5px] font-mono text-slate-800">
+                          <thead className="bg-slate-100 text-slate-700 text-[9.5px] border-b border-slate-300">
+                            <tr>
+                              <th className="px-2 py-1 text-left">Factor</th>
+                              <th className="px-1.5 py-1 text-right">Estimate</th>
+                              <th className="px-1.5 py-1 text-right">SE</th>
+                              <th className="px-1.5 py-1 text-right">95% CI Lo</th>
+                              <th className="px-1.5 py-1 text-right">95% CI Hi</th>
+                              <th className="px-1.5 py-1 text-right">VIF</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {activeAnalysis.coefficients.map((c) => (
+                              <tr key={c.term} className="border-t border-slate-200">
+                                <td className="px-2 py-1 font-semibold">{c.term}</td>
+                                <td className="px-1.5 py-1 text-right">{fmt(c.estimateCoded, 3)}</td>
+                                <td className="px-1.5 py-1 text-right">{fmt(c.se, 3)}</td>
+                                <td className="px-1.5 py-1 text-right">{fmt(c.ciLow, 2)}</td>
+                                <td className="px-1.5 py-1 text-right">{fmt(c.ciHigh, 2)}</td>
+                                <td className={`px-1.5 py-1 text-right ${c.vif > 10 ? 'text-rose-600 font-bold' : ''}`}>{fmt(c.vif, 2)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Final Equations */}
+                {/* Coded & Actual Equations */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-[11px]">
-                  <div className="bg-[#0B2A30]/40 border border-cyan-900/60 rounded-lg p-3">
-                    <div className="text-[10px] text-cyan-300 uppercase mb-1">Final Equation in Coded Factors</div>
-                    <div className="text-slate-200 break-words leading-relaxed">{activeAnalysis.codedEquation}</div>
+                  <div className="bg-white text-slate-800 border border-slate-300 rounded-xl p-3 shadow-sm">
+                    <div className="text-[10px] font-bold text-emerald-700 uppercase mb-1">Final Equation in Coded Factors</div>
+                    <div className="break-words leading-relaxed">{activeAnalysis.codedEquation}</div>
                   </div>
-                  <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
-                    <div className="text-[10px] text-amber-300 uppercase mb-1">Final Equation in Actual Factors</div>
-                    <div className="text-slate-200 break-words leading-relaxed">{activeAnalysis.actualEquation}</div>
+                  <div className="bg-white text-slate-800 border border-slate-300 rounded-xl p-3 shadow-sm">
+                    <div className="text-[10px] font-bold text-sky-700 uppercase mb-1">Final Equation in Actual Factors</div>
+                    <div className="break-words leading-relaxed">{activeAnalysis.actualEquation}</div>
                   </div>
-                </div>
-
-                {/* Coefficients */}
-                <div className="overflow-x-auto border border-slate-800 rounded-lg">
-                  <table className="w-full text-[11px] font-mono">
-                    <thead className="bg-slate-900 text-slate-400 text-[10px]">
-                      <tr>
-                        <th className="px-2 py-1 text-left">Term</th>
-                        <th className="px-2 py-1 text-right">Est.</th>
-                        <th className="px-2 py-1 text-right">SE</th>
-                        <th className="px-2 py-1 text-right">t</th>
-                        <th className="px-2 py-1 text-right">p</th>
-                        <th className="px-2 py-1 text-right">95% CI Low</th>
-                        <th className="px-2 py-1 text-right">95% CI High</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activeAnalysis.coefficients.map((c) => (
-                        <tr key={c.term} className="border-t border-slate-800/70">
-                          <td className="px-2 py-1 font-semibold text-amber-200">{c.term}</td>
-                          <td className="px-2 py-1 text-right">{fmt(c.estimateCoded, 4)}</td>
-                          <td className="px-2 py-1 text-right">{fmt(c.se, 4)}</td>
-                          <td className="px-2 py-1 text-right">{fmt(c.tValue, 2)}</td>
-                          <td className={`px-2 py-1 text-right ${c.pValue < 0.05 ? 'text-emerald-300' : 'text-slate-400'}`}>
-                            {fmt(c.pValue, 4)}
-                          </td>
-                          <td className="px-2 py-1 text-right">{fmt(c.ciLow, 4)}</td>
-                          <td className="px-2 py-1 text-right">{fmt(c.ciHigh, 4)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
                 </div>
               </div>
             )}
@@ -1613,7 +1723,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                   <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
                     <div className="text-[10px] font-mono text-cyan-300 mb-1.5">Half-Normal Probability Plot of |Effect|</div>
                     <svg viewBox="0 0 260 190" className="w-full h-52">
-                      <rect x="34" y="10" width="212" height="150" fill="#07131A" stroke="#1E293B" />
+                      <rect x="34" y="10" width="212" height="150" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
                       {(() => {
                         const asc = [...activeAnalysis.effects].sort((a, b) => a.absEffect - b.absEffect);
                         if (!asc.length) return null;
@@ -1639,7 +1749,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                     stroke={ef.selected ? '#10B981' : '#07131A'}
                                     strokeWidth={ef.selected ? 1.5 : 0.6}
                                   />
-                                  <text x={Math.min(220, cx + 6)} y={Math.max(18, cy + 3)} fill="#CBD5E1" fontSize="8" fontFamily="monospace">
+                                  <text x={Math.min(220, cx + 6)} y={Math.max(18, cy + 3)} fill="#111827" fontSize="8" fontFamily="monospace">
                                     {ef.term}
                                   </text>
                                 </g>
@@ -1690,199 +1800,287 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
             )}
 
             {/* 4. DIAGNOSTICS (6) */}
-            {rightTab === 'diag' && activeAnalysis && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {/* Normal % Probability Plot */}
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
-                    <div className="text-[10px] font-mono text-cyan-300 mb-1">Normal % Probability of Studentized Residuals</div>
-                    <svg viewBox="0 0 240 130" className="w-full h-32">
-                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
-                      {(() => {
-                        const sorted = [...activeAnalysis.diagnostics].sort((a, b) => a.studentizedResid - b.studentizedResid);
-                        const xs = sorted.map((d) => d.studentizedResid);
-                        const xMin = Math.min(-2.5, ...xs);
-                        const xMax = Math.max(2.5, ...xs);
-                        return (
-                          <>
-                            <line x1={28} y1={112} x2={230} y2={8} stroke="#475569" strokeDasharray="3,3" />
-                            {sorted.map((d, i) => {
-                              const p = (i + 0.5) / Math.max(1, sorted.length);
-                              const z = normalQuantile(p);
-                              const cx = 28 + ((d.studentizedResid - xMin) / Math.max(0.1, xMax - xMin)) * 202;
-                              const cy = 60 - z * 18;
-                              return (
-                                <circle key={i} cx={cx} cy={Math.max(10, Math.min(110, cy))} r="3" fill={d.flagged ? '#F43F5E' : '#F5A623'} />
-                              );
-                            })}
-                          </>
-                        );
-                      })()}
-                    </svg>
-                  </div>
-
-                  {/* Predicted vs Actual */}
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
-                    <div className="text-[10px] font-mono text-emerald-300 mb-1">Predicted vs. Actual</div>
-                    <svg viewBox="0 0 240 130" className="w-full h-32">
-                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
-                      <line x1={28} y1={112} x2={230} y2={8} stroke="#34D399" strokeOpacity="0.4" strokeDasharray="3,3" />
-                      {(() => {
-                        const vals = activeAnalysis.diagnostics.flatMap((d) => [d.actual, d.predicted]);
-                        const lo = Math.min(...vals);
-                        const hi = Math.max(...vals);
-                        const span = Math.max(1e-5, hi - lo);
-                        return activeAnalysis.diagnostics.map((d, i) => (
-                          <circle
-                            key={i}
-                            cx={28 + ((d.actual - lo) / span) * 202}
-                            cy={112 - ((d.predicted - lo) / span) * 104}
-                            r="3"
-                            fill="#22D3EE"
-                          />
-                        ));
-                      })()}
-                    </svg>
-                  </div>
-
-                  {/* Residuals vs Run Order */}
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
-                    <div className="text-[10px] font-mono text-amber-300 mb-1">Residuals vs. Run Order (±3σ limits)</div>
-                    <svg viewBox="0 0 240 130" className="w-full h-32">
-                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
-                      <line x1={28} y1={60} x2={230} y2={60} stroke="#475569" />
-                      <line x1={28} y1={22} x2={230} y2={22} stroke="#F43F5E" strokeOpacity="0.5" strokeDasharray="3,3" />
-                      <line x1={28} y1={98} x2={230} y2={98} stroke="#F43F5E" strokeOpacity="0.5" strokeDasharray="3,3" />
-                      {(() => {
-                        const byRun = [...activeAnalysis.diagnostics].sort((a, b) => a.runOrder - b.runOrder);
-                        const maxR = Math.max(3.2, ...byRun.map((d) => Math.abs(d.studentizedResid)));
-                        return byRun.map((d, i) => {
-                          const cx = 32 + (i / Math.max(1, byRun.length - 1)) * 194;
-                          const cy = 60 - (d.studentizedResid / maxR) * 48;
-                          return <circle key={i} cx={cx} cy={cy} r="3" fill={d.flagged ? '#F43F5E' : '#F5A623'} />;
-                        });
-                      })()}
-                    </svg>
-                  </div>
-
-                  {/* Box-Cox Plot */}
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
-                    <div className="flex justify-between text-[10px] font-mono mb-1">
-                      <span className="text-purple-300">Box–Cox Power Plot (λ)</span>
-                      <span className="text-slate-400">Best λ = {fmt(activeAnalysis.boxCoxBestLambda, 2)}</span>
+            {rightTab === 'diag' && activeAnalysis && (() => {
+              const diagList = activeAnalysis.diagnostics;
+              const vals = diagList.map((d) => d.actual);
+              const vMin = vals.length ? Math.min(...vals) : 0;
+              const vMax = vals.length ? Math.max(...vals) : 1;
+              const vSpan = Math.max(1e-6, vMax - vMin);
+              const colorOf = (val: number) => valueColorRgb((val - vMin) / vSpan);
+              const maxStud = Math.max(3.5, ...diagList.map((d) => Math.abs(d.studentizedResid))) * 1.15;
+              const ColorLegend = () => (
+                <div className="flex items-center gap-1.5 text-[9px] font-mono text-slate-600">
+                  <span>{fmt(vMin, 1)}</span>
+                  <span
+                    className="inline-block w-14 h-2.5 border border-slate-500"
+                    style={{ background: 'linear-gradient(90deg, rgb(37,99,235), rgb(22,163,74), rgb(234,179,8), rgb(220,38,38))' }}
+                  />
+                  <span>{fmt(vMax, 1)}</span>
+                </div>
+              );
+              return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* 1. Normal Plot of Residuals */}
+                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="text-xs font-bold">Normal Plot of Residuals</span>
+                        <ColorLegend />
+                      </div>
+                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
+                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
+                        <line x1={40} y1={142} x2={264} y2={12} stroke="#F87171" strokeWidth="2" />
+                        {(() => {
+                          const sorted = [...diagList].sort((a, b) => a.studentizedResid - b.studentizedResid);
+                          const xs = sorted.map((d) => d.studentizedResid);
+                          const xMin = Math.min(-2.5, ...xs);
+                          const xMax = Math.max(2.5, ...xs);
+                          return (
+                            <>
+                              {[1, 10, 50, 90, 99].map((pct) => {
+                                const z = normalQuantile(pct / 100);
+                                const y = 77 - (z / 2.6) * 58;
+                                return (
+                                  <g key={pct}>
+                                    <line x1={37} y1={y} x2={40} y2={y} stroke="#111827" />
+                                    <text x="16" y={y + 3} fontSize="7.5" fill="#374151" fontFamily="Arial,sans-serif">{pct}</text>
+                                  </g>
+                                );
+                              })}
+                              {sorted.map((d, i) => {
+                                const p = (i + 0.5) / Math.max(1, sorted.length);
+                                const z = normalQuantile(p);
+                                const cx = 40 + ((d.studentizedResid - xMin) / Math.max(0.1, xMax - xMin)) * 224;
+                                const cy = Math.max(15, Math.min(139, 77 - (z / 2.6) * 58));
+                                return (
+                                  <rect key={i} x={cx - 3.2} y={cy - 3.2} width="6.4" height="6.4" fill={colorOf(d.actual)} stroke="#111827" strokeWidth="0.7" />
+                                );
+                              })}
+                              <text x="108" y="162" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Externally Studentized Residuals</text>
+                            </>
+                          );
+                        })()}
+                      </svg>
                     </div>
-                    <svg viewBox="0 0 240 130" className="w-full h-32">
-                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
-                      {(() => {
-                        const pts = activeAnalysis.boxCoxCurve;
-                        if (!pts.length) return null;
-                        const ys = pts.map((p) => p.lnSse);
-                        const lo = Math.min(...ys);
-                        const hi = Math.max(...ys);
-                        const span = Math.max(1e-5, hi - lo);
-                        const d = pts
-                          .map((p, i) => `${i === 0 ? 'M' : 'L'} ${28 + (i / Math.max(1, pts.length - 1)) * 202} ${108 - ((p.lnSse - lo) / span) * 92}`)
-                          .join(' ');
-                        return <path d={d} fill="none" stroke="#C084FC" strokeWidth="2" />;
-                      })()}
-                    </svg>
-                  </div>
 
-                  {/* Residuals vs Predicted */}
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
-                    <div className="text-[10px] font-mono text-rose-300 mb-1">Residuals vs. Predicted (Constant Variance Check)</div>
-                    <svg viewBox="0 0 240 130" className="w-full h-32">
-                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
-                      <line x1={28} y1={60} x2={230} y2={60} stroke="#475569" />
-                      <line x1={28} y1={22} x2={230} y2={22} stroke="#F43F5E" strokeOpacity="0.45" strokeDasharray="3,3" />
-                      <line x1={28} y1={98} x2={230} y2={98} stroke="#F43F5E" strokeOpacity="0.45" strokeDasharray="3,3" />
-                      {(() => {
-                        const ps = activeAnalysis.diagnostics.map((d) => d.predicted);
-                        const lo = Math.min(...ps);
-                        const hi = Math.max(...ps);
-                        const span = Math.max(1e-5, hi - lo);
-                        const maxR = Math.max(3.2, ...activeAnalysis.diagnostics.map((d) => Math.abs(d.studentizedResid)));
-                        return activeAnalysis.diagnostics.map((d, i) => (
-                          <circle
-                            key={i}
-                            cx={28 + ((d.predicted - lo) / span) * 202}
-                            cy={60 - (d.studentizedResid / maxR) * 48}
-                            r="3"
-                            fill={d.flagged ? '#F43F5E' : '#38BDF8'}
-                          />
-                        ));
-                      })()}
-                    </svg>
-                  </div>
-
-                  {/* Cook's D Bar Plot */}
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
-                    <div className="flex justify-between text-[10px] font-mono mb-1">
-                      <span className="text-amber-300">Cook's Distance (Influence)</span>
-                      <span className="text-slate-400">Limit = {activeAnalysis.cooksThreshold}</span>
+                    {/* 2. Residuals vs. Predicted */}
+                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="text-xs font-bold">Residuals vs. Predicted</span>
+                        <ColorLegend />
+                      </div>
+                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
+                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
+                        <line x1={40} y1={77} x2={264} y2={77} stroke="#111827" strokeWidth="1.1" />
+                        <line x1={40} y1={24} x2={264} y2={24} stroke="#DC2626" strokeWidth="1.5" />
+                        <line x1={40} y1={130} x2={264} y2={130} stroke="#DC2626" strokeWidth="1.5" />
+                        <text x="43" y="21" fontSize="7" fill="#DC2626" fontFamily="Arial,sans-serif">+{fmt(maxStud * 0.82, 2)}</text>
+                        <text x="43" y="139" fontSize="7" fill="#DC2626" fontFamily="Arial,sans-serif">-{fmt(maxStud * 0.82, 2)}</text>
+                        {(() => {
+                          const ps = diagList.map((d) => d.predicted);
+                          const lo = Math.min(...ps);
+                          const hi = Math.max(...ps);
+                          const span = Math.max(1e-5, hi - lo);
+                          return (
+                            <>
+                              {diagList.map((d, i) => {
+                                const cx = 44 + ((d.predicted - lo) / span) * 216;
+                                const cy = Math.max(15, Math.min(139, 77 - (d.studentizedResid / maxStud) * 58));
+                                return (
+                                  <rect key={i} x={cx - 3.2} y={cy - 3.2} width="6.4" height="6.4" fill={colorOf(d.actual)} stroke="#111827" strokeWidth="0.7" />
+                                );
+                              })}
+                              <text x="132" y="162" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Predicted</text>
+                            </>
+                          );
+                        })()}
+                      </svg>
                     </div>
-                    <svg viewBox="0 0 240 130" className="w-full h-32">
-                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
-                      {(() => {
-                        const ds = activeAnalysis.diagnostics;
-                        const maxC = Math.max(activeAnalysis.cooksThreshold * 1.4, ...ds.map((d) => d.cooksD), 0.1);
-                        const limY = 112 - (activeAnalysis.cooksThreshold / maxC) * 96;
-                        return (
-                          <>
-                            <line x1={28} y1={limY} x2={230} y2={limY} stroke="#F43F5E" strokeDasharray="3,3" strokeWidth="1" />
-                            {ds.map((d, i) => {
-                              const x = 34 + (i / Math.max(1, ds.length - 1)) * 190;
-                              const h = (d.cooksD / maxC) * 96;
-                              return (
-                                <line key={i} x1={x} y1={112} x2={x} y2={112 - h} stroke={d.flagged ? '#F43F5E' : '#F5A623'} strokeWidth="3.5" />
-                              );
-                            })}
-                          </>
-                        );
-                      })()}
-                    </svg>
+
+                    {/* 3. Box-Cox Plot for Power Transforms */}
+                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="text-xs font-bold">Box–Cox Plot for Power Transforms</span>
+                        <span className="text-[10px] font-mono text-blue-700">λ = {activeAnalysis.currentLambda ?? 1} · Best = {fmt(activeAnalysis.boxCoxBestLambda, 2)}</span>
+                      </div>
+                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
+                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
+                        {(() => {
+                          const pts = activeAnalysis.boxCoxCurve;
+                          if (!pts.length) return null;
+                          const lMin = pts[0].lambda;
+                          const lMax = pts[pts.length - 1].lambda;
+                          const lSpan = Math.max(1e-5, lMax - lMin);
+                          const xOf = (lam: number) => 40 + ((lam - lMin) / lSpan) * 224;
+                          const ys = pts.map((p) => p.lnSse);
+                          const yLo = Math.min(...ys);
+                          const yHi = Math.max(...ys);
+                          const ySpan = Math.max(1e-5, yHi - yLo);
+                          const yOf = (ln: number) => 136 - ((ln - yLo) / ySpan) * 116;
+                          const dPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(p.lambda)} ${yOf(p.lnSse)}`).join(' ');
+                          const ciY = Math.max(14, Math.min(136, yOf(activeAnalysis.boxCoxCiThreshold ?? (yLo + ySpan * 0.2))));
+                          const curLam = activeAnalysis.currentLambda ?? 1;
+                          return (
+                            <>
+                              <line x1={40} y1={ciY} x2={264} y2={ciY} stroke="#9CA3AF" strokeWidth="1.2" />
+                              <line x1={xOf(activeAnalysis.boxCoxCiLow)} y1={12} x2={xOf(activeAnalysis.boxCoxCiLow)} y2={142} stroke="#F87171" strokeWidth="1.2" />
+                              <line x1={xOf(activeAnalysis.boxCoxCiHigh)} y1={12} x2={xOf(activeAnalysis.boxCoxCiHigh)} y2={142} stroke="#F87171" strokeWidth="1.2" />
+                              <line x1={xOf(activeAnalysis.boxCoxBestLambda)} y1={12} x2={xOf(activeAnalysis.boxCoxBestLambda)} y2={142} stroke="#16A34A" strokeWidth="1.8" />
+                              <line x1={xOf(curLam)} y1={Math.max(12, ciY)} x2={xOf(curLam)} y2={142} stroke="#2563EB" strokeWidth="1.6" />
+                              <path d={dPath} fill="none" stroke="#111827" strokeWidth="1.8" />
+                              {[-3, -2, -1, 0, 1, 2, 3].map((tk) => (
+                                <text key={tk} x={xOf(tk) - 3} y={152} fontSize="7.5" fill="#374151" fontFamily="Arial,sans-serif">{tk}</text>
+                              ))}
+                              <text x="134" y="164" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Lambda</text>
+                              <text x="12" y="82" fontSize="8" fill="#111827" transform="rotate(-90 12 82)" fontFamily="Arial,sans-serif">Ln(SSE)</text>
+                            </>
+                          );
+                        })()}
+                      </svg>
+                    </div>
+
+                    {/* 4. Cook's Distance */}
+                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="text-xs font-bold">Cook's Distance</span>
+                        <span className="text-[10px] font-mono text-rose-600">Limit = {activeAnalysis.cooksThreshold}</span>
+                      </div>
+                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
+                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
+                        {(() => {
+                          const byRun = [...diagList].sort((a, b) => a.runOrder - b.runOrder);
+                          const maxC = Math.max(activeAnalysis.cooksThreshold * 1.35, 1.0, ...byRun.map((d) => d.cooksD));
+                          const limY = 142 - (activeAnalysis.cooksThreshold / maxC) * 124;
+                          return (
+                            <>
+                              <line x1={40} y1={limY} x2={264} y2={limY} stroke="#DC2626" strokeWidth="1.6" />
+                              {byRun.map((d, i) => {
+                                const cx = 46 + (i / Math.max(1, byRun.length - 1)) * 212;
+                                const cy = 142 - (d.cooksD / maxC) * 124;
+                                return (
+                                  <g key={i}>
+                                    <line x1={cx} y1={142} x2={cx} y2={cy} stroke="#94A3B8" strokeWidth="1" />
+                                    <rect x={cx - 3.2} y={cy - 3.2} width="6.4" height="6.4" fill={colorOf(d.actual)} stroke="#111827" strokeWidth="0.7" />
+                                  </g>
+                                );
+                              })}
+                              <text x="128" y="162" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Run Number</text>
+                            </>
+                          );
+                        })()}
+                      </svg>
+                    </div>
+
+                    {/* 5. Predicted vs. Actual */}
+                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="text-xs font-bold">Predicted vs. Actual</span>
+                        <ColorLegend />
+                      </div>
+                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
+                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
+                        <line x1={40} y1={142} x2={264} y2={12} stroke="#16A34A" strokeWidth="1.5" strokeDasharray="4,2" />
+                        {(() => {
+                          const all = diagList.flatMap((d) => [d.actual, d.predicted]);
+                          const lo = Math.min(...all);
+                          const hi = Math.max(...all);
+                          const span = Math.max(1e-5, hi - lo);
+                          return (
+                            <>
+                              {diagList.map((d, i) => (
+                                <rect
+                                  key={i}
+                                  x={40 + ((d.actual - lo) / span) * 224 - 3.2}
+                                  y={142 - ((d.predicted - lo) / span) * 130 - 3.2}
+                                  width="6.4"
+                                  height="6.4"
+                                  fill={colorOf(d.actual)}
+                                  stroke="#111827"
+                                  strokeWidth="0.7"
+                                />
+                              ))}
+                              <text x="136" y="162" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Actual</text>
+                            </>
+                          );
+                        })()}
+                      </svg>
+                    </div>
+
+                    {/* 6. Residuals vs. Run Order */}
+                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="text-xs font-bold">Residuals vs. Run Order</span>
+                        <ColorLegend />
+                      </div>
+                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
+                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
+                        <line x1={40} y1={77} x2={264} y2={77} stroke="#111827" strokeWidth="1.1" />
+                        <line x1={40} y1={24} x2={264} y2={24} stroke="#DC2626" strokeWidth="1.4" />
+                        <line x1={40} y1={130} x2={264} y2={130} stroke="#DC2626" strokeWidth="1.4" />
+                        {(() => {
+                          const byRun = [...diagList].sort((a, b) => a.runOrder - b.runOrder);
+                          const pathD = byRun
+                            .map((d, i) => `${i === 0 ? 'M' : 'L'} ${46 + (i / Math.max(1, byRun.length - 1)) * 212} ${77 - (d.studentizedResid / maxStud) * 58}`)
+                            .join(' ');
+                          return (
+                            <>
+                              <path d={pathD} fill="none" stroke="#94A3B8" strokeWidth="1" />
+                              {byRun.map((d, i) => {
+                                const cx = 46 + (i / Math.max(1, byRun.length - 1)) * 212;
+                                const cy = 77 - (d.studentizedResid / maxStud) * 58;
+                                return <rect key={i} x={cx - 3.2} y={cy - 3.2} width="6.4" height="6.4" fill={colorOf(d.actual)} stroke="#111827" strokeWidth="0.7" />;
+                              })}
+                              <text x="128" y="162" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Run Number</text>
+                            </>
+                          );
+                        })()}
+                      </svg>
+                    </div>
+                  </div>
+
+                  {/* Influence Case Table on White Card */}
+                  <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm space-y-2">
+                    <div className="text-[11px] font-mono text-slate-700">
+                      Box–Cox Recommendation: <strong className="text-emerald-700">{activeAnalysis.boxCoxRecommendation}</strong>
+                      {' · '}Cook's D Limit: <strong>{activeAnalysis.cooksThreshold}</strong>
+                      {' · '}Leverage Limit: <strong>{activeAnalysis.leverageThreshold}</strong>
+                    </div>
+                    <div className="overflow-x-auto max-h-52 border border-slate-300 rounded">
+                      <table className="w-full text-[10.5px] font-mono text-slate-800">
+                        <thead className="bg-slate-100 text-slate-700 sticky top-0 border-b border-slate-300">
+                          <tr>
+                            <th className="px-2 py-1 text-left">Std</th>
+                            <th className="px-2 py-1 text-left">Run</th>
+                            <th className="px-2 py-1 text-right">Actual</th>
+                            <th className="px-2 py-1 text-right">Pred</th>
+                            <th className="px-2 py-1 text-right">Resid</th>
+                            <th className="px-2 py-1 text-right">Lever</th>
+                            <th className="px-2 py-1 text-right">Stud. R</th>
+                            <th className="px-2 py-1 text-right">Cook's D</th>
+                            <th className="px-2 py-1 text-right">DFFITS</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {diagList.map((d) => (
+                            <tr key={d.stdOrder} className={`border-t border-slate-200 ${d.flagged ? 'bg-rose-50 text-rose-800 font-semibold' : ''}`}>
+                              <td className="px-2 py-1">{d.stdOrder}</td>
+                              <td className="px-2 py-1">{d.runOrder}</td>
+                              <td className="px-2 py-1 text-right">{fmt(d.actual, 2)}</td>
+                              <td className="px-2 py-1 text-right">{fmt(d.predicted, 2)}</td>
+                              <td className="px-2 py-1 text-right">{fmt(d.residual, 2)}</td>
+                              <td className="px-2 py-1 text-right">{fmt(d.leverage, 3)}</td>
+                              <td className="px-2 py-1 text-right">{fmt(d.studentizedResid, 2)}</td>
+                              <td className="px-2 py-1 text-right">{fmt(d.cooksD, 3)}</td>
+                              <td className="px-2 py-1 text-right">{fmt(d.dffits, 2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
-                <div className="text-[11px] font-mono text-slate-300 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
-                  Box–Cox Recommendation: <span className="text-cyan-300">{activeAnalysis.boxCoxRecommendation}</span>
-                  {' · '}Cook's D Limit: <span className="text-amber-300">{activeAnalysis.cooksThreshold}</span>
-                  {' · '}Leverage Limit: <span className="text-amber-300">{activeAnalysis.leverageThreshold}</span>
-                </div>
-                {/* Full Diagnostic Case Table */}
-                <div className="overflow-x-auto max-h-52 border border-slate-800 rounded-lg">
-                  <table className="w-full text-[10px] font-mono">
-                    <thead className="bg-slate-900 text-slate-400 sticky top-0">
-                      <tr>
-                        <th className="px-2 py-1 text-left">Std</th>
-                        <th className="px-2 py-1 text-left">Run</th>
-                        <th className="px-2 py-1 text-right">Actual</th>
-                        <th className="px-2 py-1 text-right">Pred</th>
-                        <th className="px-2 py-1 text-right">Resid</th>
-                        <th className="px-2 py-1 text-right">Lever</th>
-                        <th className="px-2 py-1 text-right">Stud. R</th>
-                        <th className="px-2 py-1 text-right">Cook's D</th>
-                        <th className="px-2 py-1 text-right">DFFITS</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activeAnalysis.diagnostics.map((d) => (
-                        <tr key={d.stdOrder} className={`border-t border-slate-800/70 ${d.flagged ? 'bg-rose-500/10 text-rose-200' : ''}`}>
-                          <td className="px-2 py-1">{d.stdOrder}</td>
-                          <td className="px-2 py-1">{d.runOrder}</td>
-                          <td className="px-2 py-1 text-right">{fmt(d.actual, 2)}</td>
-                          <td className="px-2 py-1 text-right">{fmt(d.predicted, 2)}</td>
-                          <td className="px-2 py-1 text-right">{fmt(d.residual, 2)}</td>
-                          <td className="px-2 py-1 text-right">{fmt(d.leverage, 3)}</td>
-                          <td className="px-2 py-1 text-right">{fmt(d.studentizedResid, 2)}</td>
-                          <td className="px-2 py-1 text-right">{fmt(d.cooksD, 3)}</td>
-                          <td className="px-2 py-1 text-right">{fmt(d.dffits, 2)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* 5. 1F & INTERACTION PLOTS */}
             {rightTab === 'interact' && activeAnalysis && (
@@ -1919,7 +2117,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                   <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
                     <div className="text-[11px] font-mono text-amber-300 mb-2">One-Factor Effect Plot ({safeX})</div>
                     <svg viewBox="0 0 260 160" className="w-full h-44">
-                      <rect x="34" y="12" width="212" height="122" fill="#07131A" stroke="#1E293B" />
+                      <rect x="34" y="12" width="212" height="122" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
                       {(() => {
                         const steps = 16;
                         const pts = Array.from({ length: steps }, (_, i) => {
@@ -1951,7 +2149,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                       2-Factor Interaction ({safeX} × {safeY} Low/High)
                     </div>
                     <svg viewBox="0 0 260 160" className="w-full h-44">
-                      <rect x="34" y="12" width="212" height="122" fill="#07131A" stroke="#1E293B" />
+                      <rect x="34" y="12" width="212" height="122" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
                       {(() => {
                         const loY = isMix ? 0.1 : -1;
                         const hiY = isMix ? 0.6 : 1;
@@ -1986,7 +2184,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                   <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
                     <div className="text-[11px] font-mono text-emerald-300 mb-2">Perturbation Plot (All Factors −1 → +1)</div>
                     <svg viewBox="0 0 260 160" className="w-full h-44">
-                      <rect x="34" y="12" width="212" height="122" fill="#07131A" stroke="#1E293B" />
+                      <rect x="34" y="12" width="212" height="122" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
                       <line x1={140} y1={12} x2={140} y2={134} stroke="#475569" strokeDasharray="2,2" />
                       {(() => {
                         const colors = ['#F5A623', '#22D3EE', '#34D399', '#C084FC', '#FB7185', '#38BDF8'];
@@ -2076,57 +2274,159 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
             )}
 
             {/* 6. 2D CONTOUR */}
-            {rightTab === 'contour' && surfaceData && activeResponse && (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                  <div className="flex gap-2">
-                    <select value={safeX} onChange={(e) => setXFactor(e.target.value)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-amber-300">
-                      {activeStudy.factors.map((f) => <option key={f.code} value={f.code}>X: {f.code}</option>)}
-                    </select>
-                    <select value={safeY} onChange={(e) => setYFactor(e.target.value)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-cyan-300">
-                      {activeStudy.factors.map((f) => <option key={f.code} value={f.code}>Y: {f.code}</option>)}
-                    </select>
-                    <select value={palette} onChange={(e) => setPalette(e.target.value as DoeColorPalette)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1">
-                      <option value="VIRIDIS">Viridis</option>
-                      <option value="PLASMA">Plasma</option>
-                      <option value="CIVIDIS">Cividis</option>
-                    </select>
+            {rightTab === 'contour' && surfaceData && activeResponse && (() => {
+              const fX = activeStudy.factors.find((f) => f.code === safeX);
+              const fY = activeStudy.factors.find((f) => f.code === safeY);
+              const otherFactors = activeStudy.factors.filter((f) => f.code !== safeX && f.code !== safeY);
+              // Aggregate design points projected onto (safeX, safeY)
+              const ptMap = new Map<string, { cx: number; cy: number; count: number }>();
+              activeStudy.runs.forEach((r) => {
+                const vx = r.coded[safeX] ?? 0;
+                const vy = r.coded[safeY] ?? 0;
+                const key = `${vx.toFixed(2)},${vy.toFixed(2)}`;
+                const prev = ptMap.get(key);
+                if (prev) prev.count++;
+                else ptMap.set(key, { cx: vx, cy: vy, count: 1 });
+              });
+              const plotX0 = 56, plotY0 = 24, plotW = 240, plotH = 220;
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                    <div className="flex gap-2">
+                      <select value={safeX} onChange={(e) => setXFactor(e.target.value)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-amber-300">
+                        {activeStudy.factors.map((f) => <option key={f.code} value={f.code}>X1: {f.code}</option>)}
+                      </select>
+                      <select value={safeY} onChange={(e) => setYFactor(e.target.value)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-cyan-300">
+                        {activeStudy.factors.map((f) => <option key={f.code} value={f.code}>X2: {f.code}</option>)}
+                      </select>
+                      <select value={palette} onChange={(e) => setPalette(e.target.value as DoeColorPalette)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1">
+                        <option value="VIRIDIS">Viridis</option>
+                        <option value="PLASMA">Plasma</option>
+                        <option value="CIVIDIS">Cividis</option>
+                      </select>
+                    </div>
+                    <div className="text-[11px] text-cyan-300">
+                      {hoverInfo
+                        ? `(${safeX}=${fmt(hoverInfo.x, 2)}, ${safeY}=${fmt(hoverInfo.y, 2)}) → ${fmt(hoverInfo.pred, 2)} ${activeResponse.unit}`
+                        : `Range: ${fmt(surfaceData.zMin, 1)} – ${fmt(surfaceData.zMax, 1)} ${activeResponse.unit}`}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-cyan-300">
-                    {hoverInfo
-                      ? `(${safeX}=${fmt(hoverInfo.x, 2)}, ${safeY}=${fmt(hoverInfo.y, 2)}) → ${fmt(hoverInfo.pred, 2)} ${activeResponse.unit}`
-                      : `Range: ${fmt(surfaceData.zMin, 1)} – ${fmt(surfaceData.zMax, 1)} ${activeResponse.unit}`}
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                    <div className="lg:col-span-9 bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
+                      <div className="flex items-center justify-between mb-1 px-1">
+                        <span className="text-xs font-bold">{activeResponse.name} ({activeResponse.unit})</span>
+                        <div className="flex items-center gap-2 text-[10px] font-mono text-slate-600">
+                          <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-red-600 border border-black inline-block" /> Design Points</span>
+                          <span>{fmt(surfaceData.zMin, 1)}</span>
+                          <span className="inline-block w-16 h-2.5 border border-slate-500" style={{ background: `linear-gradient(90deg, ${mapPaletteColor(0, palette)}, ${mapPaletteColor(0.5, palette)}, ${mapPaletteColor(1, palette)})` }} />
+                          <span>{fmt(surfaceData.zMax, 1)}</span>
+                        </div>
+                      </div>
+                      <svg viewBox="0 0 360 290" className="w-full max-w-[520px] mx-auto block bg-white">
+                        {surfaceData.zGrid.map((row, yi) =>
+                          row.map((z, xi) => {
+                            const frac = Math.max(0, Math.min(1, (z - surfaceData.zMin) / (surfaceData.zMax - surfaceData.zMin)));
+                            const w = plotW / surfaceData.n;
+                            const h = plotH / surfaceData.n;
+                            return (
+                              <rect
+                                key={`${xi}-${yi}`}
+                                x={plotX0 + xi * w}
+                                y={plotY0 + (surfaceData.n - 1 - yi) * h}
+                                width={w + 0.5}
+                                height={h + 0.5}
+                                fill={mapPaletteColor(frac, palette)}
+                                onMouseEnter={() => {
+                                  const xCoded = isMix ? xi / (surfaceData.n - 1) : -1 + (2 * xi) / (surfaceData.n - 1);
+                                  const yCoded = isMix ? yi / (surfaceData.n - 1) : -1 + (2 * yi) / (surfaceData.n - 1);
+                                  setHoverInfo({ x: xCoded, y: yCoded, pred: z });
+                                }}
+                              />
+                            );
+                          })
+                        )}
+                        <rect x={plotX0} y={plotY0} width={plotW} height={plotH} fill="none" stroke="#111827" strokeWidth="1.4" />
+                        {/* Actual-unit X and Y ticks */}
+                        {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                          const tx = plotX0 + t * plotW;
+                          const ty = plotY0 + (1 - t) * plotH;
+                          const xv = fX ? fX.low + t * (fX.high - fX.low) : t;
+                          const yv = fY ? fY.low + t * (fY.high - fY.low) : t;
+                          return (
+                            <g key={t}>
+                              <line x1={tx} y1={plotY0 + plotH} x2={tx} y2={plotY0 + plotH + 4} stroke="#111827" />
+                              <text x={tx} y={plotY0 + plotH + 14} textAnchor="middle" fontSize="8" fill="#1F2937" fontFamily="Arial,sans-serif">{xv.toFixed(1)}</text>
+                              <line x1={plotX0 - 4} y1={ty} x2={plotX0} y2={ty} stroke="#111827" />
+                              <text x={plotX0 - 7} y={ty + 3} textAnchor="end" fontSize="8" fill="#1F2937" fontFamily="Arial,sans-serif">{yv.toFixed(1)}</text>
+                            </g>
+                          );
+                        })}
+                        {/* Design point red markers with replicate count */}
+                        {Array.from(ptMap.values()).map((pt, i) => {
+                          const xNorm = isMix ? pt.cx : (pt.cx + 1) / 2;
+                          const yNorm = isMix ? pt.cy : (pt.cy + 1) / 2;
+                          if (xNorm < -0.05 || xNorm > 1.05 || yNorm < -0.05 || yNorm > 1.05) return null;
+                          const px = plotX0 + Math.max(0, Math.min(1, xNorm)) * plotW;
+                          const py = plotY0 + (1 - Math.max(0, Math.min(1, yNorm))) * plotH;
+                          return (
+                            <g key={i}>
+                              <circle cx={px} cy={py} r="4" fill="#DC2626" stroke="#111827" strokeWidth="1" />
+                              {pt.count > 1 && (
+                                <text x={px - 7} y={py + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill="#111827" stroke="#FFFFFF" strokeWidth="2" paintOrder="stroke" fontFamily="Arial,sans-serif">
+                                  {pt.count}
+                                </text>
+                              )}
+                            </g>
+                          );
+                        })}
+                        <text x={plotX0 + plotW / 2} y={276} textAnchor="middle" fill="#111827" fontSize="9.5" fontWeight="bold" fontFamily="Arial,sans-serif">
+                          {safeX}: {fX?.name || ''} ({fX?.unit || ''})
+                        </text>
+                        <text x={14} y={plotY0 + plotH / 2} textAnchor="middle" fill="#111827" fontSize="9.5" fontWeight="bold" fontFamily="Arial,sans-serif" transform={`rotate(-90 14 ${plotY0 + plotH / 2})`}>
+                          {safeY}: {fY?.name || ''} ({fY?.unit || ''})
+                        </text>
+                      </svg>
+                    </div>
+
+                    {/* Right-hand Factors Slice Controls */}
+                    <div className="lg:col-span-3 bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm space-y-2.5 text-xs">
+                      <div className="font-bold border-b border-slate-200 pb-1">Factors Tool</div>
+                      <div className="text-[11px] font-mono space-y-1 text-slate-700">
+                        <div><strong>X1:</strong> {safeX} ({fX?.name})</div>
+                        <div><strong>X2:</strong> {safeY} ({fY?.name})</div>
+                      </div>
+                      {otherFactors.length > 0 && (
+                        <div className="space-y-2 pt-1 border-t border-slate-200">
+                          <div className="text-[10px] font-bold uppercase text-slate-500">Actual Factor Slices</div>
+                          {otherFactors.map((f) => {
+                            const cv = effectiveSlice[f.code] ?? 0;
+                            const actVal = isMix ? cv * activeStudy.mixtureTotal : f.low + ((cv + 1) / 2) * (f.high - f.low);
+                            return (
+                              <div key={f.code} className="space-y-0.5">
+                                <div className="flex justify-between text-[10px] font-mono">
+                                  <span>{f.code}: {f.name}</span>
+                                  <strong>{fmt(actVal, 2)}</strong>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={isMix ? 0 : -1}
+                                  max={1}
+                                  step={0.05}
+                                  value={cv}
+                                  onChange={(e) => setSliceCoded((prev) => ({ ...prev, [f.code]: Number(e.target.value) }))}
+                                  className="w-full accent-sky-600"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-
-                <svg viewBox="0 0 360 280" className="w-full max-w-[520px] mx-auto block border border-slate-800 rounded-lg bg-[#07131A]">
-                  {surfaceData.zGrid.map((row, yi) =>
-                    row.map((z, xi) => {
-                      const frac = Math.max(0, Math.min(1, (z - surfaceData.zMin) / (surfaceData.zMax - surfaceData.zMin)));
-                      const w = 300 / surfaceData.n;
-                      const h = 220 / surfaceData.n;
-                      return (
-                        <rect
-                          key={`${xi}-${yi}`}
-                          x={40 + xi * w}
-                          y={20 + (surfaceData.n - 1 - yi) * h}
-                          width={w + 0.6}
-                          height={h + 0.6}
-                          fill={mapPaletteColor(frac, palette)}
-                          onMouseEnter={() => {
-                            const xCoded = isMix ? xi / (surfaceData.n - 1) : -1 + (2 * xi) / (surfaceData.n - 1);
-                            const yCoded = isMix ? yi / (surfaceData.n - 1) : -1 + (2 * yi) / (surfaceData.n - 1);
-                            setHoverInfo({ x: xCoded, y: yCoded, pred: z });
-                          }}
-                        />
-                      );
-                    })
-                  )}
-                  <text x="170" y="262" fill="#CBD5E1" fontSize="10" fontFamily="monospace">{safeX}</text>
-                  <text x="12" y="135" fill="#CBD5E1" fontSize="10" fontFamily="monospace">{safeY}</text>
-                </svg>
-              </div>
-            )}
+              );
+            })()}
 
             {/* 7. 3D SURFACE */}
             {rightTab === 'surface3d' && surfaceData && (
@@ -2142,7 +2442,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                 </div>
                 <svg
                   viewBox="0 0 420 280"
-                  className="w-full max-w-[560px] mx-auto block bg-[#07131A] border border-slate-800 rounded-lg cursor-grab select-none"
+                  className="w-full max-w-[560px] mx-auto block bg-white border border-slate-300 rounded-xl shadow-sm cursor-grab select-none"
                   onMouseDown={(e) => setDragging({ x: e.clientX, y: e.clientY })}
                   onMouseMove={(e) => {
                     if (!dragging) return;
@@ -2214,7 +2514,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                   </select>
                 </div>
 
-                <svg viewBox="0 0 360 280" className="w-full max-w-[520px] mx-auto block border border-slate-800 rounded-lg bg-[#07131A]">
+                <svg viewBox="0 0 360 280" className="w-full max-w-[520px] mx-auto block border border-slate-300 rounded-xl shadow-sm bg-white">
                   {overlayResult.grid.map((row, yi) =>
                     row.map((ok, xi) => {
                       const w = 300 / overlayResult.gridSize;
@@ -2233,8 +2533,8 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                       );
                     })
                   )}
-                  <text x="170" y="262" fill="#CBD5E1" fontSize="10" fontFamily="monospace">{safeX}</text>
-                  <text x="12" y="135" fill="#CBD5E1" fontSize="10" fontFamily="monospace">{safeY}</text>
+                  <text x="170" y="262" fill="#111827" fontSize="10" fontFamily="monospace">{safeX}</text>
+                  <text x="12" y="135" fill="#111827" fontSize="10" fontFamily="monospace">{safeY}</text>
                 </svg>
               </div>
             )}

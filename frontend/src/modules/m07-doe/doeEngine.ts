@@ -21,6 +21,7 @@ import type {
   Module7Study,
   OptimizationSolution,
   ResponseAnalysisResult,
+  SequentialSsRow,
 } from '../../types/module7';
 
 /* ============================================================================
@@ -881,7 +882,8 @@ export function analyzeDoeResponse(
   const { ssPe, dfPe } = computePureError(validRuns, yTrans, codes);
   const orders: DoeModelOrder[] = isMixture ? ['LINEAR', 'TWO_FI', 'SPECIAL_CUBIC'] : ['MEAN', 'LINEAR', 'TWO_FI', 'QUADRATIC'];
 
-  // Fit Summary across candidate orders
+  // Fit Summary + Sequential Model Sum of Squares [Type I] across candidate orders
+  const orderOlsCache: Array<{ order: DoeModelOrder; label: string; sse: number; dfResid: number; ssm: number; termCount: number; aliased: boolean }> = [];
   const fitSummary: FitSummaryRow[] = orders.map((order) => {
     const tList = buildModelTerms(codes, order, isMixture);
     const X = buildDesignMatrix(validRuns, tList);
@@ -898,9 +900,12 @@ export function analyzeDoeResponse(
     const aic = llTerm + 2 * kParams;
     const aicc = nObs - kParams - 1 > 0 ? aic + (2 * kParams * (kParams + 1)) / (nObs - kParams - 1) : aic;
     const bic = llTerm + kParams * Math.log(Math.max(2, nObs));
+    const label = order === 'TWO_FI' ? '2FI' : order === 'SPECIAL_CUBIC' ? 'Special Cubic' : order[0] + order.slice(1).toLowerCase();
+    const aliased = ols.regularized || validRuns.length <= tList.length;
+    orderOlsCache.push({ order, label, sse: ols.sse, dfResid: ols.dfResid, ssm: ols.ssm, termCount: tList.length, aliased });
     return {
       order,
-      label: order === 'TWO_FI' ? '2FI' : order === 'SPECIAL_CUBIC' ? 'Special Cubic' : order[0] + order.slice(1).toLowerCase(),
+      label,
       termCount: tList.length,
       dfResid: ols.dfResid,
       stdDev: Number(ols.stdDev.toFixed(4)),
@@ -911,16 +916,68 @@ export function analyzeDoeResponse(
       aicc: Number(aicc.toFixed(2)),
       bic: Number(bic.toFixed(2)),
       adeqPrecision: Number(adeq.toFixed(2)),
+      sequentialPValue: null,
       lofPValue: lofP != null ? Number(lofP.toFixed(4)) : null,
-      aliased: ols.regularized || validRuns.length <= tList.length,
+      aliased,
       recommended: false,
     };
   });
 
   // Auto-select recommended model (highest predR2 among non-aliased models)
   const viable = fitSummary.filter((f) => !f.aliased && f.order !== 'MEAN');
-  const bestFit = viable.sort((a, b) => b.predR2 - a.predR2)[0] || fitSummary[Math.min(1, fitSummary.length - 1)];
+  const bestFit = [...viable].sort((a, b) => b.predR2 - a.predR2)[0] || fitSummary[Math.min(1, fitSummary.length - 1)];
   if (bestFit) bestFit.recommended = true;
+
+  // Build Sequential Model Sum of Squares [Type I] table
+  const sequentialSs: SequentialSsRow[] = [];
+  if (validRuns.length > 0) {
+    const meanY = yTrans.reduce((s, v) => s + v, 0) / validRuns.length;
+    const ssMean = validRuns.length * meanY * meanY;
+    if (!isMixture) {
+      sequentialSs.push({ source: 'Mean vs Total', ss: Number(ssMean.toFixed(2)), df: 1, ms: Number(ssMean.toFixed(2)), fValue: null, pValue: null });
+    }
+    for (let i = 1; i < orderOlsCache.length; i++) {
+      const prev = orderOlsCache[i - 1];
+      const curr = orderOlsCache[i];
+      const ssInc = Math.max(0, prev.sse - curr.sse);
+      const dfInc = Math.max(0, curr.termCount - prev.termCount);
+      const msInc = dfInc > 0 ? ssInc / dfInc : 0;
+      const msRes = curr.dfResid > 0 ? curr.sse / curr.dfResid : 0;
+      const fVal = msRes > 1e-12 && dfInc > 0 ? msInc / msRes : null;
+      const pVal = fVal != null && curr.dfResid > 0 ? fPValue(fVal, dfInc, curr.dfResid) : null;
+      fitSummary[i].sequentialPValue = pVal != null ? Number(pVal.toFixed(4)) : null;
+      const note = curr.aliased ? 'Aliased' : fitSummary[i].recommended ? 'Suggested' : undefined;
+      sequentialSs.push({
+        source: `${curr.label} vs ${prev.label}`,
+        ss: Number(ssInc.toFixed(2)),
+        df: dfInc,
+        ms: Number(msInc.toFixed(2)),
+        fValue: fVal != null ? Number(fVal.toFixed(2)) : null,
+        pValue: pVal != null ? Number(pVal.toFixed(4)) : null,
+        note,
+      });
+    }
+    const last = orderOlsCache[orderOlsCache.length - 1];
+    if (last) {
+      sequentialSs.push({
+        source: 'Residual',
+        ss: Number(last.sse.toFixed(2)),
+        df: last.dfResid,
+        ms: Number((last.dfResid > 0 ? last.sse / last.dfResid : 0).toFixed(2)),
+        fValue: null,
+        pValue: null,
+      });
+      const sstUnc = yTrans.reduce((s, v) => s + v * v, 0);
+      sequentialSs.push({
+        source: 'Total',
+        ss: Number(sstUnc.toFixed(2)),
+        df: validRuns.length,
+        ms: Number((sstUnc / validRuns.length).toFixed(2)),
+        fValue: null,
+        pValue: null,
+      });
+    }
+  }
 
   // Selected model with excluded terms stripped (preserving hierarchy!)
   const baseTerms = buildModelTerms(codes, response.selectedModel, isMixture);
@@ -982,6 +1039,26 @@ export function analyzeDoeResponse(
   });
   const effects: EffectItem[] = [];
 
+  const nonIntCols = finalTerms.map((t, i) => ({ t, i })).filter(({ t }) => t !== 'Intercept');
+  const nObsVif = Math.max(1, X.length);
+  const cMeans = nonIntCols.map(({ i }) => X.reduce((s, r) => s + (r[i] ?? 0), 0) / nObsVif);
+  const cStds = nonIntCols.map(({ i }, kIdx) => {
+    const m = cMeans[kIdx];
+    return Math.sqrt(Math.max(1e-12, X.reduce((s, r) => s + ((r[i] ?? 0) - m) ** 2, 0) / nObsVif));
+  });
+  const cMat = nonIntCols.map((_, a) =>
+    nonIntCols.map((__, b) => {
+      if (a === b) return 1;
+      const cov = X.reduce((s, r) => s + ((r[nonIntCols[a].i] ?? 0) - cMeans[a]) * ((r[nonIntCols[b].i] ?? 0) - cMeans[b]), 0) / nObsVif;
+      return Math.max(-1, Math.min(1, cov / Math.max(1e-12, cStds[a] * cStds[b])));
+    })
+  );
+  const cInv = cMat.length ? invertWithRidge(cMat).inv : [];
+  const vifMap = new Map<string, number>();
+  nonIntCols.forEach(({ t }, kIdx) => {
+    vifMap.set(t, Number(Math.max(1, Math.min(999, cInv[kIdx]?.[kIdx] ?? 1)).toFixed(4)));
+  });
+
   finalTerms.forEach((term, j) => {
     const beta = ols.betas[j] ?? 0;
     const se = Math.sqrt(Math.max(0, (ols.XtXi[j]?.[j] ?? 0) * mse));
@@ -995,7 +1072,7 @@ export function analyzeDoeResponse(
       pValue: Number(pVal.toFixed(5)),
       ciLow: Number((beta - tc * se).toFixed(4)),
       ciHigh: Number((beta + tc * se).toFixed(4)),
-      vif: 1.0,
+      vif: term === 'Intercept' ? 1.0 : (vifMap.get(term) ?? 1.0),
     });
     if (term !== 'Intercept') {
       const ssTerm = mse > 0 ? tVal * tVal * mse : 0;
@@ -1085,6 +1162,14 @@ export function analyzeDoeResponse(
   const selAicc = nSel - kSel - 1 > 0 ? selAic + (2 * kSel * (kSel + 1)) / (nSel - kSel - 1) : selAic;
   const selBic = llSel + kSel * Math.log(Math.max(2, nSel));
 
+  const minBcLn = bc.curve.length ? Math.min(...bc.curve.map((p) => p.lnSse)) : 0;
+  const boxCoxCiThreshold = Number((minBcLn + 1.92 / Math.max(1, validRuns.length)).toFixed(4));
+  const currentLambda =
+    response.transform === 'LN' ? 0 :
+    response.transform === 'SQRT' ? 0.5 :
+    response.transform === 'INVERSE' ? -1 :
+    response.transform === 'INVERSE_SQRT' ? -0.5 : 1;
+
   return {
     responseId: response.id,
     responseName: response.name,
@@ -1092,6 +1177,7 @@ export function analyzeDoeResponse(
     selectedModel: response.selectedModel,
     terms: finalTerms,
     fitSummary,
+    sequentialSs,
     anova,
     modelF,
     modelP,
@@ -1118,6 +1204,8 @@ export function analyzeDoeResponse(
     boxCoxBestLambda: bc.bestLambda,
     boxCoxCiLow: bc.ciLow,
     boxCoxCiHigh: bc.ciHigh,
+    boxCoxCiThreshold,
+    currentLambda,
     boxCoxRecommendation: bc.recommendation,
     cooksThreshold,
     leverageThreshold,
