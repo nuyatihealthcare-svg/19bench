@@ -101,9 +101,57 @@ const MODEL_ORDERS: Array<{ value: DoeModelOrder; label: string }> = [
 
 const GOALS: OptimizationGoal[] = ['MAXIMIZE', 'MINIMIZE', 'TARGET', 'IN_RANGE'];
 
+function migrateStudy(raw: Module7Study): Module7Study {
+  const needsRecompute =
+    !raw.evaluation?.termCorrelation ||
+    !Array.isArray(raw.evaluation.termCorrelation.terms) ||
+    !Array.isArray(raw.evaluation.termCorrelation.matrix) ||
+    raw.evaluation.iEfficiency == null ||
+    raw.evaluation.maxVif == null ||
+    raw.replicates == null ||
+    raw.evalDeltaSigma == null ||
+    Object.values(raw.analyses || {}).some((a) => a.aicc == null || a.bic == null);
+
+  const normalized: Module7Study = {
+    ...raw,
+    stage: raw.stage || (raw.designFamily === 'SIMPLEX_CENTROID' || raw.designFamily === 'SIMPLEX_LATTICE' ? 'MIXTURE' : raw.designFamily === 'PLACKETT_BURMAN' ? 'SCREENING' : 'RSM_OPTIMIZATION'),
+    replicates: raw.replicates ?? 1,
+    evalDeltaSigma: raw.evalDeltaSigma ?? 2.0,
+    centerPoints: raw.centerPoints ?? 3,
+    mixtureTotal: raw.mixtureTotal ?? 100,
+    confirmationRunsCount: raw.confirmationRunsCount ?? 3,
+    confirmationSettings: raw.confirmationSettings || {},
+    confirmationChecks: raw.confirmationChecks || [],
+    optimizationSolutions: raw.optimizationSolutions || [],
+    analyses: raw.analyses || {},
+    factors: raw.factors || [],
+    responses: raw.responses || [],
+    runs: raw.runs || [],
+  };
+
+  if (needsRecompute && normalized.factors.length > 0 && normalized.responses.length > 0 && normalized.runs.length > 0) {
+    return analyzeFullStudy(normalized);
+  }
+  return normalized;
+}
+
 function initAssessment(ledger: ExperimentLedger): Module7Assessment {
-  const existing = ledger.module7_assessment;
-  if (existing && existing.studies?.length) return existing;
+  try {
+    const existing = ledger.module7_assessment;
+    if (existing && Array.isArray(existing.studies) && existing.studies.length > 0) {
+      const migrated = existing.studies.map((st) => migrateStudy(st));
+      const activeId = migrated.some((s) => s.doe_id === existing.active_doe_id)
+        ? existing.active_doe_id
+        : migrated[0].doe_id;
+      return {
+        ...existing,
+        studies: migrated,
+        active_doe_id: activeId,
+      };
+    }
+  } catch (err) {
+    console.warn('Module 7 legacy state migration failed; loading fresh demos.', err);
+  }
   const s1 = createCurcuminSlnBbdDemo('DOE-1');
   const s2 = createMicroemulsionMixtureDemo('DOE-2');
   const s3 = createGranulationPbDemo('DOE-3');
@@ -1299,23 +1347,23 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                   <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
                     <div className="flex justify-between items-center mb-2">
                       <span className="text-[11px] font-mono text-amber-300">Term Correlation Heatmap (|r|)</span>
-                      <span className="text-[10px] font-mono text-slate-400">Max VIF {activeStudy.evaluation.maxVif}</span>
+                      <span className="text-[10px] font-mono text-slate-400">Max VIF {activeStudy.evaluation?.maxVif ?? '—'}</span>
                     </div>
                     <div className="overflow-auto">
                       <table className="w-full text-[9px] font-mono text-center">
                         <thead>
                           <tr>
                             <th />
-                            {activeStudy.evaluation.termCorrelation.terms.map((t) => (
+                            {(activeStudy.evaluation?.termCorrelation?.terms || []).map((t) => (
                               <th key={t} className="p-1 text-slate-400">{t}</th>
                             ))}
                           </tr>
                         </thead>
                         <tbody>
-                          {activeStudy.evaluation.termCorrelation.terms.map((rowT, ri) => (
+                          {(activeStudy.evaluation?.termCorrelation?.terms || []).map((rowT, ri) => (
                             <tr key={rowT}>
                               <td className="p-1 text-slate-400 font-semibold">{rowT}</td>
-                              {activeStudy.evaluation.termCorrelation.matrix[ri].map((val, ci) => {
+                              {(activeStudy.evaluation?.termCorrelation?.matrix?.[ri] || []).map((val, ci) => {
                                 const abs = Math.abs(val);
                                 const bg =
                                   ri === ci
