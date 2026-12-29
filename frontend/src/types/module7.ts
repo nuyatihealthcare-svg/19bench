@@ -1,11 +1,20 @@
 export type DoeDesignFamily =
   | 'FULL_FACTORIAL'
   | 'FRACTIONAL_FACTORIAL'
+  | 'PLACKETT_BURMAN'
+  | 'DEFINITIVE_SCREENING'
   | 'CCD'
   | 'BOX_BEHNKEN'
   | 'SIMPLEX_CENTROID'
   | 'SIMPLEX_LATTICE'
-  | 'D_OPTIMAL';
+  | 'D_OPTIMAL'
+  | 'I_OPTIMAL';
+
+export type DoeStudyStage =
+  | 'SCREENING'
+  | 'RSM_OPTIMIZATION'
+  | 'MIXTURE'
+  | 'ROBUSTNESS';
 
 export type CcdAlphaType =
   | 'rotatable'
@@ -57,11 +66,24 @@ export interface DoeResponseDef {
   excludedTerms: string[];
 }
 
+export type DoePointType =
+  | 'Factorial'
+  | 'Axial'
+  | 'Center'
+  | 'Edge'
+  | 'Vertex'
+  | 'Binary'
+  | 'Centroid'
+  | 'Check'
+  | 'Optimal'
+  | 'Screening'
+  | 'DSD';
+
 export interface DoeRunRow {
   stdOrder: number;
   runOrder: number;
   block: number;
-  pointType: 'Factorial' | 'Axial' | 'Center' | 'Edge' | 'Vertex' | 'Binary' | 'Centroid' | 'Check' | 'Optimal';
+  pointType: DoePointType;
   coded: Record<string, number>; // keyed by factor code (A, B, C...)
   actual: Record<string, number>; // keyed by factor code
   responses: Record<string, number | null>; // keyed by response id
@@ -117,6 +139,8 @@ export interface FitSummaryRow {
   adjR2: number;
   predR2: number;
   press: number;
+  aicc: number;
+  bic: number;
   adeqPrecision: number;
   lofPValue: number | null;
   aliased: boolean;
@@ -149,6 +173,8 @@ export interface ResponseAnalysisResult {
   adjR2: number;
   predR2: number;
   press: number;
+  aicc: number;
+  bic: number;
   stdDev: number;
   mean: number;
   cvPct: number;
@@ -177,6 +203,7 @@ export interface OptimizationSolution {
   predicted: Record<string, number>;
   desirabilities: Record<string, number>;
   overallDesirability: number;
+  poeScorePct?: number; // Robustness stability score (0-100%)
 }
 
 export interface IntervalPrediction {
@@ -204,27 +231,50 @@ export interface ConfirmationCheck {
   status: 'PENDING' | 'PASS' | 'FAIL';
 }
 
+export interface DesignTermCorrelation {
+  terms: string[];
+  matrix: number[][]; // Pearson correlation r in [-1, 1]
+}
+
 export interface DesignEvaluationSummary {
   nRuns: number;
   nFactors: number;
   alphaValue: number;
+  deltaSigma: number;
   minPowerPct: number;
   avgPowerPct: number;
   conditionNumber: number;
   dEfficiency: number;
+  iEfficiency: number;
+  maxVif: number;
   aliasNotes: string[];
-  termPowers: Array<{ term: string; powerPct: number }>;
+  termPowers: Array<{ term: string; powerPct: number; vif: number }>;
   fdsCurve: Array<{ fraction: number; sePred: number }>;
+  termCorrelation: DesignTermCorrelation;
+}
+
+export interface DesignSpaceOverlayResult {
+  xFactor: string;
+  yFactor: string;
+  gridSize: number;
+  feasibleCount: number;
+  totalCount: number;
+  feasiblePct: number;
+  grid: boolean[][];
+  minDesirabilityGrid: number[][];
 }
 
 export interface Module7Study {
   doe_id: string;
   label: string;
+  stage: DoeStudyStage;
   timestamp: string;
   designFamily: DoeDesignFamily;
   ccdAlphaType: CcdAlphaType;
   centerPoints: number;
+  replicates: number;
   mixtureTotal: number;
+  evalDeltaSigma: number;
   factors: DoeFactorDef[];
   responses: DoeResponseDef[];
   runs: DoeRunRow[];

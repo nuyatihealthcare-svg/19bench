@@ -1848,7 +1848,7 @@ function buildAcademicExperimentHTML(
               .slice(0, 5)
               .map(
                 (sol) =>
-                  `<tr><td>${sol.rank}</td>${st.factors.map((f) => `<td style="text-align:right;">${sol.actual[f.code]}</td>`).join('')}${st.responses.map((r) => `<td style="text-align:right;">${sol.predicted[r.id]}</td>`).join('')}<td style="text-align:right;"><strong>${sol.overallDesirability.toFixed(3)}</strong></td></tr>`
+                  `<tr><td>${sol.rank}</td>${st.factors.map((f) => `<td style="text-align:right;">${sol.actual[f.code]}</td>`).join('')}${st.responses.map((r) => `<td style="text-align:right;">${sol.predicted[r.id]}</td>`).join('')}<td style="text-align:right;"><strong>${sol.overallDesirability.toFixed(3)}</strong></td><td style="text-align:right;">${sol.poeScorePct != null ? `${sol.poeScorePct}%` : '&mdash;'}</td></tr>`
               )
               .join('');
             const confHtml = st.confirmationChecks
@@ -1858,9 +1858,9 @@ function buildAcademicExperimentHTML(
               )
               .join('');
             return `<div class="m2-subhead">2F. Module 7 — Design of Experiments &amp; QbD Optimization (${esc(st.doe_id)}: ${esc(st.label)}) ${m2StatusBadge('COMPUTED')}</div>
-              <p><strong>Design Family:</strong> ${esc(st.designFamily)} &nbsp;|&nbsp; <strong>Runs:</strong> ${st.runs.length} &nbsp;|&nbsp; <strong>Avg Power:</strong> ${st.evaluation.avgPowerPct}% &nbsp;|&nbsp; <strong>D-Efficiency:</strong> ${st.evaluation.dEfficiency}%${an ? ` &nbsp;|&nbsp; <strong>R&sup2;:</strong> ${an.r2.toFixed(4)} &nbsp;|&nbsp; <strong>Adj R&sup2;:</strong> ${an.adjR2.toFixed(4)} &nbsp;|&nbsp; <strong>Pred R&sup2;:</strong> ${an.predR2.toFixed(4)} &nbsp;|&nbsp; <strong>Adeq. Prec.:</strong> ${an.adeqPrecision}` : ''}</p>
+              <p><strong>Design Family:</strong> ${esc(st.designFamily)} &nbsp;|&nbsp; <strong>Runs:</strong> ${st.runs.length} &nbsp;|&nbsp; <strong>Avg Power:</strong> ${st.evaluation.avgPowerPct}% &nbsp;|&nbsp; <strong>D-Eff.:</strong> ${st.evaluation.dEfficiency}% &nbsp;|&nbsp; <strong>I-Eff.:</strong> ${st.evaluation.iEfficiency ?? '&mdash;'}% &nbsp;|&nbsp; <strong>Max VIF:</strong> ${st.evaluation.maxVif ?? '&mdash;'}${an ? ` &nbsp;|&nbsp; <strong>R&sup2;:</strong> ${an.r2.toFixed(4)} &nbsp;|&nbsp; <strong>Adj R&sup2;:</strong> ${an.adjR2.toFixed(4)} &nbsp;|&nbsp; <strong>Pred R&sup2;:</strong> ${an.predR2.toFixed(4)} &nbsp;|&nbsp; <strong>AICc:</strong> ${an.aicc ?? '&mdash;'} &nbsp;|&nbsp; <strong>BIC:</strong> ${an.bic ?? '&mdash;'} &nbsp;|&nbsp; <strong>Adeq. Prec.:</strong> ${an.adeqPrecision}` : ''}</p>
               ${an ? `<p><strong>Coded Equation (${esc(an.responseName)}):</strong> ${esc(an.codedEquation)}<br/><strong>Actual Equation (blocks excluded):</strong> ${esc(an.actualEquation)}</p>${paretoSvg}<table><thead><tr><th>Source</th><th>SS</th><th>df</th><th>MS</th><th>F</th><th>p-value</th></tr></thead><tbody>${anovaHtml}</tbody></table>` : ''}
-              ${solHtml ? `<p><strong>Multi-Response Desirability Solutions</strong></p><table><thead><tr><th>#</th>${st.factors.map((f) => `<th>${esc(f.code)}</th>`).join('')}${st.responses.map((r) => `<th>${esc(r.name)}</th>`).join('')}<th>D</th></tr></thead><tbody>${solHtml}</tbody></table>` : ''}
+              ${solHtml ? `<p><strong>Multi-Response Desirability Solutions &amp; POE Robustness</strong></p><table><thead><tr><th>#</th>${st.factors.map((f) => `<th>${esc(f.code)}</th>`).join('')}${st.responses.map((r) => `<th>${esc(r.name)}</th>`).join('')}<th>D</th><th>POE %</th></tr></thead><tbody>${solHtml}</tbody></table>` : ''}
               ${confHtml ? `<p><strong>Confirmation Runs (95% Prediction Interval Gate)</strong></p><table><thead><tr><th>Response</th><th>Predicted</th><th>95% PI</th><th>Observed Mean</th><th>% Error</th><th>Status</th></tr></thead><tbody>${confHtml}</tbody></table>` : ''}`;
           })()
         : ledger.m7.runs.length

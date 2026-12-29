@@ -1,32 +1,49 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Activity,
+  BarChart3,
   CheckCircle2,
-  FileDown,
+  Copy,
+  Download,
+  FlaskConical,
+  Grid,
+  Layers,
   Lock,
-  Play,
   Plus,
+  RefreshCw,
+  RotateCcw,
+  Sliders,
+  Sparkles,
+  Target,
   Trash2,
+  TrendingUp,
+  Unlock,
   Upload,
-  AlertTriangle,
 } from 'lucide-react';
 import type { ExperimentLedger } from '../../types/experiment';
 import type {
   CcdAlphaType,
   DoeColorPalette,
   DoeDesignFamily,
+  DoeFactorDef,
   DoeModelOrder,
+  DoeResponseDef,
   DoeTransform,
+  Module7Assessment,
   Module7Study,
   OptimizationGoal,
 } from '../../types/module7';
 import {
   analyzeFullStudy,
+  backwardEliminationTerms,
   checkMixtureConstraints,
-  codedToActual,
+  computeDesignSpaceOverlay,
   computePredictionIntervals,
   createCurcuminSlnBbdDemo,
+  createGranulationPbDemo,
   createMicroemulsionMixtureDemo,
   evaluateConfirmation,
+  exportStudyCsv,
   generateDoeRuns,
   mapPaletteColor,
   normalQuantile,
@@ -34,475 +51,1382 @@ import {
   predictResponseValue,
   toLegacyDoeData,
 } from './doeEngine';
-import { exportAcademicResultPDF } from '../../utils/exporters';
 
-interface Module7DoeWorkbenchProps {
+interface Props {
   ledger: ExperimentLedger;
   manualId?: string;
   updateLedger: (updater: (prev: ExperimentLedger) => ExperimentLedger) => void;
 }
 
-type M7Step = 'factors' | 'design' | 'runs';
-type M7Tab = 'fit' | 'anova' | 'effects' | 'diagnostics' | 'perturb' | 'contour' | 'surface3d' | 'optimize';
+type LeftStep = 1 | 2 | 3 | 4;
+type RightTab =
+  | 'fit'
+  | 'anova'
+  | 'effects'
+  | 'diag'
+  | 'interact'
+  | 'contour'
+  | 'surface3d'
+  | 'overlay'
+  | 'optimize';
 
-export const Module7DoeWorkbench: React.FC<Module7DoeWorkbenchProps> = ({
-  ledger,
-  manualId = 'MAN-2026-01',
-  updateLedger,
-}) => {
-  const savedM7 = ledger.module7_assessment || null;
+const DESIGN_OPTIONS: Array<{ value: DoeDesignFamily; label: string; group: string; tip: string }> = [
+  { value: 'PLACKETT_BURMAN', label: 'Plackett–Burman (12-run)', group: 'Screening', tip: 'Orthogonal Resolution III screening for 4–11 factors' },
+  { value: 'DEFINITIVE_SCREENING', label: 'Definitive Screening (DSD)', group: 'Screening', tip: '3-level orthogonal screening capturing curvature simultaneously' },
+  { value: 'FRACTIONAL_FACTORIAL', label: 'Fractional Factorial (2^(k-1))', group: 'Factorial', tip: 'Half-fraction factorial to screen key main effects efficiently' },
+  { value: 'FULL_FACTORIAL', label: 'Full Factorial (2^k)', group: 'Factorial', tip: 'All corner combinations — unaliased main effects & interactions' },
+  { value: 'BOX_BEHNKEN', label: 'Box–Behnken (BBD)', group: 'RSM', tip: '3-level rotatable RSM without extreme corner runs' },
+  { value: 'CCD', label: 'Central Composite (CCD)', group: 'RSM', tip: 'Factorial + axial star points + center points for quadratic curvature' },
+  { value: 'D_OPTIMAL', label: 'D-Optimal Custom', group: 'Optimal', tip: 'Maximizes information determinant for compact parameter precision' },
+  { value: 'I_OPTIMAL', label: 'I-Optimal Custom', group: 'Optimal', tip: 'Minimizes average prediction variance across the design space' },
+  { value: 'SIMPLEX_CENTROID', label: 'Simplex-Centroid', group: 'Mixture', tip: 'Vertices + binary/ternary centroids + check blends (sum = 100%)' },
+  { value: 'SIMPLEX_LATTICE', label: 'Simplex-Lattice {q,2}', group: 'Mixture', tip: 'Augmented degree-2 mixture lattice for formulation blending' },
+];
 
-  const [studies, setStudies] = useState<Module7Study[]>(() =>
-    savedM7?.studies?.length ? savedM7.studies : [createCurcuminSlnBbdDemo('DOE-1')]
+const TRANSFORMS: Array<{ value: DoeTransform; label: string }> = [
+  { value: 'NONE', label: 'None' },
+  { value: 'LN', label: 'Log (ln)' },
+  { value: 'SQRT', label: 'Sqrt' },
+  { value: 'INVERSE', label: 'Inverse (1/y)' },
+  { value: 'INVERSE_SQRT', label: 'Inv. Sqrt' },
+];
+
+const MODEL_ORDERS: Array<{ value: DoeModelOrder; label: string }> = [
+  { value: 'MEAN', label: 'Mean' },
+  { value: 'LINEAR', label: 'Linear' },
+  { value: 'TWO_FI', label: '2FI' },
+  { value: 'QUADRATIC', label: 'Quadratic' },
+  { value: 'SPECIAL_CUBIC', label: 'Special Cubic' },
+];
+
+const GOALS: OptimizationGoal[] = ['MAXIMIZE', 'MINIMIZE', 'TARGET', 'IN_RANGE'];
+
+function initAssessment(ledger: ExperimentLedger): Module7Assessment {
+  const existing = ledger.module7_assessment;
+  if (existing && existing.studies?.length) return existing;
+  const s1 = createCurcuminSlnBbdDemo('DOE-1');
+  const s2 = createMicroemulsionMixtureDemo('DOE-2');
+  const s3 = createGranulationPbDemo('DOE-3');
+  return {
+    studies: [s1, s2, s3],
+    active_doe_id: s1.doe_id,
+    locked_doe_id: undefined,
+  };
+}
+
+function fmt(n: number | null | undefined, digits = 3): string {
+  if (n == null || !Number.isFinite(n)) return '—';
+  return n.toFixed(digits);
+}
+
+export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) => {
+  const assessment = useMemo(() => initAssessment(ledger), [ledger]);
+  const activeStudy = useMemo(
+    () => assessment.studies.find((s) => s.doe_id === assessment.active_doe_id) || assessment.studies[0],
+    [assessment]
   );
-  const [activeId, setActiveId] = useState<string>(savedM7?.active_doe_id || studies[0]?.doe_id || 'DOE-1');
-  const [lockedId, setLockedId] = useState<string | undefined>(savedM7?.locked_doe_id);
 
-  const study = useMemo(() => studies.find((s) => s.doe_id === activeId) || studies[0], [studies, activeId]);
-  const [step, setStep] = useState<M7Step>('runs');
-  const [tab, setTab] = useState<M7Tab>('fit');
-  const [activeRespId, setActiveRespId] = useState<string>(study.responses[0]?.id || 'r1');
-  const [sortBy, setSortBy] = useState<'runOrder' | 'stdOrder'>('runOrder');
-  const [viewCoded, setViewCoded] = useState<boolean>(false);
+  const [leftStep, setLeftStep] = useState<LeftStep>(1);
+  const [rightTab, setRightTab] = useState<RightTab>('fit');
+  const [activeRespId, setActiveRespId] = useState<string>(activeStudy.responses[0]?.id || 'r1');
+  const [sortBy, setSortBy] = useState<'std' | 'run'>('std');
+  const [showCoded, setShowCoded] = useState(false);
+  const [csvText, setCsvText] = useState('');
+  const [showCsvModal, setShowCsvModal] = useState(false);
+  const [csvNotice, setCsvNotice] = useState<string | null>(null);
   const [palette, setPalette] = useState<DoeColorPalette>('VIRIDIS');
-  const [csvText, setCsvText] = useState<string>('');
-  const [showCsv, setShowCsv] = useState<boolean>(false);
-  const [banner, setBanner] = useState<string | null>(null);
-
-  // Contour & 3D Surface controls
-  const [axisX, setAxisX] = useState<string>(study.factors[0]?.code || 'A');
-  const [axisY, setAxisY] = useState<string>(study.factors[1]?.code || 'B');
+  const [xFactor, setXFactor] = useState<string>(activeStudy.factors[0]?.code || 'A');
+  const [yFactor, setYFactor] = useState<string>(activeStudy.factors[1]?.code || 'B');
   const [sliceCoded, setSliceCoded] = useState<Record<string, number>>({});
-  const [hoverInfo, setHoverInfo] = useState<string | null>(null);
-  const [yawDeg, setYawDeg] = useState<number>(38);
-  const [pitchDeg, setPitchDeg] = useState<number>(28);
+  const [hoverInfo, setHoverInfo] = useState<{ x: number; y: number; pred: number } | null>(null);
+  const [rotYaw, setRotYaw] = useState(0.75);
+  const [rotPitch, setRotPitch] = useState(0.55);
+  const [dragging, setDragging] = useState<{ x: number; y: number } | null>(null);
 
-  // Confirmation run inputs
-  const [confObsText, setConfObsText] = useState<Record<string, string>>({});
+  const isMix = activeStudy.designFamily === 'SIMPLEX_CENTROID' || activeStudy.designFamily === 'SIMPLEX_LATTICE';
+  const activeResponse = activeStudy.responses.find((r) => r.id === activeRespId) || activeStudy.responses[0];
+  const activeAnalysis = activeResponse ? activeStudy.analyses[activeResponse.id] : undefined;
+  const topSol = activeStudy.optimizationSolutions[0];
+  const mixCheck = isMix ? checkMixtureConstraints(activeStudy.factors, activeStudy.mixtureTotal) : null;
 
-  const activeResp = study.responses.find((r) => r.id === activeRespId) || study.responses[0];
-  const activeAnalysis = activeResp ? study.analyses[activeResp.id] : undefined;
-  const isMixture = study.designFamily === 'SIMPLEX_CENTROID' || study.designFamily === 'SIMPLEX_LATTICE';
-
-  const mixCheck = useMemo(
-    () => (isMixture ? checkMixtureConstraints(study.factors, study.mixtureTotal) : { valid: true, warnings: [] }),
-    [isMixture, study.factors, study.mixtureTotal]
-  );
-
-  const persist = (nextStudies: Module7Study[], nextActive: string, nextLocked?: string) => {
-    const chosen = nextStudies.find((s) => s.doe_id === nextActive) || nextStudies[0];
-    setStudies(nextStudies);
-    setActiveId(nextActive);
-    if (nextLocked !== undefined) setLockedId(nextLocked);
+  const commitAssessment = (nextAssessment: Module7Assessment) => {
+    const active = nextAssessment.studies.find((s) => s.doe_id === nextAssessment.active_doe_id) || nextAssessment.studies[0];
     updateLedger((prev) => ({
       ...prev,
-      m7: chosen ? toLegacyDoeData(chosen) : prev.m7,
-      module7_assessment: {
-        studies: nextStudies,
-        active_doe_id: nextActive,
-        locked_doe_id: nextLocked !== undefined ? nextLocked : prev.module7_assessment?.locked_doe_id,
-      },
-      updated_at: new Date().toISOString(),
+      module7_assessment: nextAssessment,
+      m7: active ? toLegacyDoeData(active) : prev.m7,
     }));
   };
 
   const updateStudy = (mutator: (s: Module7Study) => Module7Study, reanalyze = true) => {
-    const updatedRaw = mutator(study);
-    const finalStudy = reanalyze ? analyzeFullStudy(updatedRaw) : updatedRaw;
-    const next = studies.map((s) => (s.doe_id === study.doe_id ? finalStudy : s));
-    persist(next, finalStudy.doe_id);
-  };
-
-  const handleLoadDemo = (kind: 'sln' | 'mix') => {
-    const nums = studies.map((s) => Number(s.doe_id.replace('DOE-', '')) || 0);
-    const nextId = `DOE-${Math.max(0, ...nums) + 1}`;
-    const demo = kind === 'sln' ? createCurcuminSlnBbdDemo(nextId) : createMicroemulsionMixtureDemo(nextId);
-    persist([...studies, demo], nextId);
-    setActiveRespId(demo.responses[0]?.id || 'r1');
-    setAxisX(demo.factors[0]?.code || 'A');
-    setAxisY(demo.factors[1]?.code || 'B');
-    setBanner(`Loaded original synthetic demo "${demo.label}" (${demo.runs.length} runs).`);
-  };
-
-  const handleRegenerateDesign = () => {
-    const { runs, alphaValue } = generateDoeRuns({
-      factors: study.factors,
-      responses: study.responses,
-      family: study.designFamily,
-      ccdAlphaType: study.ccdAlphaType,
-      centerPoints: study.centerPoints,
-      mixtureTotal: study.mixtureTotal,
-      randomize: true,
+    const studies = assessment.studies.map((s) => {
+      if (s.doe_id !== activeStudy.doe_id) return s;
+      const updated = mutator(s);
+      return reanalyze ? analyzeFullStudy(updated) : updated;
     });
+    commitAssessment({ ...assessment, studies });
+  };
+
+  const switchStudy = (doe_id: string) => {
+    const target = assessment.studies.find((s) => s.doe_id === doe_id);
+    if (!target) return;
+    setActiveRespId(target.responses[0]?.id || 'r1');
+    setXFactor(target.factors[0]?.code || 'A');
+    setYFactor(target.factors[1]?.code || 'B');
+    setSliceCoded({});
+    commitAssessment({ ...assessment, active_doe_id: doe_id });
+  };
+
+  const addDemoStudy = (kind: 'BBD' | 'MIX' | 'PB') => {
+    const nextNum = assessment.studies.length + 1;
+    const id = `DOE-${nextNum}`;
+    const fresh =
+      kind === 'BBD'
+        ? createCurcuminSlnBbdDemo(id)
+        : kind === 'MIX'
+          ? createMicroemulsionMixtureDemo(id)
+          : createGranulationPbDemo(id);
+    setActiveRespId(fresh.responses[0]?.id || 'r1');
+    setXFactor(fresh.factors[0]?.code || 'A');
+    setYFactor(fresh.factors[1]?.code || 'B');
+    commitAssessment({
+      ...assessment,
+      studies: [...assessment.studies, fresh],
+      active_doe_id: fresh.doe_id,
+    });
+  };
+
+  const duplicateStudy = () => {
+    const id = `DOE-${assessment.studies.length + 1}`;
+    const copy: Module7Study = {
+      ...JSON.parse(JSON.stringify(activeStudy)),
+      doe_id: id,
+      label: `${activeStudy.label} (Copy)`,
+      timestamp: new Date().toISOString(),
+      locked_for_downstream: false,
+    };
+    commitAssessment({
+      ...assessment,
+      studies: [...assessment.studies, copy],
+      active_doe_id: id,
+    });
+  };
+
+  const deleteStudy = (doe_id: string) => {
+    if (assessment.studies.length <= 1) return;
+    const remaining = assessment.studies.filter((s) => s.doe_id !== doe_id);
+    const nextActive = assessment.active_doe_id === doe_id ? remaining[0].doe_id : assessment.active_doe_id;
+    commitAssessment({
+      ...assessment,
+      studies: remaining,
+      active_doe_id: nextActive,
+      locked_doe_id: assessment.locked_doe_id === doe_id ? undefined : assessment.locked_doe_id,
+    });
+  };
+
+  const toggleLock = () => {
+    const nextLocked = assessment.locked_doe_id === activeStudy.doe_id ? undefined : activeStudy.doe_id;
+    const studies = assessment.studies.map((s) => ({
+      ...s,
+      locked_for_downstream: s.doe_id === nextLocked,
+    }));
+    commitAssessment({ ...assessment, studies, locked_doe_id: nextLocked });
+  };
+
+  const regenerateDesign = (override?: Partial<Pick<Module7Study, 'designFamily' | 'ccdAlphaType' | 'centerPoints' | 'replicates'>>) => {
+    updateStudy((s) => {
+      const family = override?.designFamily ?? s.designFamily;
+      const ccdAlphaType = override?.ccdAlphaType ?? s.ccdAlphaType;
+      const centerPoints = override?.centerPoints ?? s.centerPoints;
+      const replicates = override?.replicates ?? s.replicates;
+      const isNextMix = family === 'SIMPLEX_CENTROID' || family === 'SIMPLEX_LATTICE';
+      const factors: DoeFactorDef[] = s.factors.map((f) => ({
+        ...f,
+        type: isNextMix ? 'MIXTURE' : 'NUMERIC',
+      }));
+      const { runs, alphaValue } = generateDoeRuns({
+        factors,
+        responses: s.responses,
+        family,
+        ccdAlphaType,
+        centerPoints,
+        replicates,
+        mixtureTotal: s.mixtureTotal,
+        randomize: true,
+      });
+      // Carry over existing response values by stdOrder if run counts match
+      runs.forEach((r, idx) => {
+        const old = s.runs[idx];
+        if (old) r.responses = { ...old.responses };
+      });
+      return {
+        ...s,
+        designFamily: family,
+        ccdAlphaType,
+        centerPoints,
+        replicates,
+        factors,
+        runs,
+        evaluation: { ...s.evaluation, alphaValue },
+      };
+    });
+  };
+
+  const addFactor = () => {
+    if (activeStudy.factors.length >= 8) return;
+    const code = String.fromCharCode(65 + activeStudy.factors.length);
+    const nextFactor: DoeFactorDef = {
+      id: `f_${Date.now()}`,
+      code,
+      name: `Factor ${code}`,
+      unit: 'unit',
+      low: isMix ? 0 : 1,
+      high: isMix ? 100 : 10,
+      type: isMix ? 'MIXTURE' : 'NUMERIC',
+    };
+    updateStudy((s) => {
+      const factors = [...s.factors, nextFactor];
+      const { runs, alphaValue } = generateDoeRuns({
+        factors,
+        responses: s.responses,
+        family: s.designFamily,
+        ccdAlphaType: s.ccdAlphaType,
+        centerPoints: s.centerPoints,
+        replicates: s.replicates,
+        mixtureTotal: s.mixtureTotal,
+        randomize: true,
+      });
+      return { ...s, factors, runs, evaluation: { ...s.evaluation, alphaValue } };
+    });
+  };
+
+  const addResponse = () => {
+    if (activeStudy.responses.length >= 6) return;
+    const id = `r_${Date.now()}`;
+    const nextResp: DoeResponseDef = {
+      id,
+      name: `Response ${activeStudy.responses.length + 1}`,
+      unit: '%',
+      goal: 'MAXIMIZE',
+      lowerLimit: 0,
+      upperLimit: 100,
+      weight: 1,
+      importance: 3,
+      transform: 'NONE',
+      selectedModel: isMix ? 'TWO_FI' : 'QUADRATIC',
+      excludedTerms: [],
+    };
+    updateStudy((s) => ({ ...s, responses: [...s.responses, nextResp] }));
+    setActiveRespId(id);
+  };
+
+  const runBackwardElimination = () => {
+    if (!activeResponse) return;
+    const excluded = backwardEliminationTerms(activeStudy.factors, activeStudy.runs, activeResponse, isMix, 0.10);
     updateStudy((s) => ({
       ...s,
-      runs,
-      evaluation: { ...s.evaluation, alphaValue },
+      responses: s.responses.map((r) => (r.id === activeResponse.id ? { ...r, excludedTerms: excluded } : r)),
     }));
-    setBanner(`Generated ${runs.length} randomized runs (${study.designFamily}). Enter responses or import CSV.`);
+  };
+
+  const toggleEffectTerm = (term: string) => {
+    if (!activeResponse) return;
+    updateStudy((s) => ({
+      ...s,
+      responses: s.responses.map((r) => {
+        if (r.id !== activeResponse.id) return r;
+        const set = new Set(r.excludedTerms || []);
+        if (set.has(term)) set.delete(term);
+        else set.add(term);
+        return { ...r, excludedTerms: Array.from(set) };
+      }),
+    }));
+  };
+
+  const handleExportCsv = () => {
+    const csv = exportStudyCsv(activeStudy);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeStudy.doe_id}_${activeStudy.designFamily}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleImportCsv = () => {
     const parsed = parseDoeCsv(csvText);
     if (!parsed.rows.length) {
-      setBanner('Could not parse CSV — include a header row + comma/tab-separated numeric rows.');
+      setCsvNotice('No valid numeric rows found. Include a header row + comma/tab-separated numbers.');
       return;
     }
-    const fCount = study.factors.length;
-    const importedRuns = parsed.rows.map((vals, i) => {
-      const coded: Record<string, number> = {};
-      const actual: Record<string, number> = {};
-      study.factors.forEach((f, j) => {
-        const v = vals[j] ?? (f.low + f.high) / 2;
-        actual[f.code] = v;
-        coded[f.code] = isMixture
-          ? v / Math.max(1, study.mixtureTotal)
-          : (f.high - f.low) !== 0
-          ? (v - (f.low + f.high) / 2) / ((f.high - f.low) / 2)
-          : 0;
+    updateStudy((s) => {
+      const nextRuns = s.runs.map((r, i) => {
+        const vals = parsed.rows[i];
+        if (!vals) return r;
+        const nextResp = { ...r.responses };
+        // Map last M columns to responses
+        const offset = Math.max(0, vals.length - s.responses.length);
+        s.responses.forEach((res, j) => {
+          const v = vals[offset + j];
+          if (Number.isFinite(v)) nextResp[res.id] = v;
+        });
+        return { ...r, responses: nextResp };
       });
-      const responses: Record<string, number | null> = {};
-      study.responses.forEach((r, j) => {
-        responses[r.id] = Number.isFinite(vals[fCount + j]) ? vals[fCount + j] : null;
-      });
-      return { stdOrder: i + 1, runOrder: i + 1, block: 1, pointType: 'Optimal' as const, coded, actual, responses };
+      return { ...s, runs: nextRuns };
     });
-    updateStudy((s) => ({ ...s, runs: importedRuns }));
-    setShowCsv(false);
-    setCsvText('');
-    setBanner(`Imported ${importedRuns.length} experimental runs from CSV and updated ANOVA.`);
-  };
-
-  const handleLock = () => {
-    const next = studies.map((s) => ({ ...s, locked_for_downstream: s.doe_id === study.doe_id }));
-    persist(next, study.doe_id, study.doe_id);
-    setBanner(`Locked ${study.doe_id} for downstream Modules 8–19.`);
-  };
-
-  const handleApplyConfirmation = () => {
-    const intervals = computePredictionIntervals(
-      study.factors,
-      study.runs,
-      study.responses,
-      study.analyses,
-      study.confirmationSettings,
-      study.confirmationRunsCount,
-      isMixture,
-      study.mixtureTotal
-    );
-    const obsMap: Record<string, number[]> = {};
-    for (const r of study.responses) {
-      const raw = confObsText[r.id] || '';
-      obsMap[r.id] = raw
-        .split(/[\s,;]+/)
-        .map((x) => Number(x))
-        .filter((n) => Number.isFinite(n));
-    }
-    const checks = evaluateConfirmation(intervals, obsMap);
-    updateStudy((s) => ({ ...s, confirmationChecks: checks }), false);
-    setBanner('Updated confirmation runs against model 95% Prediction Intervals (PI).');
+    setCsvNotice(`Imported ${parsed.rows.length} rows into response columns.`);
+    setTimeout(() => {
+      setShowCsvModal(false);
+      setCsvNotice(null);
+    }, 900);
   };
 
   const sortedRuns = useMemo(() => {
-    return [...study.runs].sort((a, b) => a[sortBy] - b[sortBy]);
-  }, [study.runs, sortBy]);
+    const copy = [...activeStudy.runs];
+    copy.sort((a, b) => (sortBy === 'std' ? a.stdOrder - b.stdOrder : a.runOrder - b.runOrder));
+    return copy;
+  }, [activeStudy.runs, sortBy]);
 
-  const fX = study.factors.find((f) => f.code === axisX) || study.factors[0];
-  const fY = study.factors.find((f) => f.code === axisY && f.code !== fX?.code) || study.factors.find((f) => f.code !== fX?.code) || study.factors[1];
+  const effectiveSlice = useMemo(() => {
+    const base: Record<string, number> = {};
+    for (const f of activeStudy.factors) {
+      base[f.code] = sliceCoded[f.code] ?? (isMix ? Number((1 / activeStudy.factors.length).toFixed(3)) : 0);
+    }
+    return base;
+  }, [activeStudy.factors, isMix, sliceCoded]);
+
+  const safeX = activeStudy.factors.some((f) => f.code === xFactor) ? xFactor : activeStudy.factors[0]?.code || 'A';
+  const safeY =
+    activeStudy.factors.some((f) => f.code === yFactor) && yFactor !== safeX
+      ? yFactor
+      : activeStudy.factors.find((f) => f.code !== safeX)?.code || safeX;
+
+  const overlayResult = useMemo(
+    () => (rightTab === 'overlay' ? computeDesignSpaceOverlay(activeStudy, safeX, safeY, effectiveSlice, 34) : null),
+    [rightTab, activeStudy, safeX, safeY, effectiveSlice]
+  );
+
+  // Contour grid & 3D surface grid
+  const surfaceData = useMemo(() => {
+    if (!activeAnalysis) return null;
+    const n = 22;
+    const zGrid: number[][] = [];
+    let zMin = Infinity;
+    let zMax = -Infinity;
+    for (let yi = 0; yi < n; yi++) {
+      const row: number[] = [];
+      const yFrac = yi / (n - 1);
+      const yVal = isMix ? yFrac : -1 + 2 * yFrac;
+      for (let xi = 0; xi < n; xi++) {
+        const xFrac = xi / (n - 1);
+        const xVal = isMix ? xFrac : -1 + 2 * xFrac;
+        const pt: Record<string, number> = { ...effectiveSlice, [safeX]: xVal, [safeY]: yVal };
+        if (isMix) {
+          const rem = Math.max(0, 1 - xVal - yVal);
+          const other = activeStudy.factors.find((f) => f.code !== safeX && f.code !== safeY);
+          if (other) pt[other.code] = rem;
+        }
+        const z = predictResponseValue(activeAnalysis, pt);
+        row.push(z);
+        if (!isMix || xVal + yVal <= 1.001) {
+          if (z < zMin) zMin = z;
+          if (z > zMax) zMax = z;
+        }
+      }
+      zGrid.push(row);
+    }
+    if (!Number.isFinite(zMin)) { zMin = 0; zMax = 1; }
+    if (Math.abs(zMax - zMin) < 1e-6) zMax = zMin + 1;
+    return { n, zGrid, zMin, zMax };
+  }, [activeAnalysis, isMix, safeX, safeY, effectiveSlice, activeStudy.factors]);
+
+  const confirmIntervals = useMemo(
+    () =>
+      computePredictionIntervals(
+        activeStudy.factors,
+        activeStudy.runs,
+        activeStudy.responses,
+        activeStudy.analyses,
+        activeStudy.confirmationSettings,
+        activeStudy.confirmationRunsCount || 3,
+        isMix,
+        activeStudy.mixtureTotal
+      ),
+    [activeStudy, isMix]
+  );
+
+  const updateObserved = (respId: string, raw: string) => {
+    const vals = raw
+      .split(/[,\s]+/)
+      .map((v) => Number(v.trim()))
+      .filter((v) => Number.isFinite(v));
+    const prevObs: Record<string, number[]> = {};
+    for (const c of activeStudy.confirmationChecks) prevObs[c.responseId] = c.observedValues;
+    prevObs[respId] = vals;
+    const checks = evaluateConfirmation(confirmIntervals, prevObs);
+    updateStudy((s) => ({ ...s, confirmationChecks: checks }), false);
+  };
 
   return (
-    <div className="bench-module-surface text-[#e4ebf2] text-[10px] space-y-2" data-module="07">
-      {/* Telemetry Strip */}
-      <div className="ws-panel px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[9px]">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="px-1.5 py-0.5 border border-[#F5A623]/60 text-[#F5A623] font-bold">07/19</span>
-          <span className="text-[#e4ebf2] font-semibold">DOE &amp; QBD OPTIMIZATION WORKBENCH</span>
-          <span className="text-[#788b9e]">{manualId} · {ledger.experiment_id}</span>
-          <span className="px-1.5 py-0.5 border border-[#2a3b4c] text-cyan-300">{study.doe_id}</span>
-          <span className="px-1.5 py-0.5 border border-[#2a3b4c] text-[#b4c4d4]">{study.designFamily}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => exportAcademicResultPDF(ledger)}
-            className="px-2 py-1 border border-[#2d4052] bg-[#0e1620] hover:border-[#F5A623] text-[#c7d4e2] flex items-center gap-1 text-[8.5px]"
-          >
-            <FileDown className="w-3 h-3" /> Result PDF
-          </button>
-          <button
-            type="button"
-            onClick={handleLock}
-            className="px-2.5 py-1 bg-[#F5A623] text-[#101316] font-bold border border-[#f9c870] flex items-center gap-1 text-[8.5px]"
-          >
-            <Lock className="w-3 h-3" /> {lockedId === study.doe_id ? `Locked ${study.doe_id}` : `Lock ${study.doe_id}`}
-          </button>
-        </div>
-      </div>
+    <div
+      data-module="07"
+      className="min-h-screen bg-[#070B0F] text-slate-100 p-4 md:p-5 space-y-4 font-sans"
+    >
+      {/* Top Header & Study Switcher */}
+      <div className="bg-[#0C131A] border border-slate-800 rounded-xl p-4 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="px-2 py-1 rounded bg-[#F5A623]/15 border border-[#F5A623]/40 text-[#F5A623] font-mono text-xs font-semibold">
+              07/19
+            </span>
+            <div>
+              <h1 className="text-lg font-semibold tracking-tight flex items-center gap-2">
+                DoE & QbD Optimization Workbench
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+                  CLEAN-ROOM ENGINE v2
+                </span>
+              </h1>
+              <p className="text-xs text-slate-400">
+                Textbook Screening, RSM, Mixture, ANOVA, Diagnostics, QbD Design Space Overlay & Derringer–Suich Desirability
+              </p>
+            </div>
+          </div>
 
-      {/* Saved Studies & Demo Presets */}
-      <div className="ws-panel px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5 font-mono text-[8.5px]">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[#788b9e] uppercase">Studies:</span>
-          {studies.map((s) => (
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              key={s.doe_id}
-              type="button"
-              onClick={() => {
-                setActiveId(s.doe_id);
-                setActiveRespId(s.responses[0]?.id || 'r1');
-                setAxisX(s.factors[0]?.code || 'A');
-                setAxisY(s.factors[1]?.code || 'B');
-              }}
-              className={`px-2 py-0.5 border flex items-center gap-1 ${
-                s.doe_id === study.doe_id
-                  ? 'border-[#F5A623] bg-[#F5A623]/15 text-[#F5A623] font-bold'
-                  : 'border-[#263340] bg-[#0a1016] text-[#c7d4e2] hover:border-[#F5A623]/60'
-              }`}
+              onClick={handleExportCsv}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs flex items-center gap-1.5"
+              title="Download run sheet as RFC-4180 CSV"
             >
-              <span>{s.doe_id}</span>
-              <span className="opacity-70">({s.runs.length}r)</span>
-              {lockedId === s.doe_id && <Lock className="w-2.5 h-2.5 text-emerald-300" />}
+              <Download className="w-3.5 h-3.5 text-slate-300" /> Export CSV
             </button>
-          ))}
+            <button
+              onClick={() => setShowCsvModal(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs flex items-center gap-1.5"
+              title="Paste experimental response columns from CSV or Excel"
+            >
+              <Upload className="w-3.5 h-3.5 text-amber-400" /> Import CSV
+            </button>
+            <button
+              onClick={toggleLock}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 ${
+                assessment.locked_doe_id === activeStudy.doe_id
+                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                  : 'bg-[#F5A623]/15 border-[#F5A623]/40 text-[#F5A623] hover:bg-[#F5A623]/25'
+              }`}
+              title="Lock this DoE study optimum for downstream Module 8–19 formulation handoff & Result PDF 2F"
+            >
+              {assessment.locked_doe_id === activeStudy.doe_id ? (
+                <>
+                  <Lock className="w-3.5 h-3.5" /> Locked for Downstream
+                </>
+              ) : (
+                <>
+                  <Unlock className="w-3.5 h-3.5" /> Lock Optimum
+                </>
+              )}
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1">
-          <button type="button" onClick={() => handleLoadDemo('sln')} className="px-2 py-0.5 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-950/30">+ SLN BBD Demo</button>
-          <button type="button" onClick={() => handleLoadDemo('mix')} className="px-2 py-0.5 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-950/30">+ Mixture Demo</button>
+
+        {/* Multi-Study Rail */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80">
+          {assessment.studies.map((st) => {
+            const active = st.doe_id === activeStudy.doe_id;
+            const locked = assessment.locked_doe_id === st.doe_id;
+            return (
+              <div
+                key={st.doe_id}
+                className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs cursor-pointer transition ${
+                  active
+                    ? 'bg-[#0B2A30] border-[#F5A623] text-amber-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
+                }`}
+                onClick={() => switchStudy(st.doe_id)}
+              >
+                <span className="font-mono font-semibold">{st.doe_id}</span>
+                <span className="text-[11px] opacity-85 truncate max-w-[140px]">{st.label}</span>
+                {locked && <Lock className="w-3 h-3 text-emerald-400" />}
+                {assessment.studies.length > 1 && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteStudy(st.doe_id);
+                    }}
+                    className="opacity-40 hover:opacity-100 hover:text-rose-400 ml-0.5"
+                    title="Delete study"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          <button
+            onClick={duplicateStudy}
+            className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-300 flex items-center gap-1"
+            title="Duplicate active study"
+          >
+            <Copy className="w-3 h-3" /> Duplicate
+          </button>
+          <div className="flex items-center gap-1 ml-auto text-[11px]">
+            <span className="text-slate-500 mr-1">Demos:</span>
+            <button onClick={() => addDemoStudy('BBD')} className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300">
+              + SLN BBD
+            </button>
+            <button onClick={() => addDemoStudy('MIX')} className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300">
+              + Mixture
+            </button>
+            <button onClick={() => addDemoStudy('PB')} className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300">
+              + PB-12 Screen
+            </button>
+          </div>
         </div>
       </div>
 
-      {banner && (
-        <div className="px-2.5 py-1.5 border border-[#F5A623]/40 bg-[#0B2A30] text-[#d6edf2] font-mono text-[8.5px] flex items-center justify-between gap-2">
-          <span>{banner}</span>
-          <button type="button" onClick={() => setBanner(null)} className="text-[#788b9e] hover:text-white">×</button>
-        </div>
-      )}
+      {/* Main Two-Column Workbench */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        {/* LEFT COLUMN: 4-Step Wizard + Pinned #0B2A30 KPI Readout */}
+        <div className="xl:col-span-4 space-y-4">
+          {/* Pinned Phosphor KPI Card */}
+          <div className="bg-[#0B2A30] border border-cyan-800/60 rounded-xl p-3.5 shadow-inner">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-cyan-300">
+                Active Model Telemetry · {activeResponse?.name || '—'}
+              </span>
+              <span className="text-[10px] font-mono text-amber-300">
+                {activeStudy.designFamily.replace(/_/g, ' ')} · N={activeStudy.runs.length}
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-2 font-mono">
+              {[
+                { k: 'R²', v: activeAnalysis ? fmt(activeAnalysis.r2, 3) : '—', tip: 'Coefficient of determination (variance explained)' },
+                { k: 'Adj R²', v: activeAnalysis ? fmt(activeAnalysis.adjR2, 3) : '—', tip: 'Degrees-of-freedom adjusted R²' },
+                { k: 'Pred R²', v: activeAnalysis ? fmt(activeAnalysis.predR2, 3) : '—', tip: 'Leave-one-out PRESS predictive R² (target within 0.20 of Adj R²)' },
+                { k: 'Adeq P.', v: activeAnalysis ? fmt(activeAnalysis.adeqPrecision, 1) : '—', tip: 'Signal-to-noise ratio (> 4.0 desirable)' },
+                { k: 'AICc', v: activeAnalysis ? fmt(activeAnalysis.aicc, 1) : '—', tip: 'Corrected Akaike Information Criterion (lower is better)' },
+                { k: 'LOF p', v: activeAnalysis?.lofP != null ? fmt(activeAnalysis.lofP, 3) : '—', tip: 'Lack-of-Fit p-value (> 0.05 desired = non-significant)' },
+                { k: 'Opt. D', v: topSol ? fmt(topSol.overallDesirability, 3) : '—', tip: 'Peak Derringer–Suich overall desirability (0–1)' },
+                { k: 'POE %', v: topSol?.poeScorePct != null ? `${topSol.poeScorePct}%` : '—', tip: 'Propagation of Error robustness score under ±5% factor jitter' },
+              ].map((m) => (
+                <div
+                  key={m.k}
+                  title={m.tip}
+                  className="bg-[#071D22] border border-cyan-900/50 rounded-lg px-2 py-1.5 text-center"
+                >
+                  <div className="text-[9px] text-cyan-400/80">{m.k}</div>
+                  <div className="text-xs font-semibold text-amber-200">{m.v}</div>
+                </div>
+              ))}
+            </div>
+            {activeAnalysis && activeAnalysis.warnings.length > 0 && (
+              <div className="mt-2.5 text-[11px] bg-amber-500/10 border border-amber-500/30 text-amber-200 rounded-lg px-2.5 py-1.5 space-y-0.5">
+                {activeAnalysis.warnings.map((w, i) => (
+                  <div key={i}>• {w}</div>
+                ))}
+              </div>
+            )}
+          </div>
 
-      {/* Main 2-Column Workbench */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-2.5">
-        {/* LEFT: 3-Step Design Wizard & Run Sheet */}
-        <div className="xl:col-span-5 space-y-2 font-mono">
-          <div className="grid grid-cols-3 gap-1">
-            {([['factors', '1. Factors & Resp.'], ['design', '2. Design & Eval.'], ['runs', `3. Runs (${study.runs.length})`]] as Array<[M7Step, string]>).map(([id, lbl]) => (
+          {/* 4-Step Wizard Tabs */}
+          <div className="bg-[#0C131A] border border-slate-800 rounded-xl overflow-hidden">
+            <div className="grid grid-cols-4 border-b border-slate-800 bg-slate-950/60">
+              {([
+                [1, '1. Define'],
+                [2, '2. Design'],
+                [3, '3. Eval'],
+                [4, '4. Runs'],
+              ] as Array<[LeftStep, string]>).map(([step, label]) => (
+                <button
+                  key={step}
+                  onClick={() => setLeftStep(step)}
+                  className={`py-2.5 text-[11px] font-mono font-medium transition border-b-2 ${
+                    leftStep === step
+                      ? 'border-[#F5A623] text-[#F5A623] bg-[#0B2A30]/40'
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="p-3.5 space-y-4 max-h-[68vh] overflow-y-auto">
+              {/* STEP 1: DEFINE FACTORS & RESPONSES */}
+              {leftStep === 1 && (
+                <>
+                  <div className="space-y-2">
+                    <label className="text-[11px] font-mono text-slate-400 block">Study Label</label>
+                    <input
+                      value={activeStudy.label}
+                      onChange={(e) => updateStudy((s) => ({ ...s, label: e.target.value }), false)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs focus:border-[#F5A623] outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-mono uppercase text-amber-300">Factors ({activeStudy.factors.length})</span>
+                      <button
+                        onClick={addFactor}
+                        className="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3" /> Add
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      {activeStudy.factors.map((f) => (
+                        <div key={f.id} className="bg-slate-900/80 border border-slate-800 rounded-lg p-2 space-y-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-6 h-6 rounded bg-[#0B2A30] text-amber-300 font-mono text-xs font-bold flex items-center justify-center">
+                              {f.code}
+                            </span>
+                            <input
+                              value={f.name}
+                              onChange={(e) =>
+                                updateStudy((s) => ({
+                                  ...s,
+                                  factors: s.factors.map((x) => (x.id === f.id ? { ...x, name: e.target.value } : x)),
+                                }), false)
+                              }
+                              className="flex-1 bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs"
+                            />
+                            <input
+                              value={f.unit}
+                              onChange={(e) =>
+                                updateStudy((s) => ({
+                                  ...s,
+                                  factors: s.factors.map((x) => (x.id === f.id ? { ...x, unit: e.target.value } : x)),
+                                }), false)
+                              }
+                              className="w-16 bg-slate-950 border border-slate-800 rounded px-1.5 py-1 text-[11px] font-mono"
+                              placeholder="unit"
+                            />
+                            {activeStudy.factors.length > 2 && (
+                              <button
+                                onClick={() =>
+                                  updateStudy((s) => {
+                                    const factors = s.factors.filter((x) => x.id !== f.id).map((x, idx) => ({ ...x, code: String.fromCharCode(65 + idx) }));
+                                    const { runs, alphaValue } = generateDoeRuns({
+                                      factors,
+                                      responses: s.responses,
+                                      family: s.designFamily,
+                                      ccdAlphaType: s.ccdAlphaType,
+                                      centerPoints: s.centerPoints,
+                                      replicates: s.replicates,
+                                      mixtureTotal: s.mixtureTotal,
+                                    });
+                                    return { ...s, factors, runs, evaluation: { ...s.evaluation, alphaValue } };
+                                  })
+                                }
+                                className="text-slate-500 hover:text-rose-400"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                            <label className="flex items-center gap-1 text-slate-400">
+                              Low
+                              <input
+                                type="number"
+                                value={f.low}
+                                onChange={(e) =>
+                                  updateStudy((s) => ({
+                                    ...s,
+                                    factors: s.factors.map((x) => (x.id === f.id ? { ...x, low: Number(e.target.value) } : x)),
+                                  }))
+                                }
+                                className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 font-mono text-slate-200"
+                              />
+                            </label>
+                            <label className="flex items-center gap-1 text-slate-400">
+                              High
+                              <input
+                                type="number"
+                                value={f.high}
+                                onChange={(e) =>
+                                  updateStudy((s) => ({
+                                    ...s,
+                                    factors: s.factors.map((x) => (x.id === f.id ? { ...x, high: Number(e.target.value) } : x)),
+                                  }))
+                                }
+                                className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 font-mono text-slate-200"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {isMix && mixCheck && !mixCheck.valid && (
+                    <div className="text-[11px] bg-rose-500/10 border border-rose-500/40 text-rose-200 rounded-lg p-2">
+                      {mixCheck.warnings.join(' ')}
+                    </div>
+                  )}
+
+                  <div className="space-y-2 pt-2 border-t border-slate-800">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-mono uppercase text-cyan-300">Responses / CQAs ({activeStudy.responses.length})</span>
+                      <button
+                        onClick={addResponse}
+                        className="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3" /> Add
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      {activeStudy.responses.map((r) => (
+                        <div
+                          key={r.id}
+                          onClick={() => setActiveRespId(r.id)}
+                          className={`rounded-lg p-2 border space-y-1.5 cursor-pointer ${
+                            r.id === activeResponse?.id
+                              ? 'bg-[#0B2A30]/40 border-cyan-600/60'
+                              : 'bg-slate-900/70 border-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              value={r.name}
+                              onChange={(e) =>
+                                updateStudy((s) => ({
+                                  ...s,
+                                  responses: s.responses.map((x) => (x.id === r.id ? { ...x, name: e.target.value } : x)),
+                                }), false)
+                              }
+                              className="flex-1 bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs"
+                            />
+                            <select
+                              value={r.goal}
+                              onChange={(e) =>
+                                updateStudy((s) => ({
+                                  ...s,
+                                  responses: s.responses.map((x) =>
+                                    x.id === r.id ? { ...x, goal: e.target.value as OptimizationGoal } : x
+                                  ),
+                                }))
+                              }
+                              className="bg-slate-950 border border-slate-800 rounded px-1.5 py-1 text-[10px] font-mono text-amber-300"
+                            >
+                              {GOALS.map((g) => (
+                                <option key={g} value={g}>{g}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono">
+                            <label className="text-slate-400">
+                              Lower
+                              <input
+                                type="number"
+                                value={r.lowerLimit}
+                                onChange={(e) =>
+                                  updateStudy((s) => ({
+                                    ...s,
+                                    responses: s.responses.map((x) => (x.id === r.id ? { ...x, lowerLimit: Number(e.target.value) } : x)),
+                                  }))
+                                }
+                                className="w-full bg-slate-950 border border-slate-800 rounded px-1 py-0.5 text-slate-200"
+                              />
+                            </label>
+                            <label className="text-slate-400">
+                              Upper
+                              <input
+                                type="number"
+                                value={r.upperLimit}
+                                onChange={(e) =>
+                                  updateStudy((s) => ({
+                                    ...s,
+                                    responses: s.responses.map((x) => (x.id === r.id ? { ...x, upperLimit: Number(e.target.value) } : x)),
+                                  }))
+                                }
+                                className="w-full bg-slate-950 border border-slate-800 rounded px-1 py-0.5 text-slate-200"
+                              />
+                            </label>
+                            <label className="text-slate-400">
+                              Imp (1–5)
+                              <select
+                                value={r.importance}
+                                onChange={(e) =>
+                                  updateStudy((s) => ({
+                                    ...s,
+                                    responses: s.responses.map((x) =>
+                                      x.id === r.id ? { ...x, importance: Number(e.target.value) as 1 | 2 | 3 | 4 | 5 } : x
+                                    ),
+                                  }))
+                                }
+                                className="w-full bg-slate-950 border border-slate-800 rounded px-1 py-0.5 text-slate-200"
+                              >
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <option key={n} value={n}>{n}</option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* STEP 2: DESIGN BUILDER */}
+              {leftStep === 2 && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[11px] font-mono text-slate-400 block mb-1">Design Family</label>
+                    <select
+                      value={activeStudy.designFamily}
+                      onChange={(e) => regenerateDesign({ designFamily: e.target.value as DoeDesignFamily })}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100"
+                    >
+                      {DESIGN_OPTIONS.map((d) => (
+                        <option key={d.value} value={d.value}>
+                          [{d.group}] {d.label}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      {DESIGN_OPTIONS.find((d) => d.value === activeStudy.designFamily)?.tip}
+                    </p>
+                  </div>
+
+                  {activeStudy.designFamily === 'CCD' && (
+                    <div>
+                      <label className="text-[11px] font-mono text-slate-400 block mb-1">CCD Axial Alpha (α)</label>
+                      <select
+                        value={activeStudy.ccdAlphaType}
+                        onChange={(e) => regenerateDesign({ ccdAlphaType: e.target.value as CcdAlphaType })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="rotatable">Rotatable (F^(1/4))</option>
+                        <option value="face">Face-Centered (α = 1.0)</option>
+                        <option value="spherical">Spherical (√k)</option>
+                        <option value="orthogonal">Orthogonal Quadratic</option>
+                        <option value="practical">Practical (k^(1/4))</option>
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="text-[11px] font-mono text-slate-400">
+                      Center Points
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        value={activeStudy.centerPoints}
+                        onChange={(e) => regenerateDesign({ centerPoints: Math.max(0, Math.min(10, Number(e.target.value))) })}
+                        className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                      />
+                    </label>
+                    <label className="text-[11px] font-mono text-slate-400">
+                      Replicates
+                      <input
+                        type="number"
+                        min={1}
+                        max={4}
+                        value={activeStudy.replicates || 1}
+                        onChange={(e) => regenerateDesign({ replicates: Math.max(1, Math.min(4, Number(e.target.value))) })}
+                        className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                      />
+                    </label>
+                  </div>
+
+                  {isMix && (
+                    <label className="text-[11px] font-mono text-slate-400 block">
+                      Mixture Total
+                      <input
+                        type="number"
+                        value={activeStudy.mixtureTotal}
+                        onChange={(e) => updateStudy((s) => ({ ...s, mixtureTotal: Math.max(1, Number(e.target.value)) }))}
+                        className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                      />
+                    </label>
+                  )}
+
+                  <button
+                    onClick={() => regenerateDesign()}
+                    className="w-full py-2 rounded-lg bg-[#F5A623]/20 hover:bg-[#F5A623]/30 border border-[#F5A623]/50 text-[#F5A623] font-mono text-xs font-semibold flex items-center justify-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Regenerate Design Matrix ({activeStudy.runs.length} runs)
+                  </button>
+                </div>
+              )}
+
+              {/* STEP 3: EVALUATE PRE-EXPERIMENT POWER */}
+              {leftStep === 3 && (
+                <div className="space-y-3">
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5 space-y-1.5">
+                    <div className="flex justify-between text-[11px] font-mono">
+                      <span className="text-slate-400">Signal / Noise (Δ/σ)</span>
+                      <span className="text-amber-300">{(activeStudy.evalDeltaSigma ?? 2.0).toFixed(1)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={4.0}
+                      step={0.1}
+                      value={activeStudy.evalDeltaSigma ?? 2.0}
+                      onChange={(e) => updateStudy((s) => ({ ...s, evalDeltaSigma: Number(e.target.value) }))}
+                      className="w-full accent-[#F5A623]"
+                    />
+                    <p className="text-[10px] text-slate-400">
+                      Adjusts live statistical Power (%) calculation for detecting effects at α = 0.05. Target ≥ 80%.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+                    <div className="bg-slate-900 border border-slate-800 rounded-lg p-2">
+                      <div className="text-[10px] text-slate-400">D-Efficiency</div>
+                      <div className="text-sm font-semibold text-emerald-300">{activeStudy.evaluation.dEfficiency}%</div>
+                    </div>
+                    <div className="bg-slate-900 border border-slate-800 rounded-lg p-2">
+                      <div className="text-[10px] text-slate-400">I-Efficiency</div>
+                      <div className="text-sm font-semibold text-cyan-300">{activeStudy.evaluation.iEfficiency}%</div>
+                    </div>
+                    <div className="bg-slate-900 border border-slate-800 rounded-lg p-2">
+                      <div className="text-[10px] text-slate-400">Avg Power</div>
+                      <div className="text-sm font-semibold text-amber-300">{activeStudy.evaluation.avgPowerPct}%</div>
+                    </div>
+                    <div className="bg-slate-900 border border-slate-800 rounded-lg p-2">
+                      <div className="text-[10px] text-slate-400">Max VIF</div>
+                      <div className={`text-sm font-semibold ${activeStudy.evaluation.maxVif > 10 ? 'text-rose-300' : 'text-slate-100'}`}>
+                        {activeStudy.evaluation.maxVif}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    {activeStudy.evaluation.aliasNotes.map((n, i) => (
+                      <div key={i} className="text-[11px] bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-2 text-slate-300">
+                        {n}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 4: RUN MATRIX */}
+              {leftStep === 4 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <div className="flex gap-1">
+                      <button
+                        onClick={() => setSortBy('std')}
+                        className={`px-2 py-0.5 rounded font-mono ${sortBy === 'std' ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-400'}`}
+                      >
+                        Std
+                      </button>
+                      <button
+                        onClick={() => setSortBy('run')}
+                        className={`px-2 py-0.5 rounded font-mono ${sortBy === 'run' ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-400'}`}
+                      >
+                        Run
+                      </button>
+                    </div>
+                    <button
+                      onClick={() => setShowCoded((v) => !v)}
+                      className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono"
+                    >
+                      {showCoded ? 'Coded' : 'Actual'}
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                    <table className="w-full text-[10px] font-mono">
+                      <thead className="bg-slate-900 text-slate-400">
+                        <tr>
+                          <th className="px-1.5 py-1 text-left">#</th>
+                          <th className="px-1.5 py-1 text-left">Type</th>
+                          {activeStudy.factors.map((f) => (
+                            <th key={f.code} className="px-1 py-1 text-right">{f.code}</th>
+                          ))}
+                          {activeStudy.responses.map((r) => (
+                            <th key={r.id} className="px-1 py-1 text-right text-cyan-300 truncate max-w-[56px]">
+                              {r.name.slice(0, 6)}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sortedRuns.map((row) => (
+                          <tr
+                            key={row.stdOrder}
+                            className={`border-t border-slate-800/70 ${row.disabled ? 'opacity-40 line-through' : 'hover:bg-slate-900/60'}`}
+                          >
+                            <td className="px-1.5 py-1">
+                              <input
+                                type="checkbox"
+                                checked={!row.disabled}
+                                onChange={() =>
+                                  updateStudy((s) => ({
+                                    ...s,
+                                    runs: s.runs.map((x) =>
+                                      x.stdOrder === row.stdOrder ? { ...x, disabled: !x.disabled } : x
+                                    ),
+                                  }))
+                                }
+                                title="Include/exclude run from regression"
+                                className="mr-1 accent-amber-400"
+                              />
+                              {sortBy === 'std' ? row.stdOrder : row.runOrder}
+                            </td>
+                            <td className="px-1.5 py-1 text-slate-400">{row.pointType.slice(0, 4)}</td>
+                            {activeStudy.factors.map((f) => (
+                              <td key={f.code} className="px-1 py-1 text-right text-slate-300">
+                                {showCoded ? fmt(row.coded[f.code], 2) : fmt(row.actual[f.code], 2)}
+                              </td>
+                            ))}
+                            {activeStudy.responses.map((r) => (
+                              <td key={r.id} className="px-0.5 py-0.5 text-right">
+                                <input
+                                  type="number"
+                                  value={row.responses[r.id] ?? ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value === '' ? null : Number(e.target.value);
+                                    updateStudy((s) => ({
+                                      ...s,
+                                      runs: s.runs.map((x) =>
+                                        x.stdOrder === row.stdOrder
+                                          ? { ...x, responses: { ...x.responses, [r.id]: val } }
+                                          : x
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-12 bg-slate-950 border border-slate-800 rounded px-1 py-0.5 text-right text-[10px] text-amber-200 focus:border-[#F5A623] outline-none"
+                                />
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN: 9-Tab Analytical Inspector */}
+        <div className="xl:col-span-8 space-y-4">
+          {/* Active Response Selector + Model Order & Transform Bar */}
+          <div className="bg-[#0C131A] border border-slate-800 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeStudy.responses.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => setActiveRespId(r.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition border ${
+                    r.id === activeResponse?.id
+                      ? 'bg-[#0B2A30] border-cyan-500/60 text-cyan-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {r.name} <span className="text-[10px] opacity-70">({r.unit})</span>
+                </button>
+              ))}
+            </div>
+            {activeResponse && (
+              <div className="flex items-center gap-2 text-xs">
+                <select
+                  value={activeResponse.selectedModel}
+                  onChange={(e) =>
+                    updateStudy((s) => ({
+                      ...s,
+                      responses: s.responses.map((r) =>
+                        r.id === activeResponse.id
+                          ? { ...r, selectedModel: e.target.value as DoeModelOrder, excludedTerms: [] }
+                          : r
+                      ),
+                    }))
+                  }
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-mono text-amber-300"
+                  title="Polynomial model order"
+                >
+                  {MODEL_ORDERS.filter((m) => (isMix ? m.value !== 'MEAN' && m.value !== 'QUADRATIC' : m.value !== 'SPECIAL_CUBIC')).map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={activeResponse.transform}
+                  onChange={(e) =>
+                    updateStudy((s) => ({
+                      ...s,
+                      responses: s.responses.map((r) =>
+                        r.id === activeResponse.id ? { ...r, transform: e.target.value as DoeTransform } : r
+                      ),
+                    }))
+                  }
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-mono text-cyan-300"
+                  title="Response power transformation (Box–Cox)"
+                >
+                  {TRANSFORMS.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {/* 9-Tab Navigation */}
+          <div className="flex flex-wrap gap-1.5">
+            {([
+              ['fit', 'Fit & Eval', BarChart3],
+              ['anova', 'ANOVA & Eq.', FlaskConical],
+              ['effects', 'Effects', Activity],
+              ['diag', 'Diagnostics (6)', TrendingUp],
+              ['interact', '1F & Interact.', Sliders],
+              ['contour', '2D Contour', Grid],
+              ['surface3d', '3D Surface', Layers],
+              ['overlay', 'Design Space', Target],
+              ['optimize', 'Optimize & Confirm', Sparkles],
+            ] as Array<[RightTab, string, React.FC<{ className?: string }>]>).map(([id, label, Icon]) => (
               <button
                 key={id}
-                type="button"
-                onClick={() => setStep(id)}
-                className={`px-1.5 py-1.5 text-[8.5px] border font-semibold ${
-                  step === id ? 'border-[#F5A623] bg-[#F5A623] text-[#101316]' : 'border-[#263340] bg-[#0b131b] text-[#b4c4d4] hover:border-[#F5A623]/60'
+                onClick={() => setRightTab(id)}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono flex items-center gap-1.5 border transition ${
+                  rightTab === id
+                    ? 'bg-[#F5A623]/15 border-[#F5A623]/60 text-[#F5A623]'
+                    : 'bg-[#0C131A] border-slate-800 text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {lbl}
+                <Icon className="w-3.5 h-3.5" />
+                {label}
               </button>
             ))}
           </div>
 
-          <div className="ws-panel p-2.5 space-y-2.5">
-            {step === 'factors' && (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[8.5px] text-[#F5A623] font-bold uppercase">Factors (CMAs / CPPs)</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const code = String.fromCharCode(65 + study.factors.length);
-                      updateStudy((s) => ({
-                        ...s,
-                        factors: [...s.factors, { id: `f-${Date.now()}`, code, name: `Factor ${code}`, unit: 'u', low: 0, high: 10, type: isMixture ? 'MIXTURE' : 'NUMERIC' }],
-                      }), false);
-                    }}
-                    className="px-1.5 py-0.5 border border-cyan-500/40 text-cyan-300 text-[7.5px] flex items-center gap-0.5"
-                  >
-                    <Plus className="w-2.5 h-2.5" /> Factor
-                  </button>
-                </div>
-                <div className="space-y-1">
-                  {study.factors.map((f) => (
-                    <div key={f.id} className="grid grid-cols-12 gap-1 items-center text-[8px]">
-                      <span className="col-span-1 text-[#F5A623] font-bold">{f.code}</span>
-                      <input value={f.name} onChange={(e) => updateStudy((s) => ({ ...s, factors: s.factors.map((x) => x.id === f.id ? { ...x, name: e.target.value } : x) }), false)} className="col-span-4 px-1 py-0.5 bg-[#0a0f14] border border-[#263340]" />
-                      <input type="number" step="any" value={f.low} onChange={(e) => updateStudy((s) => ({ ...s, factors: s.factors.map((x) => x.id === f.id ? { ...x, low: Number(e.target.value) } : x) }), false)} className="col-span-2 px-1 py-0.5 bg-[#0a0f14] border border-[#263340]" title="Low (-1)" />
-                      <input type="number" step="any" value={f.high} onChange={(e) => updateStudy((s) => ({ ...s, factors: s.factors.map((x) => x.id === f.id ? { ...x, high: Number(e.target.value) } : x) }), false)} className="col-span-2 px-1 py-0.5 bg-[#0a0f14] border border-[#263340]" title="High (+1)" />
-                      <input value={f.unit} onChange={(e) => updateStudy((s) => ({ ...s, factors: s.factors.map((x) => x.id === f.id ? { ...x, unit: e.target.value } : x) }), false)} className="col-span-2 px-1 py-0.5 bg-[#0a0f14] border border-[#263340]" title="Unit" />
-                      {study.factors.length > 2 && (
-                        <button type="button" onClick={() => updateStudy((s) => ({ ...s, factors: s.factors.filter((x) => x.id !== f.id) }), false)} className="col-span-1 text-[#788b9e] hover:text-rose-400">
-                          <Trash2 className="w-2.5 h-2.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {isMixture && !mixCheck.valid && (
-                  <div className="p-1.5 border border-amber-500/50 bg-amber-950/30 text-amber-200 text-[7.5px] space-y-0.5">
-                    {mixCheck.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
+          {/* TAB CONTENT PANEL */}
+          <div className="bg-[#0C131A] border border-slate-800 rounded-xl p-4 min-h-[460px]">
+            {/* 1. FIT & EVAL */}
+            {rightTab === 'fit' && activeAnalysis && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-xs font-mono uppercase text-amber-300 mb-2">Model Fit Summary (with AICc & BIC)</h3>
+                  <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                    <table className="w-full text-xs font-mono">
+                      <thead className="bg-slate-900 text-slate-400 text-[10px]">
+                        <tr>
+                          <th className="px-2.5 py-1.5 text-left">Source</th>
+                          <th className="px-2 py-1.5 text-right">df</th>
+                          <th className="px-2 py-1.5 text-right">Std. Dev.</th>
+                          <th className="px-2 py-1.5 text-right">R²</th>
+                          <th className="px-2 py-1.5 text-right">Adj R²</th>
+                          <th className="px-2 py-1.5 text-right">Pred R²</th>
+                          <th className="px-2 py-1.5 text-right">AICc</th>
+                          <th className="px-2 py-1.5 text-right">BIC</th>
+                          <th className="px-2 py-1.5 text-right">LOF p</th>
+                          <th className="px-2 py-1.5 text-center">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activeAnalysis.fitSummary.map((row) => (
+                          <tr
+                            key={row.order}
+                            className={`border-t border-slate-800/70 ${
+                              row.recommended ? 'bg-emerald-500/10' : ''
+                            }`}
+                          >
+                            <td className="px-2.5 py-1.5 font-semibold">{row.label}</td>
+                            <td className="px-2 py-1.5 text-right">{row.dfResid}</td>
+                            <td className="px-2 py-1.5 text-right">{fmt(row.stdDev, 3)}</td>
+                            <td className="px-2 py-1.5 text-right">{fmt(row.r2, 4)}</td>
+                            <td className="px-2 py-1.5 text-right">{fmt(row.adjR2, 4)}</td>
+                            <td className="px-2 py-1.5 text-right">{fmt(row.predR2, 4)}</td>
+                            <td className="px-2 py-1.5 text-right">{fmt(row.aicc, 1)}</td>
+                            <td className="px-2 py-1.5 text-right">{fmt(row.bic, 1)}</td>
+                            <td className="px-2 py-1.5 text-right">{row.lofPValue != null ? fmt(row.lofPValue, 3) : '—'}</td>
+                            <td className="px-2 py-1.5 text-center text-[10px]">
+                              {row.recommended ? (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">Suggested</span>
+                              ) : row.aliased ? (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">Aliased</span>
+                              ) : (
+                                <span className="text-slate-500">Valid</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                )}
-
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[8.5px] text-[#F5A623] font-bold uppercase">Responses (CQAs)</span>
-                  <button
-                    type="button"
-                    onClick={() => updateStudy((s) => ({
-                      ...s,
-                      responses: [...s.responses, { id: `r-${Date.now()}`, name: `Resp ${s.responses.length + 1}`, unit: '%', goal: 'MAXIMIZE', lowerLimit: 0, upperLimit: 100, weight: 1, importance: 3, transform: 'NONE', selectedModel: 'QUADRATIC', excludedTerms: [] }],
-                    }), false)}
-                    className="px-1.5 py-0.5 border border-cyan-500/40 text-cyan-300 text-[7.5px] flex items-center gap-0.5"
-                  >
-                    <Plus className="w-2.5 h-2.5" /> Response
-                  </button>
                 </div>
-                <div className="space-y-1">
-                  {study.responses.map((r) => (
-                    <div key={r.id} className="grid grid-cols-12 gap-1 items-center text-[8px]">
-                      <input value={r.name} onChange={(e) => updateStudy((s) => ({ ...s, responses: s.responses.map((x) => x.id === r.id ? { ...x, name: e.target.value } : x) }), false)} className="col-span-4 px-1 py-0.5 bg-[#0a0f14] border border-[#263340]" />
-                      <select value={r.goal} onChange={(e) => updateStudy((s) => ({ ...s, responses: s.responses.map((x) => x.id === r.id ? { ...x, goal: e.target.value as OptimizationGoal } : x) }))} className="col-span-3 px-1 py-0.5 bg-[#0a0f14] border border-[#263340] text-[#F5A623]">
-                        <option value="MAXIMIZE">Max</option>
-                        <option value="MINIMIZE">Min</option>
-                        <option value="TARGET">Target</option>
-                        <option value="IN_RANGE">Range</option>
-                      </select>
-                      <input type="number" step="any" value={r.lowerLimit} onChange={(e) => updateStudy((s) => ({ ...s, responses: s.responses.map((x) => x.id === r.id ? { ...x, lowerLimit: Number(e.target.value) } : x) }))} className="col-span-2 px-1 py-0.5 bg-[#0a0f14] border border-[#263340]" title="Lower" />
-                      <input type="number" step="any" value={r.upperLimit} onChange={(e) => updateStudy((s) => ({ ...s, responses: s.responses.map((x) => x.id === r.id ? { ...x, upperLimit: Number(e.target.value) } : x) }))} className="col-span-2 px-1 py-0.5 bg-[#0a0f14] border border-[#263340]" title="Upper" />
-                      <span className="col-span-1 text-[7px] text-[#788b9e]">{r.unit}</span>
+
+                {/* Power + FDS + Correlation Matrix */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* FDS Curve */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-[11px] font-mono text-cyan-300">FDS Curve (Fraction of Design Space)</span>
+                      <span className="text-[10px] font-mono text-slate-400">I-Eff {activeStudy.evaluation.iEfficiency}%</span>
                     </div>
-                  ))}
+                    <svg viewBox="0 0 280 150" className="w-full h-36">
+                      <rect x="34" y="10" width="234" height="114" fill="#07131A" stroke="#1E293B" />
+                      {[0, 0.25, 0.5, 0.75, 1].map((g) => (
+                        <line key={g} x1={34 + g * 234} y1={10} x2={34 + g * 234} y2={124} stroke="#1E293B" strokeDasharray="2,2" />
+                      ))}
+                      {(() => {
+                        const pts = activeStudy.evaluation.fdsCurve;
+                        if (!pts.length) return null;
+                        const maxY = Math.max(1.2, ...pts.map((p) => p.sePred)) * 1.1;
+                        const d = pts
+                          .map((p, i) => `${i === 0 ? 'M' : 'L'} ${34 + p.fraction * 234} ${124 - (p.sePred / maxY) * 108}`)
+                          .join(' ');
+                        return (
+                          <>
+                            <path d={d} fill="none" stroke="#F5A623" strokeWidth="2.5" />
+                            {pts.map((p, i) => (
+                              <circle key={i} cx={34 + p.fraction * 234} cy={124 - (p.sePred / maxY) * 108} r="3" fill="#22D3EE" />
+                            ))}
+                            <text x="6" y="20" fill="#94A3B8" fontSize="8">{maxY.toFixed(1)}</text>
+                            <text x="12" y="124" fill="#94A3B8" fontSize="8">0</text>
+                          </>
+                        );
+                      })()}
+                      <text x="120" y="140" fill="#94A3B8" fontSize="9">Fraction of Design Space</text>
+                    </svg>
+                  </div>
+
+                  {/* Pearson Term Correlation Heatmap */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-[11px] font-mono text-amber-300">Term Correlation Heatmap (|r|)</span>
+                      <span className="text-[10px] font-mono text-slate-400">Max VIF {activeStudy.evaluation.maxVif}</span>
+                    </div>
+                    <div className="overflow-auto">
+                      <table className="w-full text-[9px] font-mono text-center">
+                        <thead>
+                          <tr>
+                            <th />
+                            {activeStudy.evaluation.termCorrelation.terms.map((t) => (
+                              <th key={t} className="p-1 text-slate-400">{t}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeStudy.evaluation.termCorrelation.terms.map((rowT, ri) => (
+                            <tr key={rowT}>
+                              <td className="p-1 text-slate-400 font-semibold">{rowT}</td>
+                              {activeStudy.evaluation.termCorrelation.matrix[ri].map((val, ci) => {
+                                const abs = Math.abs(val);
+                                const bg =
+                                  ri === ci
+                                    ? 'bg-cyan-900/60 text-cyan-200'
+                                    : abs < 0.1
+                                      ? 'bg-emerald-900/30 text-emerald-300'
+                                      : abs < 0.4
+                                        ? 'bg-amber-900/40 text-amber-200'
+                                        : 'bg-rose-900/50 text-rose-200';
+                                return (
+                                  <td key={ci} className={`p-1 border border-slate-900 ${bg}`}>
+                                    {val.toFixed(2)}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
 
-            {step === 'design' && (
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-1.5 text-[8.5px]">
-                  <div>
-                    <label className="text-[7.5px] text-[#788b9e] block mb-0.5">DESIGN FAMILY</label>
-                    <select value={study.designFamily} onChange={(e) => updateStudy((s) => ({ ...s, designFamily: e.target.value as DoeDesignFamily }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#e4ebf2]">
-                      <option value="BOX_BEHNKEN">Box–Behnken (RSM, 3-level)</option>
-                      <option value="CCD">Central Composite (CCD)</option>
-                      <option value="FULL_FACTORIAL">Full Factorial (2^k)</option>
-                      <option value="FRACTIONAL_FACTORIAL">Fractional Factorial</option>
-                      <option value="SIMPLEX_CENTROID">Simplex-Centroid (Mixture)</option>
-                      <option value="SIMPLEX_LATTICE">Simplex-Lattice (Mixture)</option>
-                      <option value="D_OPTIMAL">D-Optimal (Custom)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[7.5px] text-[#788b9e] block mb-0.5">CENTER REPLICATES</label>
-                    <input type="number" min={0} max={10} value={study.centerPoints} onChange={(e) => updateStudy((s) => ({ ...s, centerPoints: Number(e.target.value) }), false)} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340]" />
-                  </div>
-                  {study.designFamily === 'CCD' && (
-                    <div className="col-span-2">
-                      <label className="text-[7.5px] text-[#788b9e] block mb-0.5">CCD AXIAL ALPHA (α)</label>
-                      <select value={study.ccdAlphaType} onChange={(e) => updateStudy((s) => ({ ...s, ccdAlphaType: e.target.value as CcdAlphaType }))} className="w-full px-1.5 py-1 bg-[#0a0f14] border border-[#263340] text-[#F5A623]">
-                        <option value="rotatable">Rotatable (nf^¼)</option>
-                        <option value="face">Face-Centered (α = 1.0)</option>
-                        <option value="spherical">Spherical (√k)</option>
-                        <option value="orthogonal">Orthogonal</option>
-                        <option value="practical">Practical (k^¼)</option>
-                      </select>
-                    </div>
-                  )}
-                </div>
-
-                <button type="button" onClick={handleRegenerateDesign} className="w-full py-1.5 bg-[#F5A623] text-[#101316] font-bold text-[8.5px]">
-                  Generate Randomized Run Sheet
-                </button>
-
-                {/* Pre-Run Design Evaluation */}
-                <div className="border border-[#223240] bg-[#070e14] p-2 space-y-1 text-[8px]">
-                  <div className="text-cyan-300 font-bold uppercase">Pre-Run Design Evaluation</div>
-                  <div className="grid grid-cols-3 gap-1">
-                    <div><span className="text-[#788b9e]">Runs:</span> <strong>{study.evaluation.nRuns}</strong></div>
-                    <div><span className="text-[#788b9e]">Avg Power:</span> <strong className={study.evaluation.avgPowerPct >= 80 ? 'text-emerald-300' : 'text-amber-300'}>{study.evaluation.avgPowerPct}%</strong></div>
-                    <div><span className="text-[#788b9e]">D-Eff:</span> <strong>{study.evaluation.dEfficiency}%</strong></div>
-                  </div>
-                  {study.evaluation.aliasNotes.map((n, i) => <div key={i} className="text-[#9eb0c2]">• {n}</div>)}
-                </div>
-              </div>
-            )}
-
-            {step === 'runs' && (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-1 text-[8px]">
-                  <div className="flex gap-1">
-                    <button type="button" onClick={() => setSortBy(sortBy === 'runOrder' ? 'stdOrder' : 'runOrder')} className="px-1.5 py-0.5 border border-[#2d4052] text-[#c7d4e2]">
-                      Sort: {sortBy === 'runOrder' ? 'Run' : 'Std'}
-                    </button>
-                    <button type="button" onClick={() => setViewCoded((v) => !v)} className="px-1.5 py-0.5 border border-[#2d4052] text-cyan-300">
-                      {viewCoded ? 'Coded' : 'Actual'}
-                    </button>
-                    <button type="button" onClick={() => setShowCsv((v) => !v)} className="px-1.5 py-0.5 border border-emerald-500/40 text-emerald-300 flex items-center gap-0.5">
-                      <Upload className="w-2.5 h-2.5" /> CSV
-                    </button>
-                  </div>
+            {/* 2. ANOVA & EQUATIONS */}
+            {rightTab === 'anova' && activeAnalysis && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-mono uppercase text-amber-300">Analysis of Variance (Partial Sum of Squares — Type III)</h3>
                   <button
-                    type="button"
-                    onClick={() => updateStudy((s) => s, true)}
-                    className="px-2 py-0.5 bg-[#F5A623] text-[#101316] font-bold flex items-center gap-1"
+                    onClick={runBackwardElimination}
+                    className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-[11px] font-mono flex items-center gap-1"
+                    title="Automatically remove non-significant terms (p > 0.10) while strictly keeping hierarchy"
                   >
-                    <Play className="w-2.5 h-2.5" /> Analyze
+                    <Sparkles className="w-3 h-3" /> Auto-Reduce (p &gt; 0.10)
                   </button>
                 </div>
-
-                {showCsv && (
-                  <div className="space-y-1 p-1.5 border border-emerald-500/40 bg-[#070e14]">
-                    <textarea
-                      rows={3}
-                      placeholder="Paste CSV/TSV with header row (Factors first, then Responses)…"
-                      value={csvText}
-                      onChange={(e) => setCsvText(e.target.value)}
-                      className="w-full p-1 bg-[#0a0f14] border border-[#263340] text-[8px]"
-                    />
-                    <button type="button" onClick={handleImportCsv} className="px-2 py-0.5 bg-emerald-500 text-[#071014] font-bold text-[8px]">Import Runs</button>
-                  </div>
-                )}
-
-                <div className="border border-[#223240] bg-[#070e14] max-h-[340px] overflow-auto">
-                  <table className="w-full text-left text-[7.5px]">
-                    <thead className="bg-[#0e1620] text-[#788b9e] sticky top-0">
+                <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                  <table className="w-full text-xs font-mono">
+                    <thead className="bg-slate-900 text-slate-400 text-[10px]">
                       <tr>
-                        <th className="p-1">Run</th>
-                        <th className="p-1">Type</th>
-                        {study.factors.map((f) => <th key={f.code} className="p-1 text-right">{f.code}</th>)}
-                        {study.responses.map((r) => <th key={r.id} className="p-1 text-right text-[#F5A623]">{r.name.slice(0, 7)}</th>)}
+                        <th className="px-2.5 py-1.5 text-left">Source</th>
+                        <th className="px-2 py-1.5 text-right">Sum of Squares</th>
+                        <th className="px-2 py-1.5 text-right">df</th>
+                        <th className="px-2 py-1.5 text-right">Mean Square</th>
+                        <th className="px-2 py-1.5 text-right">F-value</th>
+                        <th className="px-2 py-1.5 text-right">p-value</th>
+                        <th className="px-2 py-1.5 text-center">Sig.</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {sortedRuns.map((run) => (
-                        <tr key={run.stdOrder} className={`border-t border-[#1b2733] ${run.disabled ? 'opacity-40 line-through' : ''}`}>
-                          <td className="p-1">
-                            <button
-                              type="button"
-                              onClick={() => updateStudy((s) => ({ ...s, runs: s.runs.map((x) => x.stdOrder === run.stdOrder ? { ...x, disabled: !x.disabled } : x) }))}
-                              title="Click to toggle include/exclude run"
-                              className="text-cyan-300 font-bold"
-                            >
-                              {run.runOrder}
-                            </button>
+                      {activeAnalysis.anova.map((row, idx) => (
+                        <tr key={idx} className="border-t border-slate-800/70">
+                          <td className="px-2.5 py-1.5 whitespace-pre">{row.source}</td>
+                          <td className="px-2 py-1.5 text-right">{fmt(row.ss, 3)}</td>
+                          <td className="px-2 py-1.5 text-right">{row.df}</td>
+                          <td className="px-2 py-1.5 text-right">{fmt(row.ms, 3)}</td>
+                          <td className="px-2 py-1.5 text-right">{row.fValue != null ? fmt(row.fValue, 2) : '—'}</td>
+                          <td className="px-2 py-1.5 text-right">{row.pValue != null ? fmt(row.pValue, 4) : '—'}</td>
+                          <td className="px-2 py-1.5 text-center text-[10px]">
+                            {row.significant ? (
+                              <span className="text-emerald-400 font-semibold">sig</span>
+                            ) : (
+                              <span className="text-slate-500">ns</span>
+                            )}
                           </td>
-                          <td className="p-1 text-[#788b9e]">{run.pointType.slice(0, 4)}</td>
-                          {study.factors.map((f) => (
-                            <td key={f.code} className="p-1 text-right">
-                              {viewCoded ? (run.coded[f.code] ?? 0).toFixed(2) : (run.actual[f.code] ?? 0)}
-                            </td>
-                          ))}
-                          {study.responses.map((r) => (
-                            <td key={r.id} className="p-0.5 text-right">
-                              <input
-                                type="number"
-                                step="any"
-                                value={run.responses[r.id] ?? ''}
-                                onChange={(e) => {
-                                  const val = e.target.value === '' ? null : Number(e.target.value);
-                                  updateStudy((s) => ({
-                                    ...s,
-                                    runs: s.runs.map((x) => x.stdOrder === run.stdOrder ? { ...x, responses: { ...x.responses, [r.id]: val } } : x),
-                                  }), false);
-                                }}
-                                className="w-[46px] px-0.5 py-0.5 bg-[#0a0f14] border border-[#263340] text-right text-[#e4ebf2]"
-                              />
-                            </td>
-                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Final Equations */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-[11px]">
+                  <div className="bg-[#0B2A30]/40 border border-cyan-900/60 rounded-lg p-3">
+                    <div className="text-[10px] text-cyan-300 uppercase mb-1">Final Equation in Coded Factors</div>
+                    <div className="text-slate-200 break-words leading-relaxed">{activeAnalysis.codedEquation}</div>
+                  </div>
+                  <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
+                    <div className="text-[10px] text-amber-300 uppercase mb-1">Final Equation in Actual Factors</div>
+                    <div className="text-slate-200 break-words leading-relaxed">{activeAnalysis.actualEquation}</div>
+                  </div>
+                </div>
+
+                {/* Coefficients */}
+                <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                  <table className="w-full text-[11px] font-mono">
+                    <thead className="bg-slate-900 text-slate-400 text-[10px]">
+                      <tr>
+                        <th className="px-2 py-1 text-left">Term</th>
+                        <th className="px-2 py-1 text-right">Est.</th>
+                        <th className="px-2 py-1 text-right">SE</th>
+                        <th className="px-2 py-1 text-right">t</th>
+                        <th className="px-2 py-1 text-right">p</th>
+                        <th className="px-2 py-1 text-right">95% CI Low</th>
+                        <th className="px-2 py-1 text-right">95% CI High</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeAnalysis.coefficients.map((c) => (
+                        <tr key={c.term} className="border-t border-slate-800/70">
+                          <td className="px-2 py-1 font-semibold text-amber-200">{c.term}</td>
+                          <td className="px-2 py-1 text-right">{fmt(c.estimateCoded, 4)}</td>
+                          <td className="px-2 py-1 text-right">{fmt(c.se, 4)}</td>
+                          <td className="px-2 py-1 text-right">{fmt(c.tValue, 2)}</td>
+                          <td className={`px-2 py-1 text-right ${c.pValue < 0.05 ? 'text-emerald-300' : 'text-slate-400'}`}>
+                            {fmt(c.pValue, 4)}
+                          </td>
+                          <td className="px-2 py-1 text-right">{fmt(c.ciLow, 4)}</td>
+                          <td className="px-2 py-1 text-right">{fmt(c.ciHigh, 4)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -510,558 +1434,576 @@ export const Module7DoeWorkbench: React.FC<Module7DoeWorkbenchProps> = ({
                 </div>
               </div>
             )}
-          </div>
-        </div>
 
-        {/* RIGHT: Pinned KPI + 8-Tab Statistical & QbD Inspector */}
-        <div className="xl:col-span-7 space-y-2 font-mono">
-          {/* Response Selector & #0B2A30 KPI Strip */}
-          <div className="p-2.5 border border-[#1d545e] bg-[#0B2A30] space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1 items-center">
-                <span className="text-[7.5px] text-[#83bcc6] uppercase mr-1">Response:</span>
-                {study.responses.map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => setActiveRespId(r.id)}
-                    className={`px-2 py-0.5 text-[8px] border ${
-                      r.id === activeResp?.id ? 'border-[#F5A623] bg-[#F5A623]/20 text-[#F5A623] font-bold' : 'border-[#255b66] text-[#c7e6ec]'
-                    }`}
-                  >
-                    {r.name} ({r.unit})
-                  </button>
-                ))}
+            {/* 3. EFFECTS (HALF-NORMAL + PARETO) */}
+            {rightTab === 'effects' && activeAnalysis && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono text-amber-300 uppercase">Pareto Chart of Standardized |t| Effects (Click term to toggle)</span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    Excluded: {activeResponse?.excludedTerms.length ? activeResponse.excludedTerms.join(', ') : 'None'}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {activeAnalysis.effects.map((ef) => {
+                    const maxT = Math.max(3, ...activeAnalysis.effects.map((e) => e.tValue));
+                    const w = Math.min(100, (ef.tValue / maxT) * 100);
+                    return (
+                      <button
+                        key={ef.term}
+                        onClick={() => toggleEffectTerm(ef.term)}
+                        className="w-full flex items-center gap-2 text-left group"
+                        title={`Click to exclude/include ${ef.term} (p = ${ef.pValue})`}
+                      >
+                        <span className="w-16 text-[11px] font-mono text-slate-300 group-hover:text-amber-300">{ef.term}</span>
+                        <div className="flex-1 h-5 bg-slate-950 border border-slate-800 rounded overflow-hidden relative">
+                          <div
+                            style={{ width: `${w}%` }}
+                            className={`h-full transition-all ${ef.positive ? 'bg-amber-500/80' : 'bg-cyan-500/80'}`}
+                          />
+                        </div>
+                        <span className="w-14 text-right text-[11px] font-mono text-slate-300">|t|={fmt(ef.tValue, 2)}</span>
+                        <span className={`w-12 text-right text-[10px] font-mono ${ef.selected ? 'text-emerald-400' : 'text-slate-500'}`}>
+                          {ef.selected ? 'SIG' : 'ns'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-4 text-[10px] font-mono text-slate-400 pt-2 border-t border-slate-800">
+                  <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-amber-500/80 rounded-sm inline-block" /> Positive Effect</span>
+                  <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-cyan-500/80 rounded-sm inline-block" /> Negative Effect</span>
+                </div>
               </div>
-              {activeResp && (
-                <div className="flex gap-1 text-[7.5px]">
-                  <select
-                    value={activeResp.transform}
-                    onChange={(e) => updateStudy((s) => ({ ...s, responses: s.responses.map((x) => x.id === activeResp.id ? { ...x, transform: e.target.value as DoeTransform } : x) }))}
-                    className="px-1 py-0.5 bg-[#071c21] border border-[#255b66] text-cyan-200"
-                    title="Response Transform"
+            )}
+
+            {/* 4. DIAGNOSTICS (6) */}
+            {rightTab === 'diag' && activeAnalysis && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {/* Normal % Probability Plot */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[10px] font-mono text-cyan-300 mb-1">Normal % Probability of Studentized Residuals</div>
+                    <svg viewBox="0 0 240 130" className="w-full h-32">
+                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
+                      {(() => {
+                        const sorted = [...activeAnalysis.diagnostics].sort((a, b) => a.studentizedResid - b.studentizedResid);
+                        const xs = sorted.map((d) => d.studentizedResid);
+                        const xMin = Math.min(-2.5, ...xs);
+                        const xMax = Math.max(2.5, ...xs);
+                        return (
+                          <>
+                            <line x1={28} y1={112} x2={230} y2={8} stroke="#475569" strokeDasharray="3,3" />
+                            {sorted.map((d, i) => {
+                              const p = (i + 0.5) / Math.max(1, sorted.length);
+                              const z = normalQuantile(p);
+                              const cx = 28 + ((d.studentizedResid - xMin) / Math.max(0.1, xMax - xMin)) * 202;
+                              const cy = 60 - z * 18;
+                              return (
+                                <circle key={i} cx={cx} cy={Math.max(10, Math.min(110, cy))} r="3" fill={d.flagged ? '#F43F5E' : '#F5A623'} />
+                              );
+                            })}
+                          </>
+                        );
+                      })()}
+                    </svg>
+                  </div>
+
+                  {/* Predicted vs Actual */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[10px] font-mono text-emerald-300 mb-1">Predicted vs. Actual</div>
+                    <svg viewBox="0 0 240 130" className="w-full h-32">
+                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
+                      <line x1={28} y1={112} x2={230} y2={8} stroke="#34D399" strokeOpacity="0.4" strokeDasharray="3,3" />
+                      {(() => {
+                        const vals = activeAnalysis.diagnostics.flatMap((d) => [d.actual, d.predicted]);
+                        const lo = Math.min(...vals);
+                        const hi = Math.max(...vals);
+                        const span = Math.max(1e-5, hi - lo);
+                        return activeAnalysis.diagnostics.map((d, i) => (
+                          <circle
+                            key={i}
+                            cx={28 + ((d.actual - lo) / span) * 202}
+                            cy={112 - ((d.predicted - lo) / span) * 104}
+                            r="3"
+                            fill="#22D3EE"
+                          />
+                        ));
+                      })()}
+                    </svg>
+                  </div>
+
+                  {/* Residuals vs Run Order */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[10px] font-mono text-amber-300 mb-1">Residuals vs. Run Order (±3σ limits)</div>
+                    <svg viewBox="0 0 240 130" className="w-full h-32">
+                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
+                      <line x1={28} y1={60} x2={230} y2={60} stroke="#475569" />
+                      <line x1={28} y1={22} x2={230} y2={22} stroke="#F43F5E" strokeOpacity="0.5" strokeDasharray="3,3" />
+                      <line x1={28} y1={98} x2={230} y2={98} stroke="#F43F5E" strokeOpacity="0.5" strokeDasharray="3,3" />
+                      {(() => {
+                        const byRun = [...activeAnalysis.diagnostics].sort((a, b) => a.runOrder - b.runOrder);
+                        const maxR = Math.max(3.2, ...byRun.map((d) => Math.abs(d.studentizedResid)));
+                        return byRun.map((d, i) => {
+                          const cx = 32 + (i / Math.max(1, byRun.length - 1)) * 194;
+                          const cy = 60 - (d.studentizedResid / maxR) * 48;
+                          return <circle key={i} cx={cx} cy={cy} r="3" fill={d.flagged ? '#F43F5E' : '#F5A623'} />;
+                        });
+                      })()}
+                    </svg>
+                  </div>
+
+                  {/* Box-Cox Plot */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
+                    <div className="flex justify-between text-[10px] font-mono mb-1">
+                      <span className="text-purple-300">Box–Cox Power Plot (λ)</span>
+                      <span className="text-slate-400">Best λ = {fmt(activeAnalysis.boxCoxBestLambda, 2)}</span>
+                    </div>
+                    <svg viewBox="0 0 240 130" className="w-full h-32">
+                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
+                      {(() => {
+                        const pts = activeAnalysis.boxCoxCurve;
+                        if (!pts.length) return null;
+                        const ys = pts.map((p) => p.lnSse);
+                        const lo = Math.min(...ys);
+                        const hi = Math.max(...ys);
+                        const span = Math.max(1e-5, hi - lo);
+                        const d = pts
+                          .map((p, i) => `${i === 0 ? 'M' : 'L'} ${28 + (i / Math.max(1, pts.length - 1)) * 202} ${108 - ((p.lnSse - lo) / span) * 92}`)
+                          .join(' ');
+                        return <path d={d} fill="none" stroke="#C084FC" strokeWidth="2" />;
+                      })()}
+                    </svg>
+                  </div>
+                </div>
+                <div className="text-[11px] font-mono text-slate-300 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
+                  Box–Cox Recommendation: <span className="text-cyan-300">{activeAnalysis.boxCoxRecommendation}</span>
+                  {' · '}Cook's D Threshold: <span className="text-amber-300">{activeAnalysis.cooksThreshold}</span>
+                  {' · '}Leverage Threshold: <span className="text-amber-300">{activeAnalysis.leverageThreshold}</span>
+                </div>
+              </div>
+            )}
+
+            {/* 5. 1F & INTERACTION PLOTS */}
+            {rightTab === 'interact' && activeAnalysis && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap gap-3 text-xs font-mono">
+                  <label className="flex items-center gap-1.5 text-slate-400">
+                    Factor X
+                    <select
+                      value={safeX}
+                      onChange={(e) => setXFactor(e.target.value)}
+                      className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-amber-300"
+                    >
+                      {activeStudy.factors.map((f) => (
+                        <option key={f.code} value={f.code}>{f.code}: {f.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-slate-400">
+                    Factor Y
+                    <select
+                      value={safeY}
+                      onChange={(e) => setYFactor(e.target.value)}
+                      className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-cyan-300"
+                    >
+                      {activeStudy.factors.map((f) => (
+                        <option key={f.code} value={f.code}>{f.code}: {f.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* One-Factor Effect Plot */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                    <div className="text-[11px] font-mono text-amber-300 mb-2">One-Factor Effect Plot ({safeX})</div>
+                    <svg viewBox="0 0 260 160" className="w-full h-44">
+                      <rect x="34" y="12" width="212" height="122" fill="#07131A" stroke="#1E293B" />
+                      {(() => {
+                        const steps = 16;
+                        const pts = Array.from({ length: steps }, (_, i) => {
+                          const xVal = isMix ? i / (steps - 1) : -1 + (2 * i) / (steps - 1);
+                          const pt = { ...effectiveSlice, [safeX]: xVal };
+                          return { xVal, y: predictResponseValue(activeAnalysis, pt) };
+                        });
+                        const ys = pts.map((p) => p.y);
+                        const lo = Math.min(...ys) * 0.96;
+                        const hi = Math.max(...ys) * 1.04;
+                        const span = Math.max(1e-5, hi - lo);
+                        const d = pts
+                          .map((p, i) => `${i === 0 ? 'M' : 'L'} ${34 + (i / (steps - 1)) * 212} ${134 - ((p.y - lo) / span) * 122}`)
+                          .join(' ');
+                        return (
+                          <>
+                            <path d={d} fill="none" stroke="#F5A623" strokeWidth="2.5" />
+                            <text x="4" y="20" fill="#94A3B8" fontSize="8">{hi.toFixed(1)}</text>
+                            <text x="4" y="134" fill="#94A3B8" fontSize="8">{lo.toFixed(1)}</text>
+                          </>
+                        );
+                      })()}
+                    </svg>
+                  </div>
+
+                  {/* Two-Factor Interaction Plot */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                    <div className="text-[11px] font-mono text-cyan-300 mb-2">
+                      2-Factor Interaction ({safeX} × {safeY} Low/High)
+                    </div>
+                    <svg viewBox="0 0 260 160" className="w-full h-44">
+                      <rect x="34" y="12" width="212" height="122" fill="#07131A" stroke="#1E293B" />
+                      {(() => {
+                        const loY = isMix ? 0.1 : -1;
+                        const hiY = isMix ? 0.6 : 1;
+                        const steps = 12;
+                        const lineLo = Array.from({ length: steps }, (_, i) => {
+                          const xVal = isMix ? i / (steps - 1) : -1 + (2 * i) / (steps - 1);
+                          return predictResponseValue(activeAnalysis, { ...effectiveSlice, [safeX]: xVal, [safeY]: loY });
+                        });
+                        const lineHi = Array.from({ length: steps }, (_, i) => {
+                          const xVal = isMix ? i / (steps - 1) : -1 + (2 * i) / (steps - 1);
+                          return predictResponseValue(activeAnalysis, { ...effectiveSlice, [safeX]: xVal, [safeY]: hiY });
+                        });
+                        const all = [...lineLo, ...lineHi];
+                        const lo = Math.min(...all) * 0.96;
+                        const hi = Math.max(...all) * 1.04;
+                        const span = Math.max(1e-5, hi - lo);
+                        const pathLo = lineLo.map((y, i) => `${i === 0 ? 'M' : 'L'} ${34 + (i / (steps - 1)) * 212} ${134 - ((y - lo) / span) * 122}`).join(' ');
+                        const pathHi = lineHi.map((y, i) => `${i === 0 ? 'M' : 'L'} ${34 + (i / (steps - 1)) * 212} ${134 - ((y - lo) / span) * 122}`).join(' ');
+                        return (
+                          <>
+                            <path d={pathLo} fill="none" stroke="#22D3EE" strokeWidth="2.2" />
+                            <path d={pathHi} fill="none" stroke="#F5A623" strokeWidth="2.2" strokeDasharray="4,2" />
+                            <text x="155" y="24" fill="#22D3EE" fontSize="8">{safeY} Low</text>
+                            <text x="155" y="34" fill="#F5A623" fontSize="8">{safeY} High</text>
+                          </>
+                        );
+                      })()}
+                    </svg>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 6. 2D CONTOUR */}
+            {rightTab === 'contour' && surfaceData && activeResponse && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                  <div className="flex gap-2">
+                    <select value={safeX} onChange={(e) => setXFactor(e.target.value)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-amber-300">
+                      {activeStudy.factors.map((f) => <option key={f.code} value={f.code}>X: {f.code}</option>)}
+                    </select>
+                    <select value={safeY} onChange={(e) => setYFactor(e.target.value)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-cyan-300">
+                      {activeStudy.factors.map((f) => <option key={f.code} value={f.code}>Y: {f.code}</option>)}
+                    </select>
+                    <select value={palette} onChange={(e) => setPalette(e.target.value as DoeColorPalette)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1">
+                      <option value="VIRIDIS">Viridis</option>
+                      <option value="PLASMA">Plasma</option>
+                      <option value="CIVIDIS">Cividis</option>
+                    </select>
+                  </div>
+                  <div className="text-[11px] text-cyan-300">
+                    {hoverInfo
+                      ? `(${safeX}=${fmt(hoverInfo.x, 2)}, ${safeY}=${fmt(hoverInfo.y, 2)}) → ${fmt(hoverInfo.pred, 2)} ${activeResponse.unit}`
+                      : `Range: ${fmt(surfaceData.zMin, 1)} – ${fmt(surfaceData.zMax, 1)} ${activeResponse.unit}`}
+                  </div>
+                </div>
+
+                <svg viewBox="0 0 360 280" className="w-full max-w-[520px] mx-auto block border border-slate-800 rounded-lg bg-[#07131A]">
+                  {surfaceData.zGrid.map((row, yi) =>
+                    row.map((z, xi) => {
+                      const frac = Math.max(0, Math.min(1, (z - surfaceData.zMin) / (surfaceData.zMax - surfaceData.zMin)));
+                      const w = 300 / surfaceData.n;
+                      const h = 220 / surfaceData.n;
+                      return (
+                        <rect
+                          key={`${xi}-${yi}`}
+                          x={40 + xi * w}
+                          y={20 + (surfaceData.n - 1 - yi) * h}
+                          width={w + 0.6}
+                          height={h + 0.6}
+                          fill={mapPaletteColor(frac, palette)}
+                          onMouseEnter={() => {
+                            const xCoded = isMix ? xi / (surfaceData.n - 1) : -1 + (2 * xi) / (surfaceData.n - 1);
+                            const yCoded = isMix ? yi / (surfaceData.n - 1) : -1 + (2 * yi) / (surfaceData.n - 1);
+                            setHoverInfo({ x: xCoded, y: yCoded, pred: z });
+                          }}
+                        />
+                      );
+                    })
+                  )}
+                  <text x="170" y="262" fill="#CBD5E1" fontSize="10" fontFamily="monospace">{safeX}</text>
+                  <text x="12" y="135" fill="#CBD5E1" fontSize="10" fontFamily="monospace">{safeY}</text>
+                </svg>
+              </div>
+            )}
+
+            {/* 7. 3D SURFACE */}
+            {rightTab === 'surface3d' && surfaceData && (
+              <div className="space-y-3">
+                <div className="flex justify-between text-xs font-mono text-slate-400">
+                  <span>Drag canvas to rotate 3D Response Surface ({safeX} × {safeY})</span>
+                  <button
+                    onClick={() => { setRotYaw(0.75); setRotPitch(0.55); }}
+                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1"
                   >
-                    <option value="NONE">Transform: None</option>
-                    <option value="LN">LN (Natural Log)</option>
-                    <option value="SQRT">Square Root</option>
-                    <option value="INVERSE">Inverse (1/Y)</option>
-                    <option value="INVERSE_SQRT">Inv. Sqrt</option>
+                    <RotateCcw className="w-3 h-3" /> Reset
+                  </button>
+                </div>
+                <svg
+                  viewBox="0 0 420 280"
+                  className="w-full max-w-[560px] mx-auto block bg-[#07131A] border border-slate-800 rounded-lg cursor-grab select-none"
+                  onMouseDown={(e) => setDragging({ x: e.clientX, y: e.clientY })}
+                  onMouseMove={(e) => {
+                    if (!dragging) return;
+                    setRotYaw((v) => v + (e.clientX - dragging.x) * 0.01);
+                    setRotPitch((v) => Math.max(0.2, Math.min(1.2, v + (e.clientY - dragging.y) * 0.01)));
+                    setDragging({ x: e.clientX, y: e.clientY });
+                  }}
+                  onMouseUp={() => setDragging(null)}
+                  onMouseLeave={() => setDragging(null)}
+                >
+                  {(() => {
+                    const { n, zGrid, zMin, zMax } = surfaceData;
+                    const proj = (ix: number, iy: number, zVal: number) => {
+                      const x = -1 + (2 * ix) / (n - 1);
+                      const y = -1 + (2 * iy) / (n - 1);
+                      const z = ((zVal - zMin) / (zMax - zMin)) * 1.4 - 0.5;
+                      const rx = x * Math.cos(rotYaw) - y * Math.sin(rotYaw);
+                      const ry = x * Math.sin(rotYaw) + y * Math.cos(rotYaw);
+                      const sy = ry * Math.sin(rotPitch) - z * Math.cos(rotPitch);
+                      return [210 + rx * 95, 165 + sy * 80] as [number, number];
+                    };
+                    const quads: Array<{ depth: number; pts: string; color: string }> = [];
+                    for (let yi = 0; yi < n - 1; yi++) {
+                      for (let xi = 0; xi < n - 1; xi++) {
+                        const p1 = proj(xi, yi, zGrid[yi][xi]);
+                        const p2 = proj(xi + 1, yi, zGrid[yi][xi + 1]);
+                        const p3 = proj(xi + 1, yi + 1, zGrid[yi + 1][xi + 1]);
+                        const p4 = proj(xi, yi + 1, zGrid[yi + 1][xi]);
+                        const avgZ = (zGrid[yi][xi] + zGrid[yi][xi + 1] + zGrid[yi + 1][xi + 1] + zGrid[yi + 1][xi]) / 4;
+                        const frac = (avgZ - zMin) / (zMax - zMin);
+                        const depth = (p1[1] + p2[1] + p3[1] + p4[1]) / 4;
+                        quads.push({
+                          depth,
+                          pts: `${p1[0]},${p1[1]} ${p2[0]},${p2[1]} ${p3[0]},${p3[1]} ${p4[0]},${p4[1]}`,
+                          color: mapPaletteColor(frac, palette),
+                        });
+                      }
+                    }
+                    quads.sort((a, b) => a.depth - b.depth);
+                    return quads.map((q, i) => (
+                      <polygon key={i} points={q.pts} fill={q.color} stroke="#07131A" strokeWidth="0.35" />
+                    ));
+                  })()}
+                </svg>
+              </div>
+            )}
+
+            {/* 8. DESIGN SPACE OVERLAY (SWEET SPOT) */}
+            {rightTab === 'overlay' && overlayResult && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-mono uppercase text-emerald-300">QbD Multi-Response Design Space Overlay (Sweet Spot)</h3>
+                    <p className="text-[11px] text-slate-400">
+                      Bright emerald cells satisfy ALL {activeStudy.responses.length} CQA [Lower, Upper] limits simultaneously.
+                    </p>
+                  </div>
+                  <div className="px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 font-mono text-xs text-emerald-300">
+                    Feasible Space: {overlayResult.feasiblePct}%
+                  </div>
+                </div>
+
+                <div className="flex gap-2 text-xs font-mono">
+                  <select value={safeX} onChange={(e) => setXFactor(e.target.value)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-amber-300">
+                    {activeStudy.factors.map((f) => <option key={f.code} value={f.code}>X: {f.code}</option>)}
                   </select>
-                  <select
-                    value={activeResp.selectedModel}
-                    onChange={(e) => updateStudy((s) => ({ ...s, responses: s.responses.map((x) => x.id === activeResp.id ? { ...x, selectedModel: e.target.value as DoeModelOrder, excludedTerms: [] } : x) }))}
-                    className="px-1 py-0.5 bg-[#071c21] border border-[#255b66] text-[#F5A623]"
-                    title="Model Order"
-                  >
-                    <option value="LINEAR">Model: Linear</option>
-                    <option value="TWO_FI">Model: 2FI</option>
-                    <option value="QUADRATIC">Model: Quadratic</option>
-                    {isMixture && <option value="SPECIAL_CUBIC">Model: Special Cubic</option>}
+                  <select value={safeY} onChange={(e) => setYFactor(e.target.value)} className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-cyan-300">
+                    {activeStudy.factors.map((f) => <option key={f.code} value={f.code}>Y: {f.code}</option>)}
                   </select>
                 </div>
-              )}
-            </div>
 
-            {activeAnalysis && (
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-[8px]">
-                <div><div className="text-[#83bcc6] text-[7px]">R²</div><div className="text-[13px] font-bold text-[#F5A623]">{activeAnalysis.r2.toFixed(3)}</div></div>
-                <div><div className="text-[#83bcc6] text-[7px]">ADJ R²</div><div className="text-[13px] font-bold text-[#e4ebf2]">{activeAnalysis.adjR2.toFixed(3)}</div></div>
-                <div><div className="text-[#83bcc6] text-[7px]">PRED R²</div><div className="text-[13px] font-bold text-cyan-300">{activeAnalysis.predR2.toFixed(3)}</div></div>
-                <div><div className="text-[#83bcc6] text-[7px]">ADEQ. PREC.</div><div className={`text-[13px] font-bold ${activeAnalysis.adeqPrecision >= 4 ? 'text-emerald-300' : 'text-rose-300'}`}>{activeAnalysis.adeqPrecision}</div></div>
-                <div><div className="text-[#83bcc6] text-[7px]">MODEL p</div><div className="text-[11px] font-bold text-emerald-300">{activeAnalysis.modelP != null ? (activeAnalysis.modelP < 0.0001 ? '<0.0001' : activeAnalysis.modelP) : '—'}</div></div>
-                <div><div className="text-[#83bcc6] text-[7px]">LOF p</div><div className={`text-[11px] font-bold ${activeAnalysis.lofP == null || activeAnalysis.lofP >= 0.05 ? 'text-emerald-300' : 'text-rose-300'}`}>{activeAnalysis.lofP ?? '—'}</div></div>
+                <svg viewBox="0 0 360 280" className="w-full max-w-[520px] mx-auto block border border-slate-800 rounded-lg bg-[#07131A]">
+                  {overlayResult.grid.map((row, yi) =>
+                    row.map((ok, xi) => {
+                      const w = 300 / overlayResult.gridSize;
+                      const h = 220 / overlayResult.gridSize;
+                      const d = overlayResult.minDesirabilityGrid[yi][xi];
+                      const fill = ok ? `rgba(16,185,129,${0.35 + d * 0.65})` : '#1E293B';
+                      return (
+                        <rect
+                          key={`${xi}-${yi}`}
+                          x={40 + xi * w}
+                          y={20 + (overlayResult.gridSize - 1 - yi) * h}
+                          width={w + 0.5}
+                          height={h + 0.5}
+                          fill={fill}
+                        />
+                      );
+                    })
+                  )}
+                  <text x="170" y="262" fill="#CBD5E1" fontSize="10" fontFamily="monospace">{safeX}</text>
+                  <text x="12" y="135" fill="#CBD5E1" fontSize="10" fontFamily="monospace">{safeY}</text>
+                </svg>
+              </div>
+            )}
+
+            {/* 9. OPTIMIZE & CONFIRM */}
+            {rightTab === 'optimize' && (
+              <div className="space-y-4">
+                {/* Desirability Ramps */}
+                {topSol && (
+                  <div className="bg-[#0B2A30]/35 border border-cyan-900/50 rounded-xl p-3 space-y-2">
+                    <div className="flex justify-between items-center text-xs font-mono">
+                      <span className="text-amber-300 uppercase">Rank #1 Optimum Desirability Ramps</span>
+                      <span className="text-emerald-300">
+                        D = {fmt(topSol.overallDesirability, 4)} · POE Robustness = {topSol.poeScorePct ?? 100}%
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                      {activeStudy.factors.map((f) => {
+                        const val = topSol.actual[f.code] ?? 0;
+                        const pct = Math.max(0, Math.min(100, ((val - f.low) / Math.max(1e-9, f.high - f.low)) * 100));
+                        return (
+                          <div key={f.code} className="bg-slate-950/70 border border-slate-800 rounded-lg p-2 text-[10px] font-mono">
+                            <div className="flex justify-between text-slate-300 mb-1">
+                              <span>{f.code}: {f.name}</span>
+                              <span className="text-amber-300">{fmt(val, 2)}</span>
+                            </div>
+                            <div className="h-1.5 bg-slate-800 rounded overflow-hidden">
+                              <div className="h-full bg-amber-400" style={{ width: `${pct}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Top Solutions Table */}
+                <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                  <table className="w-full text-[11px] font-mono">
+                    <thead className="bg-slate-900 text-slate-400 text-[10px]">
+                      <tr>
+                        <th className="px-2 py-1.5">#</th>
+                        {activeStudy.factors.map((f) => <th key={f.code} className="px-2 py-1.5 text-right">{f.code}</th>)}
+                        {activeStudy.responses.map((r) => <th key={r.id} className="px-2 py-1.5 text-right text-cyan-300">{r.name.slice(0, 8)}</th>)}
+                        <th className="px-2 py-1.5 text-right text-amber-300">D</th>
+                        <th className="px-2 py-1.5 text-right text-emerald-300">POE%</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeStudy.optimizationSolutions.map((sol) => (
+                        <tr
+                          key={sol.rank}
+                          onClick={() => updateStudy((s) => ({ ...s, confirmationSettings: sol.actual }))}
+                          className="border-t border-slate-800/70 hover:bg-slate-900/70 cursor-pointer"
+                          title="Click to load into Confirmation Gate"
+                        >
+                          <td className="px-2 py-1 text-center font-bold">{sol.rank}</td>
+                          {activeStudy.factors.map((f) => <td key={f.code} className="px-2 py-1 text-right">{fmt(sol.actual[f.code], 2)}</td>)}
+                          {activeStudy.responses.map((r) => <td key={r.id} className="px-2 py-1 text-right">{fmt(sol.predicted[r.id], 2)}</td>)}
+                          <td className="px-2 py-1 text-right text-amber-300 font-semibold">{fmt(sol.overallDesirability, 3)}</td>
+                          <td className="px-2 py-1 text-right text-emerald-300">{sol.poeScorePct ?? '—'}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Confirmation Gate (95% PI Check) */}
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-mono text-emerald-300 uppercase">
+                    <CheckCircle2 className="w-4 h-4" /> Confirmation Gate (95% Prediction Interval)
+                  </div>
+                  <div className="overflow-x-auto border border-slate-800 rounded-lg">
+                    <table className="w-full text-[11px] font-mono">
+                      <thead className="bg-slate-900 text-slate-400 text-[10px]">
+                        <tr>
+                          <th className="px-2 py-1.5 text-left">Response</th>
+                          <th className="px-2 py-1.5 text-right">Pred Mean</th>
+                          <th className="px-2 py-1.5 text-right">95% PI Low</th>
+                          <th className="px-2 py-1.5 text-right">95% PI High</th>
+                          <th className="px-2 py-1.5 text-left">Wet-Lab Obs. (comma-sep)</th>
+                          <th className="px-2 py-1.5 text-center">Gate</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activeStudy.confirmationChecks.map((chk) => (
+                          <tr key={chk.responseId} className="border-t border-slate-800/70">
+                            <td className="px-2 py-1.5 font-semibold">{chk.responseName}</td>
+                            <td className="px-2 py-1.5 text-right">{fmt(chk.predictedMean, 2)}</td>
+                            <td className="px-2 py-1.5 text-right text-slate-400">{fmt(chk.piLow, 2)}</td>
+                            <td className="px-2 py-1.5 text-right text-slate-400">{fmt(chk.piHigh, 2)}</td>
+                            <td className="px-2 py-1.5">
+                              <input
+                                defaultValue={chk.observedValues.join(', ')}
+                                onBlur={(e) => updateObserved(chk.responseId, e.target.value)}
+                                placeholder="e.g. 90.1, 89.4, 91.0"
+                                className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-[11px]"
+                              />
+                            </td>
+                            <td className="px-2 py-1.5 text-center">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                  chk.status === 'PASS'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : chk.status === 'FAIL'
+                                      ? 'bg-rose-500/20 text-rose-300'
+                                      : 'bg-slate-800 text-slate-400'
+                                }`}
+                              >
+                                {chk.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             )}
           </div>
-
-          {activeAnalysis?.warnings?.length ? (
-            <div className="px-2 py-1 border border-amber-500/40 bg-amber-950/25 text-amber-200 text-[7.5px] flex items-start gap-1.5">
-              <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
-              <div>{activeAnalysis.warnings.join(' · ')}</div>
-            </div>
-          ) : null}
-
-          {/* 8-Tab Switcher */}
-          <div className="flex flex-wrap gap-1">
-            {([
-              ['fit', 'Fit Summary'],
-              ['anova', 'ANOVA & Eq.'],
-              ['effects', 'Effects'],
-              ['diagnostics', 'Diagnostics (6)'],
-              ['perturb', 'Perturbation'],
-              ['contour', '2D Contour'],
-              ['surface3d', '3D Surface'],
-              ['optimize', 'Optimize & Confirm'],
-            ] as Array<[M7Tab, string]>).map(([id, lbl]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setTab(id)}
-                className={`px-2 py-1 text-[8px] border ${
-                  tab === id ? 'border-[#F5A623] bg-[#F5A623]/15 text-[#F5A623] font-bold' : 'border-[#263340] bg-[#0a1016] text-[#9eb0c2] hover:border-[#F5A623]/60'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-
-          {/* TAB 1: Fit Summary */}
-          {tab === 'fit' && activeAnalysis && (
-            <div className="ws-panel p-2.5 space-y-2 overflow-x-auto">
-              <div className="text-[9px] text-[#F5A623] font-bold uppercase">Model Order Fit Summary (PRESS / Pred R² / Lack of Fit)</div>
-              <table className="w-full text-left text-[8px]">
-                <thead className="bg-[#0e1620] text-[#788b9e]">
-                  <tr><th className="p-1.5">Model</th><th className="p-1.5 text-right">Terms</th><th className="p-1.5 text-right">Std Dev</th><th className="p-1.5 text-right">R²</th><th className="p-1.5 text-right">Adj R²</th><th className="p-1.5 text-right">Pred R²</th><th className="p-1.5 text-right">PRESS</th><th className="p-1.5 text-right">LOF p</th><th className="p-1.5">Status</th></tr>
-                </thead>
-                <tbody>
-                  {activeAnalysis.fitSummary.map((f) => (
-                    <tr key={f.order} className={`border-t border-[#1b2733] ${f.recommended ? 'bg-emerald-950/25' : ''}`}>
-                      <td className="p-1.5 font-bold">{f.label}</td>
-                      <td className="p-1.5 text-right">{f.termCount}</td>
-                      <td className="p-1.5 text-right">{f.stdDev}</td>
-                      <td className="p-1.5 text-right">{f.r2.toFixed(4)}</td>
-                      <td className="p-1.5 text-right">{f.adjR2.toFixed(4)}</td>
-                      <td className="p-1.5 text-right font-bold text-cyan-300">{f.predR2.toFixed(4)}</td>
-                      <td className="p-1.5 text-right">{f.press}</td>
-                      <td className="p-1.5 text-right">{f.lofPValue ?? '—'}</td>
-                      <td className="p-1.5">
-                        {f.aliased ? <span className="text-rose-300">Aliased</span> : f.recommended ? <span className="text-emerald-300 font-bold">Suggested</span> : <span className="text-[#788b9e]">OK</span>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="text-[8px] text-[#9eb0c2]">
-                Max/Min Ratio: <strong>{activeAnalysis.maxMinRatio}</strong> · Box–Cox Recommendation: <strong className="text-cyan-300">{activeAnalysis.boxCoxRecommendation}</strong>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 2: ANOVA & Equations */}
-          {tab === 'anova' && activeAnalysis && (
-            <div className="ws-panel p-2.5 space-y-2">
-              <div className="text-[9px] text-[#F5A623] font-bold uppercase">ANOVA Table &amp; Model Equations</div>
-              <div className="overflow-x-auto max-h-[220px]">
-                <table className="w-full text-left text-[8px]">
-                  <thead className="bg-[#0e1620] text-[#788b9e] sticky top-0">
-                    <tr><th className="p-1">Source</th><th className="p-1 text-right">SS</th><th className="p-1 text-right">df</th><th className="p-1 text-right">MS</th><th className="p-1 text-right">F</th><th className="p-1 text-right">p-value</th></tr>
-                  </thead>
-                  <tbody>
-                    {activeAnalysis.anova.map((row) => (
-                      <tr key={row.source} className={`border-t border-[#1b2733] ${row.significant ? 'text-[#e4ebf2]' : 'text-[#8ea0b2]'}`}>
-                        <td className="p-1 font-bold">{row.source}</td>
-                        <td className="p-1 text-right">{row.ss}</td>
-                        <td className="p-1 text-right">{row.df}</td>
-                        <td className="p-1 text-right">{row.ms || '—'}</td>
-                        <td className="p-1 text-right">{row.fValue ?? '—'}</td>
-                        <td className={`p-1 text-right font-bold ${row.significant ? 'text-emerald-300' : ''}`}>
-                          {row.pValue != null ? (row.pValue < 0.0001 ? '<0.0001' : row.pValue.toFixed(4)) : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="p-2 border border-[#223240] bg-[#070e14] space-y-1 text-[8px]">
-                <div><span className="text-[#F5A623] font-bold">CODED EQ:</span> <span className="text-[#e4ebf2]">{activeAnalysis.codedEquation}</span></div>
-                <div><span className="text-cyan-300 font-bold">ACTUAL EQ (blocks excluded):</span> <span className="text-[#c7d4e2]">{activeAnalysis.actualEquation}</span></div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: Effects (Half-Normal + Pareto) */}
-          {tab === 'effects' && activeAnalysis && (
-            <div className="ws-panel p-2.5 grid grid-cols-1 md:grid-cols-2 gap-2">
-              <svg viewBox="0 0 260 155" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
-                <text x="130" y="13" textAnchor="middle" fontSize="8" fill="#F5A623">Half-Normal Plot (|Effect|)</text>
-                {(() => {
-                  const effs = [...activeAnalysis.effects].sort((a, b) => a.absEffect - b.absEffect);
-                  const maxE = Math.max(0.1, ...effs.map((e) => e.absEffect));
-                  return effs.map((e, i) => {
-                    const p = 0.5 + ((i + 0.5) / Math.max(1, effs.length)) * 0.48;
-                    const z = normalQuantile(p);
-                    const x = 32 + (e.absEffect / maxE) * 208;
-                    const y = 132 - Math.min(1, z / 2.6) * 106;
-                    return (
-                      <g key={e.term}>
-                        <rect x={x - 3} y={y - 3} width="6" height="6" fill={e.positive ? '#F5A623' : '#38bdf8'} stroke="#0a1016" />
-                        <text x={x} y={y - 5} fontSize="6.5" fill="#e4ebf2" textAnchor="middle">{e.term}</text>
-                      </g>
-                    );
-                  });
-                })()}
-                <text x="130" y="148" textAnchor="middle" fontSize="6.8" fill="#788b9e">Standardized |Effect|</text>
-              </svg>
-
-              <svg viewBox="0 0 260 155" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
-                <text x="130" y="13" textAnchor="middle" fontSize="8" fill="#38bdf8">Pareto Chart (|t-value|)</text>
-                {(() => {
-                  const effs = activeAnalysis.effects.slice(0, 9);
-                  const maxT = Math.max(2.5, ...effs.map((e) => e.tValue));
-                  const bh = Math.min(14, 110 / Math.max(1, effs.length));
-                  const tLineX = 40 + (2.1 / maxT) * 200;
-                  return (
-                    <>
-                      <line x1={tLineX} y1="22" x2={tLineX} y2="138" stroke="#f43f5e" strokeDasharray="3,2" />
-                      {effs.map((e, i) => {
-                        const y = 26 + i * (bh + 2);
-                        const w = Math.max(2, (e.tValue / maxT) * 200);
-                        return (
-                          <g key={e.term}>
-                            <text x="36" y={y + bh * 0.72} fontSize="6.8" fill="#c7d4e2" textAnchor="end">{e.term}</text>
-                            <rect x="40" y={y} width={w} height={bh} fill={e.positive ? '#F5A623' : '#38bdf8'} />
-                            <text x={43 + w} y={y + bh * 0.72} fontSize="6.2" fill="#e4ebf2">{e.tValue.toFixed(1)}</text>
-                          </g>
-                        );
-                      })}
-                    </>
-                  );
-                })()}
-              </svg>
-            </div>
-          )}
-
-          {/* TAB 4: Diagnostics (6 Panels) */}
-          {tab === 'diagnostics' && activeAnalysis && (
-            <div className="ws-panel p-2.5 grid grid-cols-2 md:grid-cols-3 gap-1.5">
-              {/* Normal % */}
-              <svg viewBox="0 0 180 120" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
-                <text x="90" y="12" textAnchor="middle" fontSize="7" fill="#F5A623">Normal % Residuals</text>
-                <line x1="25" y1="98" x2="155" y2="24" stroke="#f43f5e" strokeWidth="0.8" strokeDasharray="2,2" />
-                {[...activeAnalysis.diagnostics].sort((a, b) => a.studentizedResid - b.studentizedResid).map((d, i, arr) => {
-                  const z = normalQuantile((i + 0.5) / Math.max(1, arr.length));
-                  const x = 90 + Math.max(-3, Math.min(3, d.studentizedResid)) * 20;
-                  const y = 60 - Math.max(-2.5, Math.min(2.5, z)) * 16;
-                  return <circle key={d.stdOrder} cx={x} cy={y} r="2.3" fill={d.flagged ? '#f43f5e' : '#38bdf8'} />;
-                })}
-              </svg>
-              {/* Resid vs Pred */}
-              <svg viewBox="0 0 180 120" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
-                <text x="90" y="12" textAnchor="middle" fontSize="7" fill="#F5A623">Resid vs Predicted</text>
-                <line x1="20" y1="60" x2="165" y2="60" stroke="#334155" />
-                <line x1="20" y1="28" x2="165" y2="28" stroke="#f43f5e" strokeDasharray="2,2" />
-                <line x1="20" y1="92" x2="165" y2="92" stroke="#f43f5e" strokeDasharray="2,2" />
-                {(() => {
-                  const ps = activeAnalysis.diagnostics.map((d) => d.predicted);
-                  const minP = Math.min(...ps), maxP = Math.max(...ps);
-                  return activeAnalysis.diagnostics.map((d) => {
-                    const x = 24 + ((d.predicted - minP) / Math.max(1e-6, maxP - minP)) * 136;
-                    const y = 60 - Math.max(-3.5, Math.min(3.5, d.studentizedResid)) * 9;
-                    return <circle key={d.stdOrder} cx={x} cy={y} r="2.3" fill="#F5A623" />;
-                  });
-                })()}
-              </svg>
-              {/* Resid vs Run */}
-              <svg viewBox="0 0 180 120" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
-                <text x="90" y="12" textAnchor="middle" fontSize="7" fill="#F5A623">Resid vs Run (Outlier t)</text>
-                <line x1="20" y1="60" x2="165" y2="60" stroke="#334155" />
-                <line x1="20" y1="28" x2="165" y2="28" stroke="#f43f5e" strokeDasharray="2,2" />
-                <line x1="20" y1="92" x2="165" y2="92" stroke="#f43f5e" strokeDasharray="2,2" />
-                {activeAnalysis.diagnostics.map((d, i, arr) => {
-                  const x = 24 + (i / Math.max(1, arr.length - 1)) * 136;
-                  const y = 60 - Math.max(-3.5, Math.min(3.5, d.studentizedResid)) * 9;
-                  return <circle key={d.stdOrder} cx={x} cy={y} r="2.3" fill="#22c55e" />;
-                })}
-              </svg>
-              {/* Pred vs Actual */}
-              <svg viewBox="0 0 180 120" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
-                <text x="90" y="12" textAnchor="middle" fontSize="7" fill="#F5A623">Predicted vs Actual</text>
-                <line x1="24" y1="98" x2="156" y2="24" stroke="#38bdf8" strokeDasharray="2,2" />
-                {(() => {
-                  const vals = activeAnalysis.diagnostics.flatMap((d) => [d.actual, d.predicted]);
-                  const mn = Math.min(...vals), mx = Math.max(...vals);
-                  return activeAnalysis.diagnostics.map((d) => {
-                    const x = 24 + ((d.actual - mn) / Math.max(1e-6, mx - mn)) * 132;
-                    const y = 98 - ((d.predicted - mn) / Math.max(1e-6, mx - mn)) * 74;
-                    return <circle key={d.stdOrder} cx={x} cy={y} r="2.3" fill="#F5A623" />;
-                  });
-                })()}
-              </svg>
-              {/* Box-Cox */}
-              <svg viewBox="0 0 180 120" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
-                <text x="90" y="12" textAnchor="middle" fontSize="7" fill="#F5A623">Box–Cox (Best λ={activeAnalysis.boxCoxBestLambda})</text>
-                {activeAnalysis.boxCoxCurve.length > 0 && (() => {
-                  const ys = activeAnalysis.boxCoxCurve.map((p) => p.lnSse);
-                  const mn = Math.min(...ys), mx = Math.max(...ys);
-                  const xOf = (l: number) => 22 + ((l + 3) / 6) * 138;
-                  const yOf = (v: number) => 98 - ((v - mn) / Math.max(0.1, mx - mn)) * 72;
-                  const pts = activeAnalysis.boxCoxCurve.map((p) => `${xOf(p.lambda).toFixed(1)},${yOf(p.lnSse).toFixed(1)}`).join(' ');
-                  return (
-                    <>
-                      <line x1={xOf(1)} y1="22" x2={xOf(1)} y2="100" stroke="#38bdf8" strokeDasharray="2,2" />
-                      <line x1={xOf(activeAnalysis.boxCoxBestLambda)} y1="22" x2={xOf(activeAnalysis.boxCoxBestLambda)} y2="100" stroke="#22c55e" />
-                      <polyline fill="none" stroke="#F5A623" strokeWidth="1.5" points={pts} />
-                    </>
-                  );
-                })()}
-              </svg>
-              {/* Cook's Distance */}
-              <svg viewBox="0 0 180 120" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
-                <text x="90" y="12" textAnchor="middle" fontSize="7" fill="#F5A623">Cook&apos;s Distance</text>
-                {(() => {
-                  const maxC = Math.max(1.0, activeAnalysis.cooksThreshold * 1.4, ...activeAnalysis.diagnostics.map((d) => d.cooksD));
-                  const ly = 98 - (activeAnalysis.cooksThreshold / maxC) * 72;
-                  return (
-                    <>
-                      <line x1="20" y1={ly} x2="162" y2={ly} stroke="#f43f5e" strokeDasharray="2,2" />
-                      {activeAnalysis.diagnostics.map((d, i, arr) => {
-                        const x = 24 + (i / Math.max(1, arr.length - 1)) * 134;
-                        const h = (d.cooksD / maxC) * 72;
-                        return <line key={d.stdOrder} x1={x} y1="98" x2={x} y2={98 - h} stroke={d.cooksD > activeAnalysis.cooksThreshold ? '#f43f5e' : '#38bdf8'} strokeWidth="2.5" />;
-                      })}
-                    </>
-                  );
-                })()}
-              </svg>
-            </div>
-          )}
-
-          {/* TAB 5: Perturbation / Trace Plot */}
-          {tab === 'perturb' && activeAnalysis && (
-            <div className="ws-panel p-2.5 space-y-1.5">
-              <div className="text-[9px] text-[#F5A623] font-bold uppercase">Perturbation / Factor Sensitivity Plot (Centered at Coded 0)</div>
-              <svg viewBox="0 0 500 180" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
-                {(() => {
-                  const colors = ['#F5A623', '#38bdf8', '#22c55e', '#f43f5e', '#c084fc'];
-                  const series = study.factors.map((f, idx) => {
-                    const pts: Array<{ x: number; y: number }> = [];
-                    for (let v = -1; v <= 1.001; v += 0.2) {
-                      const pt: Record<string, number> = Object.fromEntries(study.factors.map((ff) => [ff.code, isMixture ? 1 / study.factors.length : 0]));
-                      pt[f.code] = isMixture ? Math.max(0, Math.min(1, (v + 1) / 2)) : v;
-                      pts.push({ x: v, y: predictResponseValue(activeAnalysis, pt) });
-                    }
-                    return { code: f.code, name: f.name, color: colors[idx % colors.length], pts };
-                  });
-                  const allY = series.flatMap((s) => s.pts.map((p) => p.y));
-                  const minY = Math.min(...allY), maxY = Math.max(...allY);
-                  const xOf = (v: number) => 46 + ((v + 1) / 2) * 428;
-                  const yOf = (y: number) => 148 - ((y - minY) / Math.max(1e-6, maxY - minY)) * 116;
-                  return (
-                    <>
-                      <line x1={xOf(0)} y1="24" x2={xOf(0)} y2="148" stroke="#334155" strokeDasharray="3,2" />
-                      {series.map((s, idx) => (
-                        <g key={s.code}>
-                          <polyline fill="none" stroke={s.color} strokeWidth="2" points={s.pts.map((p) => `${xOf(p.x).toFixed(1)},${yOf(p.y).toFixed(1)}`).join(' ')} />
-                          <text x={52 + idx * 92} y="16" fontSize="7.5" fill={s.color} fontWeight="bold">■ {s.code}: {s.name}</text>
-                        </g>
-                      ))}
-                      <text x="40" y="34" fontSize="7" fill="#788b9e" textAnchor="end">{maxY.toFixed(1)}</text>
-                      <text x="40" y="148" fontSize="7" fill="#788b9e" textAnchor="end">{minY.toFixed(1)}</text>
-                      <text x="260" y="168" fontSize="7.5" fill="#788b9e" textAnchor="middle">Deviation from Reference Point (Coded -1 → +1)</text>
-                    </>
-                  );
-                })()}
-              </svg>
-            </div>
-          )}
-
-          {/* TAB 6: 2D Contour (Perceptually Uniform Colorblind-Safe) */}
-          {tab === 'contour' && activeAnalysis && fX && fY && (
-            <div className="ws-panel p-2.5 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[8px]">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[#788b9e]">X:</span>
-                  <select value={fX.code} onChange={(e) => setAxisX(e.target.value)} className="px-1 py-0.5 bg-[#0a0f14] border border-[#263340]">{study.factors.map((f) => <option key={f.code} value={f.code}>{f.code}: {f.name}</option>)}</select>
-                  <span className="text-[#788b9e]">Y:</span>
-                  <select value={fY.code} onChange={(e) => setAxisY(e.target.value)} className="px-1 py-0.5 bg-[#0a0f14] border border-[#263340]">{study.factors.map((f) => <option key={f.code} value={f.code}>{f.code}: {f.name}</option>)}</select>
-                </div>
-                <select value={palette} onChange={(e) => setPalette(e.target.value as DoeColorPalette)} className="px-1 py-0.5 bg-[#0a0f14] border border-[#263340] text-[#F5A623]">
-                  <option value="VIRIDIS">Viridis (Colorblind-safe)</option>
-                  <option value="PLASMA">Plasma</option>
-                  <option value="CIVIDIS">Cividis</option>
-                </select>
-              </div>
-              <svg viewBox="0 0 420 210" className="w-full h-auto bg-[#0a1016] border border-[#223240]" onMouseLeave={() => setHoverInfo(null)}>
-                {(() => {
-                  const N = 22;
-                  const cells: Array<{ i: number; j: number; val: number; cx: number; cy: number }> = [];
-                  for (let i = 0; i < N; i++) {
-                    for (let j = 0; j < N; j++) {
-                      const cx = -1 + (i / (N - 1)) * 2;
-                      const cy = -1 + (j / (N - 1)) * 2;
-                      const pt: Record<string, number> = Object.fromEntries(study.factors.map((f) => [f.code, sliceCoded[f.code] ?? (isMixture ? 1 / study.factors.length : 0)]));
-                      pt[fX.code] = isMixture ? (cx + 1) / 2 : cx;
-                      pt[fY.code] = isMixture ? (cy + 1) / 2 : cy;
-                      cells.push({ i, j, val: predictResponseValue(activeAnalysis, pt), cx, cy });
-                    }
-                  }
-                  const mn = Math.min(...cells.map((c) => c.val));
-                  const mx = Math.max(...cells.map((c) => c.val));
-                  const cw = 330 / N;
-                  const ch = 160 / N;
-                  return (
-                    <>
-                      {cells.map((c) => (
-                        <rect
-                          key={`${c.i}-${c.j}`}
-                          x={50 + c.i * cw}
-                          y={18 + (N - 1 - c.j) * ch}
-                          width={cw + 0.6}
-                          height={ch + 0.6}
-                          fill={mapPaletteColor((c.val - mn) / Math.max(1e-6, mx - mn), palette)}
-                          onMouseEnter={() =>
-                            setHoverInfo(`${fX.code}=${codedToActual(c.cx, fX.low, fX.high, isMixture, study.mixtureTotal)}, ${fY.code}=${codedToActual(c.cy, fY.low, fY.high, isMixture, study.mixtureTotal)} → ${activeResp.name} ≈ ${c.val.toFixed(2)} ${activeResp.unit}`)
-                          }
-                        />
-                      ))}
-                      <text x="215" y="198" fontSize="8" fill="#c7d4e2" textAnchor="middle">{fX.code}: {fX.name} ({fX.low} → {fX.high} {fX.unit})</text>
-                      <text x="392" y="28" fontSize="7" fill="#e4ebf2">{mx.toFixed(1)}</text>
-                      <text x="392" y="176" fontSize="7" fill="#e4ebf2">{mn.toFixed(1)}</text>
-                    </>
-                  );
-                })()}
-              </svg>
-              {study.factors.filter((f) => f.code !== fX.code && f.code !== fY.code).map((f) => (
-                <div key={f.code} className="flex items-center gap-2 text-[8px]">
-                  <span className="w-28 text-[#9eb0c2]">{f.code}: {f.name}</span>
-                  <input type="range" min={-1} max={1} step={0.1} value={sliceCoded[f.code] ?? 0} onChange={(e) => setSliceCoded((p) => ({ ...p, [f.code]: Number(e.target.value) }))} className="flex-1" />
-                  <span className="text-[#F5A623] w-16 text-right">{codedToActual(sliceCoded[f.code] ?? 0, f.low, f.high, isMixture, study.mixtureTotal)} {f.unit}</span>
-                </div>
-              ))}
-              {hoverInfo && <div className="text-[8px] text-cyan-300 font-bold">{hoverInfo}</div>}
-            </div>
-          )}
-
-          {/* TAB 7: Interactive 3D Response Surface */}
-          {tab === 'surface3d' && activeAnalysis && fX && fY && (
-            <div className="ws-panel p-2.5 space-y-2">
-              <div className="flex flex-wrap items-center gap-3 text-[8px]">
-                <label className="flex items-center gap-1">Yaw <input type="range" min={-90} max={90} value={yawDeg} onChange={(e) => setYawDeg(Number(e.target.value))} /></label>
-                <label className="flex items-center gap-1">Pitch <input type="range" min={10} max={60} value={pitchDeg} onChange={(e) => setPitchDeg(Number(e.target.value))} /></label>
-                <select value={palette} onChange={(e) => setPalette(e.target.value as DoeColorPalette)} className="px-1 py-0.5 bg-[#0a0f14] border border-[#263340] text-[#F5A623]">
-                  <option value="VIRIDIS">Viridis</option>
-                  <option value="PLASMA">Plasma</option>
-                  <option value="CIVIDIS">Cividis</option>
-                </select>
-              </div>
-              <svg viewBox="0 0 460 220" className="w-full h-auto bg-[#0a1016] border border-[#223240]">
-                {(() => {
-                  const G = 12;
-                  const yaw = (yawDeg * Math.PI) / 180;
-                  const pitch = (pitchDeg * Math.PI) / 180;
-                  const grid: number[][] = [];
-                  let mn = Infinity, mx = -Infinity;
-                  for (let i = 0; i <= G; i++) {
-                    const row: number[] = [];
-                    for (let j = 0; j <= G; j++) {
-                      const cx = -1 + (i / G) * 2;
-                      const cy = -1 + (j / G) * 2;
-                      const pt: Record<string, number> = Object.fromEntries(study.factors.map((f) => [f.code, sliceCoded[f.code] ?? (isMixture ? 1 / study.factors.length : 0)]));
-                      pt[fX.code] = isMixture ? (cx + 1) / 2 : cx;
-                      pt[fY.code] = isMixture ? (cy + 1) / 2 : cy;
-                      const v = predictResponseValue(activeAnalysis, pt);
-                      mn = Math.min(mn, v); mx = Math.max(mx, v);
-                      row.push(v);
-                    }
-                    grid.push(row);
-                  }
-                  const proj = (x: number, y: number, z: number) => {
-                    const rx = x * Math.cos(yaw) - y * Math.sin(yaw);
-                    const ry = x * Math.sin(yaw) + y * Math.cos(yaw);
-                    return [230 + rx * 92, 132 + ry * Math.sin(pitch) * 84 - z * 62];
-                  };
-                  const quads: Array<{ pts: string; col: string; depth: number }> = [];
-                  for (let i = 0; i < G; i++) {
-                    for (let j = 0; j < G; j++) {
-                      const x0 = -1 + (i / G) * 2, x1 = -1 + ((i + 1) / G) * 2;
-                      const y0 = -1 + (j / G) * 2, y1 = -1 + ((j + 1) / G) * 2;
-                      const norm = (v: number) => (v - mn) / Math.max(1e-6, mx - mn);
-                      const z00 = norm(grid[i][j]), z10 = norm(grid[i + 1][j]), z11 = norm(grid[i + 1][j + 1]), z01 = norm(grid[i][j + 1]);
-                      const avgZ = (z00 + z10 + z11 + z01) / 4;
-                      const p0 = proj(x0, y0, z00), p1 = proj(x1, y0, z10), p2 = proj(x1, y1, z11), p3 = proj(x0, y1, z01);
-                      const depth = (x0 + x1) * Math.sin(yaw) + (y0 + y1) * Math.cos(yaw);
-                      quads.push({
-                        pts: [p0, p1, p2, p3].map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' '),
-                        col: mapPaletteColor(avgZ, palette),
-                        depth,
-                      });
-                    }
-                  }
-                  quads.sort((a, b) => a.depth - b.depth);
-                  return quads.map((q, idx) => <polygon key={idx} points={q.pts} fill={q.col} stroke="#0a1016" strokeWidth="0.4" />);
-                })()}
-              </svg>
-            </div>
-          )}
-
-          {/* TAB 8: Derringer–Suich Optimization & Confirmation */}
-          {tab === 'optimize' && (
-            <div className="ws-panel p-2.5 space-y-2.5">
-              <div className="text-[9px] text-[#F5A623] font-bold uppercase">Multi-Response Desirability Optimization (Top Solutions)</div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-[8px]">
-                  <thead className="bg-[#0e1620] text-[#788b9e]">
-                    <tr>
-                      <th className="p-1">#</th>
-                      {study.factors.map((f) => <th key={f.code} className="p-1 text-right">{f.code}</th>)}
-                      {study.responses.map((r) => <th key={r.id} className="p-1 text-right text-cyan-300">{r.name.slice(0, 8)}</th>)}
-                      <th className="p-1 text-right text-[#F5A623]">D</th>
-                      <th className="p-1"></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {study.optimizationSolutions.map((sol) => (
-                      <tr key={sol.rank} className={`border-t border-[#1b2733] ${sol.rank === 1 ? 'bg-emerald-950/25' : ''}`}>
-                        <td className="p-1 font-bold">{sol.rank}</td>
-                        {study.factors.map((f) => <td key={f.code} className="p-1 text-right">{sol.actual[f.code]}</td>)}
-                        {study.responses.map((r) => <td key={r.id} className="p-1 text-right">{sol.predicted[r.id]}</td>)}
-                        <td className="p-1 text-right font-bold text-[#F5A623]">{sol.overallDesirability.toFixed(3)}</td>
-                        <td className="p-1 text-right">
-                          <button
-                            type="button"
-                            onClick={() => updateStudy((s) => ({ ...s, confirmationSettings: sol.actual }))}
-                            className="px-1.5 py-0.5 border border-cyan-500/40 text-cyan-300 text-[7px]"
-                          >
-                            Use
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="border-t border-[#223240] pt-2 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[8.5px] text-cyan-300 font-bold uppercase">Confirmation Runs (95% PI Pass/Fail Gate)</span>
-                  <button type="button" onClick={handleApplyConfirmation} className="px-2 py-0.5 bg-[#F5A623] text-[#101316] font-bold text-[8px]">Check 95% PI</button>
-                </div>
-                <div className="space-y-1">
-                  {study.confirmationChecks.map((chk) => (
-                    <div key={chk.responseId} className="grid grid-cols-12 gap-1 items-center p-1.5 border border-[#223240] bg-[#0a1016] text-[8px]">
-                      <div className="col-span-3 font-bold truncate">{chk.responseName}</div>
-                      <div className="col-span-3 text-[#9eb0c2]">Pred: {chk.predictedMean} [{chk.piLow}–{chk.piHigh}]</div>
-                      <input
-                        placeholder="Obs e.g. 90.2, 89.8"
-                        value={confObsText[chk.responseId] || ''}
-                        onChange={(e) => setConfObsText((p) => ({ ...p, [chk.responseId]: e.target.value }))}
-                        className="col-span-4 px-1 py-0.5 bg-[#070e14] border border-[#263340] text-[#e4ebf2]"
-                      />
-                      <div className="col-span-2 text-right">
-                        <span className={`px-1.5 py-0.5 border text-[7px] font-bold ${
-                          chk.status === 'PASS' ? 'border-emerald-500/50 text-emerald-300' :
-                          chk.status === 'FAIL' ? 'border-rose-500/50 text-rose-300' :
-                          'border-[#334155] text-[#9eb0c2]'
-                        }`}>
-                          {chk.status === 'PASS' && <CheckCircle2 className="w-2.5 h-2.5 inline mr-0.5" />}
-                          {chk.status}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
-      {/* Footer Status Bar */}
-      <div className="ws-panel px-2.5 py-1 flex flex-wrap items-center justify-between text-[8px] font-mono text-[#788b9e]">
-        <span>DoE Engine: READY (Clean-Room Public-Domain Math) | Runs: {study.runs.length} | Active: {study.doe_id}</span>
-        <span>Palettes: Perceptually Uniform (Viridis/Plasma/Cividis) | EXP_ID: {ledger.experiment_id}</span>
-      </div>
+      {/* CSV Import Modal */}
+      {showCsvModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-[#0C131A] border border-slate-700 rounded-xl p-4 w-full max-w-lg space-y-3">
+            <h3 className="text-sm font-mono text-amber-300">Import Response Data (CSV / TSV)</h3>
+            <p className="text-xs text-slate-400">
+              Paste a header row followed by numeric rows. The rightmost {activeStudy.responses.length} columns map into your responses in order.
+            </p>
+            <textarea
+              rows={7}
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              placeholder="EntrapmentEff,ParticleSize&#10;88.4,142.1&#10;91.2,128.5"
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs font-mono"
+            />
+            {csvNotice && <div className="text-xs text-emerald-300 font-mono">{csvNotice}</div>}
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setShowCsvModal(false)}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleImportCsv}
+                className="px-3 py-1.5 rounded-lg bg-[#F5A623] text-black font-semibold text-xs"
+              >
+                Import Rows
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+
+export default Module7DoeWorkbench;

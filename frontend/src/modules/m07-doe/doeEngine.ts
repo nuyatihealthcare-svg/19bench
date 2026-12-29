@@ -6,6 +6,7 @@ import type {
   CoefficientRow,
   ConfirmationCheck,
   DesignEvaluationSummary,
+  DesignSpaceOverlayResult,
   DiagnosticCaseRow,
   DoeColorPalette,
   DoeDesignFamily,
@@ -327,12 +328,46 @@ function buildSimplexCentroidMatrix(q: number): Array<{ vec: number[]; type: Doe
   return out;
 }
 
+/** Public-domain Plackett & Burman (1946) 12-run orthogonal screening matrix. */
+function buildPlackettBurmanMatrix(k: number): number[][] {
+  const gen = [1, 1, -1, 1, 1, 1, -1, -1, -1, 1, -1]; // length 11
+  const rows: number[][] = [];
+  for (let r = 0; r < 11; r++) {
+    const row: number[] = [];
+    for (let c = 0; c < Math.min(k, 11); c++) {
+      row.push(gen[(c + r) % 11]);
+    }
+    rows.push(row);
+  }
+  rows.push(new Array(Math.min(k, 11)).fill(-1));
+  return rows;
+}
+
+/** Public-domain Definitive Screening Design (DSD, Jones & Nachtsheim 2011) fold-over structure. */
+function buildDefinitiveScreeningMatrix(k: number): number[][] {
+  const m = Math.max(4, k);
+  // Conference-like base rows with single 0 per row and balanced ±1 entries
+  const pos: number[][] = [];
+  for (let i = 0; i < m; i++) {
+    const row: number[] = [];
+    for (let j = 0; j < m; j++) {
+      if (i === j) row.push(0);
+      else row.push(((i + j) % 2 === 0 ? 1 : -1));
+    }
+    pos.push(row);
+  }
+  const neg = pos.map((row) => row.map((v) => -v));
+  const center = new Array(m).fill(0);
+  return [...pos, ...neg, center].map((r) => r.slice(0, k));
+}
+
 export function generateDoeRuns(params: {
   factors: DoeFactorDef[];
   responses: DoeResponseDef[];
   family: DoeDesignFamily;
   ccdAlphaType?: CcdAlphaType;
   centerPoints?: number;
+  replicates?: number;
   mixtureTotal?: number;
   randomize?: boolean;
 }): { runs: DoeRunRow[]; alphaValue: number } {
@@ -341,6 +376,7 @@ export function generateDoeRuns(params: {
     family,
     ccdAlphaType = 'rotatable',
     centerPoints = 5,
+    replicates = 1,
     mixtureTotal = 100,
     randomize = true,
   } = params;
@@ -350,16 +386,32 @@ export function generateDoeRuns(params: {
   let alphaValue = 1.0;
 
   if (family === 'FULL_FACTORIAL') {
-    for (const v of buildFullFactorialMatrix(k)) rawPts.push({ vec: v, pointType: 'Factorial', block: 1 });
+    for (let rep = 0; rep < Math.max(1, replicates); rep++) {
+      for (const v of buildFullFactorialMatrix(k)) rawPts.push({ vec: v, pointType: 'Factorial', block: rep + 1 });
+    }
     for (let c = 0; c < Math.max(0, centerPoints); c++) rawPts.push({ vec: new Array(k).fill(0), pointType: 'Center', block: 1 });
   } else if (family === 'FRACTIONAL_FACTORIAL') {
-    // Resolution IV/III half-fraction for k >= 3 (last factor = product of earlier factors)
     const baseK = Math.max(2, k - 1);
-    for (const b of buildFullFactorialMatrix(baseK)) {
-      const sign = b.reduce((p, x) => p * x, 1);
-      rawPts.push({ vec: [...b, sign], pointType: 'Factorial', block: 1 });
+    for (let rep = 0; rep < Math.max(1, replicates); rep++) {
+      for (const b of buildFullFactorialMatrix(baseK)) {
+        const sign = b.reduce((p, x) => p * x, 1);
+        rawPts.push({ vec: [...b, sign], pointType: 'Factorial', block: rep + 1 });
+      }
     }
     for (let c = 0; c < Math.max(0, Math.min(4, centerPoints)); c++) {
+      rawPts.push({ vec: new Array(k).fill(0), pointType: 'Center', block: 1 });
+    }
+  } else if (family === 'PLACKETT_BURMAN') {
+    for (const v of buildPlackettBurmanMatrix(k)) rawPts.push({ vec: v, pointType: 'Screening', block: 1 });
+    for (let c = 0; c < Math.max(0, Math.min(4, centerPoints)); c++) {
+      rawPts.push({ vec: new Array(k).fill(0), pointType: 'Center', block: 1 });
+    }
+  } else if (family === 'DEFINITIVE_SCREENING') {
+    for (const v of buildDefinitiveScreeningMatrix(k)) {
+      const isCenter = v.every((x) => x === 0);
+      rawPts.push({ vec: v, pointType: isCenter ? 'Center' : 'DSD', block: 1 });
+    }
+    for (let c = 1; c < Math.max(1, Math.min(4, centerPoints)); c++) {
       rawPts.push({ vec: new Array(k).fill(0), pointType: 'Center', block: 1 });
     }
   } else if (family === 'BOX_BEHNKEN') {
@@ -381,14 +433,12 @@ export function generateDoeRuns(params: {
   } else if (family === 'SIMPLEX_CENTROID') {
     const sc = buildSimplexCentroidMatrix(Math.max(3, k));
     for (const pt of sc) rawPts.push({ vec: pt.vec.slice(0, k), pointType: pt.type, block: 1 });
-    // Augment with check blends (halfway between vertex and centroid)
     const cent = new Array(k).fill(1 / k);
     for (let i = 0; i < Math.min(k, 3); i++) {
       const chk = cent.map((v, j) => Number(((v + (j === i ? 1 : 0)) / 2).toFixed(4)));
       rawPts.push({ vec: chk, pointType: 'Check', block: 1 });
     }
   } else if (family === 'SIMPLEX_LATTICE') {
-    // Augmented degree-2 simplex lattice (vertices + mid-edges + centroid + 2 check blends)
     for (let i = 0; i < k; i++) {
       const v = new Array(k).fill(0);
       v[i] = 1;
@@ -405,18 +455,19 @@ export function generateDoeRuns(params: {
     rawPts.push({ vec: new Array(k).fill(1 / k), pointType: 'Centroid', block: 1 });
     rawPts.push({ vec: new Array(k).fill(1 / k), pointType: 'Centroid', block: 1 });
   } else {
-    // D_OPTIMAL: deterministic coordinate-exchange style selection over {-1, 0, 1} grid + center
+    // D_OPTIMAL & I_OPTIMAL: deterministic spread over factorial corners, axial faces & interior
     const pool = [...buildFullFactorialMatrix(Math.min(k, 4))];
     for (let i = 0; i < k; i++) {
       const neg = new Array(k).fill(0); neg[i] = -1;
       const pos = new Array(k).fill(0); pos[i] = 1;
       pool.push(neg, pos);
     }
-    const targetRuns = Math.min(pool.length + centerPoints, Math.max(k + 5, 12));
-    for (const v of pool.slice(0, targetRuns - Math.min(3, centerPoints))) {
+    const extraCenter = family === 'I_OPTIMAL' ? Math.max(4, centerPoints) : Math.min(3, Math.max(2, centerPoints));
+    const targetRuns = Math.min(pool.length + extraCenter, Math.max(k * 2 + 5, 13));
+    for (const v of pool.slice(0, targetRuns - extraCenter)) {
       rawPts.push({ vec: v.slice(0, k).concat(new Array(Math.max(0, k - v.length)).fill(0)), pointType: 'Optimal', block: 1 });
     }
-    for (let c = 0; c < Math.min(3, Math.max(2, centerPoints)); c++) {
+    for (let c = 0; c < extraCenter; c++) {
       rawPts.push({ vec: new Array(k).fill(0), pointType: 'Center', block: 1 });
     }
   }
@@ -775,6 +826,12 @@ export function analyzeDoeResponse(
     const rangePred = ols.yHat.length ? Math.max(...ols.yHat) - Math.min(...ols.yHat) : 0;
     const avgVar = (tList.length / Math.max(1, validRuns.length)) * ols.stdDev * ols.stdDev;
     const adeq = avgVar > 1e-12 ? rangePred / Math.sqrt(avgVar) : 0;
+    const nObs = Math.max(1, validRuns.length);
+    const kParams = tList.length + 1; // regression terms + sigma^2
+    const llTerm = nObs * Math.log(Math.max(1e-12, ols.sse / nObs));
+    const aic = llTerm + 2 * kParams;
+    const aicc = nObs - kParams - 1 > 0 ? aic + (2 * kParams * (kParams + 1)) / (nObs - kParams - 1) : aic;
+    const bic = llTerm + kParams * Math.log(Math.max(2, nObs));
     return {
       order,
       label: order === 'TWO_FI' ? '2FI' : order === 'SPECIAL_CUBIC' ? 'Special Cubic' : order[0] + order.slice(1).toLowerCase(),
@@ -785,6 +842,8 @@ export function analyzeDoeResponse(
       adjR2: Number(ols.adjR2.toFixed(4)),
       predR2: Number(ols.predR2.toFixed(4)),
       press: Number(ols.press.toFixed(3)),
+      aicc: Number(aicc.toFixed(2)),
+      bic: Number(bic.toFixed(2)),
       adeqPrecision: Number(adeq.toFixed(2)),
       lofPValue: lofP != null ? Number(lofP.toFixed(4)) : null,
       aliased: ols.regularized || validRuns.length <= tList.length,
@@ -923,6 +982,13 @@ export function analyzeDoeResponse(
   if (ols.adjR2 - ols.predR2 > 0.2) warnings.push(`Adj R² (${ols.adjR2.toFixed(3)}) and Pred R² (${ols.predR2.toFixed(3)}) differ by >0.20 (possible overfitting).`);
   if (adeqPrecision < 4) warnings.push(`Adequate Precision (${adeqPrecision}) < 4. Signal-to-noise may be weak for navigation.`);
 
+  const nSel = Math.max(1, validRuns.length);
+  const kSel = finalTerms.length + 1;
+  const llSel = nSel * Math.log(Math.max(1e-12, ols.sse / nSel));
+  const selAic = llSel + 2 * kSel;
+  const selAicc = nSel - kSel - 1 > 0 ? selAic + (2 * kSel * (kSel + 1)) / (nSel - kSel - 1) : selAic;
+  const selBic = llSel + kSel * Math.log(Math.max(2, nSel));
+
   return {
     responseId: response.id,
     responseName: response.name,
@@ -939,6 +1005,8 @@ export function analyzeDoeResponse(
     adjR2: Number(ols.adjR2.toFixed(4)),
     predR2: Number(ols.predR2.toFixed(4)),
     press: Number(ols.press.toFixed(3)),
+    aicc: Number(selAicc.toFixed(2)),
+    bic: Number(selBic.toFixed(2)),
     stdDev: Number(ols.stdDev.toFixed(4)),
     mean: Number(mean.toFixed(3)),
     cvPct,
@@ -978,7 +1046,8 @@ export function evaluateDoeDesign(
   factors: DoeFactorDef[],
   runs: DoeRunRow[],
   family: DoeDesignFamily,
-  alphaValue: number
+  alphaValue: number,
+  deltaSigma = 2.0
 ): DesignEvaluationSummary {
   const isMix = family === 'SIMPLEX_CENTROID' || family === 'SIMPLEX_LATTICE';
   const codes = factors.map((f) => f.code);
@@ -989,33 +1058,62 @@ export function evaluateDoeDesign(
   const dfResid = Math.max(1, runs.length - terms.length);
   const tc = tCrit95(dfResid);
 
-  const termPowers = terms
-    .filter((t) => t !== 'Intercept')
-    .map((t, idx) => {
-      const colIdx = isMix ? idx : idx + 1;
-      const seFactor = Math.sqrt(Math.max(1e-6, XtXi[colIdx]?.[colIdx] ?? 1));
-      // Approximate non-central t power at signal-to-noise Δ/σ = 2.0
-      const ncp = 1.0 / seFactor;
-      const z = ncp - tc;
-      const pwr = 1 / (1 + Math.exp(-1.7 * z));
-      return { term: t, powerPct: Number((Math.max(5, Math.min(99.9, pwr * 100))).toFixed(1)) };
-    });
+  // Term columns excluding Intercept for correlation & VIF
+  const nonIntIdx = terms.map((t, i) => ({ t, i })).filter(({ t }) => t !== 'Intercept');
+  const nRows = Math.max(1, X.length);
+  const colMeans = nonIntIdx.map(({ i }) => X.reduce((s, r) => s + (r[i] ?? 0), 0) / nRows);
+  const colStds = nonIntIdx.map(({ i }, idx) => {
+    const m = colMeans[idx];
+    const v = X.reduce((s, r) => s + ((r[i] ?? 0) - m) ** 2, 0) / nRows;
+    return Math.sqrt(Math.max(1e-12, v));
+  });
+  const corrMatrix: number[][] = nonIntIdx.map((_, a) =>
+    nonIntIdx.map((__, b) => {
+      if (a === b) return 1;
+      const ma = colMeans[a], mb = colMeans[b];
+      const cov = X.reduce((s, r) => s + ((r[nonIntIdx[a].i] ?? 0) - ma) * ((r[nonIntIdx[b].i] ?? 0) - mb), 0) / nRows;
+      const rVal = cov / Math.max(1e-12, colStds[a] * colStds[b]);
+      return Number(Math.max(-1, Math.min(1, rVal)).toFixed(3));
+    })
+  );
+  const corrInv = invertWithRidge(corrMatrix).inv;
+
+  const termPowers = nonIntIdx.map(({ t, i }, idx) => {
+    const seFactor = Math.sqrt(Math.max(1e-6, XtXi[i]?.[i] ?? 1));
+    // Non-central t approximation at user-configurable Δ/σ
+    const ncp = (deltaSigma * 0.5) / seFactor;
+    const z = ncp - tc;
+    const pwr = 1 / (1 + Math.exp(-1.7 * z));
+    const rawVif = corrInv[idx]?.[idx] ?? 1;
+    const vif = Number(Math.max(1, Math.min(999, rawVif)).toFixed(2));
+    return {
+      term: t,
+      powerPct: Number((Math.max(5, Math.min(99.9, pwr * 100))).toFixed(1)),
+      vif,
+    };
+  });
 
   const minPowerPct = termPowers.length ? Math.min(...termPowers.map((p) => p.powerPct)) : 0;
   const avgPowerPct = termPowers.length ? Number((termPowers.reduce((s, p) => s + p.powerPct, 0) / termPowers.length).toFixed(1)) : 0;
+  const maxVif = termPowers.length ? Math.max(...termPowers.map((p) => p.vif)) : 1;
+
   const aliasNotes: string[] = [];
   if (family === 'FRACTIONAL_FACTORIAL') {
-    aliasNotes.push(`Fractional factorial: main effects/2FIs may be confounded (last factor = product of earlier factors). Consider foldover if significant.`);
+    aliasNotes.push('Fractional factorial: main effects/2FIs may be confounded (last factor = product of earlier factors). Consider foldover if significant.');
+  } else if (family === 'PLACKETT_BURMAN') {
+    aliasNotes.push('Plackett–Burman (Res III): main effects are orthogonal but partially aliased with 2-factor interactions — ideal for screening vital few.');
+  } else if (family === 'DEFINITIVE_SCREENING') {
+    aliasNotes.push('Definitive Screening Design (DSD): main effects are orthogonal to all 2FIs and quadratic terms — supports both screening and curvature detection.');
   } else if (regularized) {
     aliasNotes.push('Collinearity detected in linear design matrix — add runs or center points.');
   } else {
     aliasNotes.push('All linear main effects are estimable and unaliased.');
   }
 
-  // Approximate FDS curve (Fraction of Design Space vs relative SE of prediction)
+  // FDS curve (Fraction of Design Space vs relative SE of prediction)
   const fdsSamples: number[] = [];
   let s = 42;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 80; i++) {
     const pt: Record<string, number> = {};
     for (const c of codes) {
       s = (s * 1664525 + 1013904223) >>> 0;
@@ -1026,22 +1124,31 @@ export function evaluateDoeDesign(
     fdsSamples.push(Number(sePred.toFixed(3)));
   }
   fdsSamples.sort((a, b) => a - b);
-  const fdsCurve = [0.05, 0.2, 0.4, 0.6, 0.8, 0.95].map((frac) => ({
+  const fdsCurve = [0.05, 0.15, 0.3, 0.5, 0.7, 0.85, 0.95].map((frac) => ({
     fraction: frac,
     sePred: fdsSamples[Math.min(fdsSamples.length - 1, Math.floor(frac * fdsSamples.length))],
   }));
+  const avgSePred = fdsSamples.reduce((acc, v) => acc + v, 0) / Math.max(1, fdsSamples.length);
+  const iEfficiency = Number(Math.max(15, Math.min(99, 100 / Math.max(1, avgSePred * 1.55))).toFixed(1));
 
   return {
     nRuns: runs.length,
     nFactors: factors.length,
     alphaValue,
+    deltaSigma,
     minPowerPct,
     avgPowerPct,
     conditionNumber: Number((regularized ? 999 : 1 + Math.max(...XtXi.map((r, i) => Math.abs(r[i] || 1))) * 2).toFixed(2)),
-    dEfficiency: Number((regularized ? 45 : Math.min(99, 100 / Math.max(1, fdsSamples[30] * 1.6))).toFixed(1)),
+    dEfficiency: Number((regularized ? 45 : Math.min(99, 100 / Math.max(1, fdsSamples[40] * 1.6))).toFixed(1)),
+    iEfficiency,
+    maxVif,
     aliasNotes,
     termPowers,
     fdsCurve,
+    termCorrelation: {
+      terms: nonIntIdx.map((x) => x.t),
+      matrix: corrMatrix,
+    },
   };
 }
 
@@ -1136,7 +1243,7 @@ export function optimizeDesirability(
 
   candidates.sort((a, b) => b.overallDesirability - a.overallDesirability);
 
-  // Duplicate solution filter (keep top 6 distinct solutions)
+  // Duplicate solution filter (keep top 6 distinct solutions) + POE robustness score
   const kept: OptimizationSolution[] = [];
   for (const c of candidates) {
     if (kept.length >= 6) break;
@@ -1146,7 +1253,39 @@ export function optimizeDesirability(
       );
       return dist < 0.25;
     });
-    if (!isDup) kept.push({ ...c, rank: kept.length + 1 });
+    if (!isDup) {
+      // Propagation of Error (POE) stability check: perturb each factor ±0.05 coded and measure avg D retention
+      let dSum = 0;
+      let dCnt = 0;
+      const step = isMixture ? 0.025 : 0.05;
+      for (const f of factors) {
+        for (const dir of [-1, 1]) {
+          const pert: Record<string, number> = { ...c.coded };
+          pert[f.code] = isMixture
+            ? Math.max(0, Math.min(1, (pert[f.code] ?? 0) + dir * step))
+            : Math.max(-1, Math.min(1, (pert[f.code] ?? 0) + dir * step));
+          if (isMixture) {
+            const pSum = Object.values(pert).reduce((a, b) => a + b, 0) || 1;
+            for (const key of Object.keys(pert)) pert[key] /= pSum;
+          }
+          let wp = 1;
+          let ti = 0;
+          for (const r of activeRes) {
+            const pv = predictResponseValue(analyses[r.id], pert);
+            const dv = individualDesirability(pv, r);
+            const imp = Math.max(1, Math.min(5, r.importance || 3));
+            ti += imp;
+            wp *= Math.pow(Math.max(0, dv), imp);
+          }
+          dSum += ti > 0 ? Math.pow(Math.max(0, wp), 1 / ti) : 0;
+          dCnt++;
+        }
+      }
+      const avgPertD = dCnt > 0 ? dSum / dCnt : c.overallDesirability;
+      const ratio = c.overallDesirability > 1e-4 ? Math.min(1, avgPertD / c.overallDesirability) : 0;
+      const poeScorePct = Number((ratio * 100).toFixed(1));
+      kept.push({ ...c, rank: kept.length + 1, poeScorePct });
+    }
   }
   return kept;
 }
@@ -1262,7 +1401,8 @@ export function mapPaletteColor(frac: number, palette: DoeColorPalette): string 
 
 export function analyzeFullStudy(study: Module7Study): Module7Study {
   const isMix = study.designFamily === 'SIMPLEX_CENTROID' || study.designFamily === 'SIMPLEX_LATTICE';
-  const evaluation = evaluateDoeDesign(study.factors, study.runs, study.designFamily, study.evaluation?.alphaValue || 1);
+  const deltaSigma = study.evalDeltaSigma ?? 2.0;
+  const evaluation = evaluateDoeDesign(study.factors, study.runs, study.designFamily, study.evaluation?.alphaValue || 1, deltaSigma);
   const analyses: Record<string, ResponseAnalysisResult> = {};
   for (const r of study.responses) {
     analyses[r.id] = analyzeDoeResponse(study.factors, study.runs, r, isMix);
@@ -1275,7 +1415,152 @@ export function analyzeFullStudy(study: Module7Study): Module7Study {
   const prevObs: Record<string, number[]> = {};
   for (const chk of study.confirmationChecks || []) prevObs[chk.responseId] = chk.observedValues;
   const confirmationChecks = evaluateConfirmation(intervals, prevObs);
-  return { ...study, evaluation, analyses, optimizationSolutions, confirmationSettings: confSettings, confirmationChecks };
+  return { ...study, evalDeltaSigma: deltaSigma, evaluation, analyses, optimizationSolutions, confirmationSettings: confSettings, confirmationChecks };
+}
+
+/** Auto-reduce model using Backward Elimination (p > alphaOut) while strictly enforcing hierarchy. */
+export function backwardEliminationTerms(
+  factors: DoeFactorDef[],
+  runs: DoeRunRow[],
+  response: DoeResponseDef,
+  isMixture = false,
+  alphaOut = 0.10
+): string[] {
+  const codes = factors.map((f) => f.code);
+  const baseTerms = buildModelTerms(codes, response.selectedModel, isMixture);
+  const excluded = new Set<string>(response.excludedTerms || []);
+
+  for (let step = 0; step < baseTerms.length; step++) {
+    const trialRes: DoeResponseDef = { ...response, excludedTerms: Array.from(excluded) };
+    const analysis = analyzeDoeResponse(factors, runs, trialRes, isMixture);
+    const activeSet = new Set(analysis.terms);
+    // Find highest-order non-intercept term that is not required by a kept higher-order term
+    const removable = analysis.coefficients.filter((c) => {
+      if (c.term === 'Intercept') return false;
+      if (c.pValue <= alphaOut) return false;
+      // Check if any kept higher-order term depends on this term
+      const isParent = Array.from(activeSet).some((t) => {
+        if (t === c.term || t === 'Intercept') return false;
+        if (t.endsWith('^2')) return t.slice(0, -2) === c.term;
+        if (t.includes('*')) return t.split('*').includes(c.term);
+        return false;
+      });
+      return !isParent;
+    });
+    if (!removable.length) break;
+    removable.sort((a, b) => b.pValue - a.pValue);
+    excluded.add(removable[0].term);
+  }
+  return Array.from(excluded);
+}
+
+/** Compute 2D QbD Design Space Overlay (Sweet Spot) where ALL responses simultaneously satisfy [L, U]. */
+export function computeDesignSpaceOverlay(
+  study: Module7Study,
+  xFactor: string,
+  yFactor: string,
+  sliceCoded: Record<string, number>,
+  gridSize = 36
+): DesignSpaceOverlayResult {
+  const isMix = study.designFamily === 'SIMPLEX_CENTROID' || study.designFamily === 'SIMPLEX_LATTICE';
+  const activeRes = study.responses.filter((r) => Boolean(study.analyses[r.id]));
+  const grid: boolean[][] = [];
+  const minDesirabilityGrid: number[][] = [];
+  let feasibleCount = 0;
+  let totalCount = 0;
+
+  for (let yi = 0; yi < gridSize; yi++) {
+    const rowOk: boolean[] = [];
+    const rowD: number[] = [];
+    const yFrac = yi / Math.max(1, gridSize - 1);
+    const yVal = isMix ? yFrac : -1 + 2 * yFrac;
+    for (let xi = 0; xi < gridSize; xi++) {
+      const xFrac = xi / Math.max(1, gridSize - 1);
+      const xVal = isMix ? xFrac : -1 + 2 * xFrac;
+      const pt: Record<string, number> = { ...sliceCoded, [xFactor]: xVal, [yFactor]: yVal };
+      if (isMix) {
+        const rem = 1 - xVal - yVal;
+        if (rem < -1e-6) {
+          rowOk.push(false);
+          rowD.push(0);
+          continue;
+        }
+        const other = study.factors.find((f) => f.code !== xFactor && f.code !== yFactor);
+        if (other) pt[other.code] = Math.max(0, rem);
+      }
+      totalCount++;
+      let allPass = true;
+      let minD = 1;
+      for (const r of activeRes) {
+        const pv = predictResponseValue(study.analyses[r.id], pt);
+        const ok = pv >= r.lowerLimit && pv <= r.upperLimit;
+        if (!ok) allPass = false;
+        const d = individualDesirability(pv, r);
+        if (d < minD) minD = d;
+      }
+      if (allPass) feasibleCount++;
+      rowOk.push(allPass);
+      rowD.push(Number(minD.toFixed(3)));
+    }
+    grid.push(rowOk);
+    minDesirabilityGrid.push(rowD);
+  }
+
+  return {
+    xFactor,
+    yFactor,
+    gridSize,
+    feasibleCount,
+    totalCount,
+    feasiblePct: totalCount > 0 ? Number(((feasibleCount / totalCount) * 100).toFixed(1)) : 0,
+    grid,
+    minDesirabilityGrid,
+  };
+}
+
+/** Export any Module 7 study run sheet to RFC-4180 CSV. */
+export function exportStudyCsv(study: Module7Study): string {
+  const headers = [
+    'StdOrder',
+    'RunOrder',
+    'Block',
+    'PointType',
+    ...study.factors.map((f) => `${f.code}_${f.name.replace(/,/g, '')}(${f.unit})`),
+    ...study.responses.map((r) => `${r.name.replace(/,/g, '')}(${r.unit})`),
+  ];
+  const lines = [headers.join(',')];
+  const sorted = [...study.runs].sort((a, b) => a.stdOrder - b.stdOrder);
+  for (const r of sorted) {
+    const row = [
+      r.stdOrder,
+      r.runOrder,
+      r.block,
+      r.pointType,
+      ...study.factors.map((f) => r.actual[f.code] ?? ''),
+      ...study.responses.map((res) => r.responses[res.id] ?? ''),
+    ];
+    lines.push(row.join(','));
+  }
+  return lines.join('\n');
+}
+
+function emptyEvaluation(nRuns: number, nFactors: number, alphaValue: number): Module7Study['evaluation'] {
+  return {
+    nRuns,
+    nFactors,
+    alphaValue,
+    deltaSigma: 2.0,
+    minPowerPct: 0,
+    avgPowerPct: 0,
+    conditionNumber: 1,
+    dEfficiency: 90,
+    iEfficiency: 85,
+    maxVif: 1,
+    aliasNotes: [],
+    termPowers: [],
+    fdsCurve: [],
+    termCorrelation: { terms: [], matrix: [] },
+  };
 }
 
 /** Original synthetic 19Bench demo: Curcumin SLN 3-factor Box-Behnken (17 runs) */
@@ -1290,7 +1575,6 @@ export function createCurcuminSlnBbdDemo(doe_id = 'DOE-1'): Module7Study {
     { id: 'r2', name: 'Particle Size', unit: 'nm', goal: 'MINIMIZE', lowerLimit: 90, upperLimit: 220, weight: 1, importance: 4, transform: 'NONE', selectedModel: 'QUADRATIC', excludedTerms: [] },
   ];
   const { runs, alphaValue } = generateDoeRuns({ factors, responses, family: 'BOX_BEHNKEN', centerPoints: 5, randomize: true });
-  // Synthetic quadratic ground truth + slight realistic noise
   runs.forEach((r, idx) => {
     const A = r.coded.A ?? 0, B = r.coded.B ?? 0, C = r.coded.C ?? 0;
     const n1 = Math.sin(idx * 2.1) * 0.7;
@@ -1298,26 +1582,28 @@ export function createCurcuminSlnBbdDemo(doe_id = 'DOE-1'): Module7Study {
     r.responses.r1 = Number((88.2 + 4.1 * A - 1.6 * B + 2.3 * C + 1.8 * A * C - 3.4 * A * A - 2.1 * B * B - 1.2 * C * C + n1).toFixed(2));
     r.responses.r2 = Number((142 + 28 * A - 22 * B - 14 * C - 9 * B * C + 11 * A * A + 8 * B * B + 5 * C * C + n2).toFixed(1));
   });
-  const base: Module7Study = {
+  return analyzeFullStudy({
     doe_id,
-    label: 'SLN Optimization (Synthetic Demo)',
+    label: 'SLN Optimization (BBD)',
+    stage: 'RSM_OPTIMIZATION',
     timestamp: new Date().toISOString(),
     designFamily: 'BOX_BEHNKEN',
     ccdAlphaType: 'rotatable',
     centerPoints: 5,
+    replicates: 1,
     mixtureTotal: 100,
+    evalDeltaSigma: 2.0,
     factors,
     responses,
     runs,
-    evaluation: { nRuns: runs.length, nFactors: 3, alphaValue, minPowerPct: 0, avgPowerPct: 0, conditionNumber: 1, dEfficiency: 90, aliasNotes: [], termPowers: [], fdsCurve: [] },
+    evaluation: emptyEvaluation(runs.length, 3, alphaValue),
     analyses: {},
     optimizationSolutions: [],
     confirmationSettings: {},
     confirmationRunsCount: 3,
     confirmationChecks: [],
     locked_for_downstream: false,
-  };
-  return analyzeFullStudy(base);
+  });
 }
 
 /** Original synthetic 19Bench demo: Microemulsion Simplex-Centroid Mixture (10 blends) */
@@ -1339,16 +1625,62 @@ export function createMicroemulsionMixtureDemo(doe_id = 'DOE-2'): Module7Study {
   });
   return analyzeFullStudy({
     doe_id,
-    label: 'Microemulsion Mixture (Synthetic Demo)',
+    label: 'SNEDDS Mixture (Simplex)',
+    stage: 'MIXTURE',
     timestamp: new Date().toISOString(),
     designFamily: 'SIMPLEX_CENTROID',
     ccdAlphaType: 'rotatable',
     centerPoints: 2,
+    replicates: 1,
     mixtureTotal: 100,
+    evalDeltaSigma: 2.0,
     factors,
     responses,
     runs,
-    evaluation: { nRuns: runs.length, nFactors: 3, alphaValue, minPowerPct: 0, avgPowerPct: 0, conditionNumber: 1, dEfficiency: 90, aliasNotes: [], termPowers: [], fdsCurve: [] },
+    evaluation: emptyEvaluation(runs.length, 3, alphaValue),
+    analyses: {},
+    optimizationSolutions: [],
+    confirmationSettings: {},
+    confirmationRunsCount: 3,
+    confirmationChecks: [],
+    locked_for_downstream: false,
+  });
+}
+
+/** Original synthetic 19Bench demo: Wet Granulation 5-factor Plackett-Burman Screening (12+2 runs) */
+export function createGranulationPbDemo(doe_id = 'DOE-3'): Module7Study {
+  const factors: DoeFactorDef[] = [
+    { id: 'pA', code: 'A', name: 'Binder %', unit: '% w/w', low: 2.0, high: 6.0, type: 'NUMERIC' },
+    { id: 'pB', code: 'B', name: 'Impeller RPM', unit: 'rpm', low: 150, high: 450, type: 'NUMERIC' },
+    { id: 'pC', code: 'C', name: 'Spray Rate', unit: 'mL/min', low: 10, high: 30, type: 'NUMERIC' },
+    { id: 'pD', code: 'D', name: 'Drying Temp', unit: 'C', low: 45, high: 65, type: 'NUMERIC' },
+    { id: 'pE', code: 'E', name: 'Wet Mass Time', unit: 'min', low: 2, high: 8, type: 'NUMERIC' },
+  ];
+  const responses: DoeResponseDef[] = [
+    { id: 'r1', name: 'Granule D50', unit: 'um', goal: 'TARGET', target: 320, lowerLimit: 200, upperLimit: 450, weight: 1, importance: 5, transform: 'NONE', selectedModel: 'LINEAR', excludedTerms: [] },
+    { id: 'r2', name: 'Friability', unit: '%', goal: 'MINIMIZE', lowerLimit: 0.1, upperLimit: 1.0, weight: 1, importance: 4, transform: 'NONE', selectedModel: 'LINEAR', excludedTerms: [] },
+  ];
+  const { runs, alphaValue } = generateDoeRuns({ factors, responses, family: 'PLACKETT_BURMAN', centerPoints: 2, randomize: true });
+  runs.forEach((r, idx) => {
+    const A = r.coded.A ?? 0, B = r.coded.B ?? 0, C = r.coded.C ?? 0, D = r.coded.D ?? 0, E = r.coded.E ?? 0;
+    r.responses.r1 = Number((318 + 64 * A + 14 * B + 42 * C - 6 * D + 28 * E + Math.sin(idx * 1.9) * 8).toFixed(1));
+    r.responses.r2 = Number(Math.max(0.08, 0.58 - 0.24 * A - 0.05 * B - 0.11 * C + 0.03 * D - 0.08 * E + Math.cos(idx * 2.3) * 0.04).toFixed(3));
+  });
+  return analyzeFullStudy({
+    doe_id,
+    label: 'Granulation Screen (PB-12)',
+    stage: 'SCREENING',
+    timestamp: new Date().toISOString(),
+    designFamily: 'PLACKETT_BURMAN',
+    ccdAlphaType: 'rotatable',
+    centerPoints: 2,
+    replicates: 1,
+    mixtureTotal: 100,
+    evalDeltaSigma: 2.0,
+    factors,
+    responses,
+    runs,
+    evaluation: emptyEvaluation(runs.length, 5, alphaValue),
     analyses: {},
     optimizationSolutions: [],
     confirmationSettings: {},
