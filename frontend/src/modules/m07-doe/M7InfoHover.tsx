@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface M7InfoEntry {
   title: string;
@@ -195,97 +196,137 @@ export const M7_INFO_CATALOG: Record<string, M7InfoEntry> = {
   },
 };
 
-interface TooltipState {
-  entry: M7InfoEntry;
-  x: number;
-  y: number;
-}
-
 /**
  * Global viewport-clamped floating Info Cursor Box for Module 7.
- * Listens for any element inside [data-module="07"] carrying data-m7-info="<key>".
+ * Uses createPortal + key-gated React state + requestAnimationFrame GPU translate3d
+ * so cursor movement produces ZERO layout reflows and ZERO flickering.
  */
 export const M7InfoHoverLayer: React.FC<{ enabled: boolean }> = ({ enabled }) => {
-  const [tip, setTip] = useState<TooltipState | null>(null);
+  const [entry, setEntry] = useState<M7InfoEntry | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const activeKeyRef = useRef<string | null>(null);
+  const pointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const rafRef = useRef<number | null>(null);
+
+  const applyPosition = () => {
+    rafRef.current = null;
+    const el = boxRef.current;
+    if (!el || !activeKeyRef.current) return;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const boxW = el.offsetWidth || 310;
+    const boxH = el.offsetHeight || 160;
+    const { x, y } = pointerRef.current;
+    const left = x + 16 + boxW > vw - 12 ? Math.max(12, x - boxW - 14) : x + 16;
+    const top = y + 18 + boxH > vh - 12 ? Math.max(12, y - boxH - 14) : y + 18;
+    el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+    el.style.opacity = '1';
+  };
 
   useEffect(() => {
     if (!enabled) {
-      setTip(null);
+      activeKeyRef.current = null;
+      setEntry(null);
       return;
     }
 
-    const onMove = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      const host = target?.closest?.('[data-m7-info]') as HTMLElement | null;
-      if (!host) {
-        setTip(null);
-        return;
+    const schedulePosition = () => {
+      if (rafRef.current == null) {
+        rafRef.current = window.requestAnimationFrame(applyPosition);
       }
-      const key = host.getAttribute('data-m7-info') || '';
-      const entry = M7_INFO_CATALOG[key];
-      if (!entry) {
-        setTip(null);
-        return;
-      }
-      setTip({ entry, x: e.clientX, y: e.clientY });
     };
 
-    const onLeave = () => setTip(null);
+    const onMove = (e: MouseEvent) => {
+      pointerRef.current.x = e.clientX;
+      pointerRef.current.y = e.clientY;
+      const target = e.target as HTMLElement | null;
+      const host = target?.closest?.('[data-m7-info]') as HTMLElement | null;
+      const key = host?.getAttribute('data-m7-info') || null;
+      const nextEntry = key ? M7_INFO_CATALOG[key] || null : null;
 
-    document.addEventListener('mousemove', onMove);
+      if (!nextEntry || !key) {
+        if (activeKeyRef.current !== null) {
+          activeKeyRef.current = null;
+          setEntry(null);
+        }
+        return;
+      }
+
+      if (activeKeyRef.current !== key) {
+        activeKeyRef.current = key;
+        setEntry(nextEntry);
+      }
+      schedulePosition();
+    };
+
+    const onLeave = () => {
+      if (activeKeyRef.current !== null) {
+        activeKeyRef.current = null;
+        setEntry(null);
+      }
+    };
+
+    document.addEventListener('mousemove', onMove, { passive: true });
     document.addEventListener('mouseleave', onLeave);
-    window.addEventListener('scroll', onLeave, true);
+    window.addEventListener('scroll', onLeave, { passive: true, capture: true });
     return () => {
+      if (rafRef.current != null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseleave', onLeave);
       window.removeEventListener('scroll', onLeave, true);
     };
   }, [enabled]);
 
-  if (!enabled || !tip) return null;
+  // Reposition immediately after a new entry mounts so it never flashes at (0,0)
+  useEffect(() => {
+    if (!entry) return;
+    const id = window.requestAnimationFrame(applyPosition);
+    return () => window.cancelAnimationFrame(id);
+  }, [entry]);
 
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
-  const boxW = 310;
-  const boxH = 175;
-  const left = tip.x + 16 + boxW > vw - 12 ? Math.max(12, tip.x - boxW - 14) : tip.x + 16;
-  const top = tip.y + 18 + boxH > vh - 12 ? Math.max(12, tip.y - boxH - 14) : tip.y + 18;
+  if (!enabled || !entry || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed z-[9999] pointer-events-none rounded-lg border shadow-2xl p-3 space-y-1.5 text-[11px] leading-snug"
+      ref={boxRef}
+      className="fixed left-0 top-0 z-[9999] pointer-events-none rounded-lg border shadow-2xl p-3 space-y-1.5 text-[11px] leading-snug"
       style={{
-        left,
-        top,
-        width: boxW,
+        width: 310,
         backgroundColor: '#FFFFFF',
         color: '#0F172A',
         borderColor: '#0284C7',
+        opacity: 0,
+        willChange: 'transform',
+        transform: 'translate3d(-9999px, -9999px, 0)',
       }}
     >
       <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-1">
-        <span className="font-bold text-[11.5px]" style={{ color: '#0F172A' }}>{tip.entry.title}</span>
+        <span className="font-bold text-[11.5px]" style={{ color: '#0F172A' }}>{entry.title}</span>
         <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 shrink-0">
-          {tip.entry.category}
+          {entry.category}
         </span>
       </div>
-      {tip.entry.formula && (
+      {entry.formula && (
         <div
           className="font-mono text-[10px] px-2 py-1 rounded border"
           style={{ backgroundColor: '#F1F5F9', color: '#0369A1', borderColor: '#CBD5E1' }}
         >
-          {tip.entry.formula}
+          {entry.formula}
         </div>
       )}
-      <div style={{ color: '#1E293B' }}>{tip.entry.meaning}</div>
+      <div style={{ color: '#1E293B' }}>{entry.meaning}</div>
       <div style={{ color: '#047857' }}>
-        <strong>Guideline:</strong> {tip.entry.guideline}
+        <strong>Guideline:</strong> {entry.guideline}
       </div>
-      {tip.entry.flowTip && (
+      {entry.flowTip && (
         <div className="text-[10px]" style={{ color: '#475569' }}>
-          <strong>Flow:</strong> {tip.entry.flowTip}
+          <strong>Flow:</strong> {entry.flowTip}
         </div>
       )}
-    </div>
+    </div>,
+    document.body
   );
 };
