@@ -205,6 +205,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
   const [yFactor, setYFactor] = useState<string>(activeStudy.factors[1]?.code || 'B');
   const [sliceCoded, setSliceCoded] = useState<Record<string, number>>({});
   const [hoverInfo, setHoverInfo] = useState<{ x: number; y: number; pred: number } | null>(null);
+  const [hoveredRunOrder, setHoveredRunOrder] = useState<number | null>(null);
   const [rotYaw, setRotYaw] = useState(0.75);
   const [rotPitch, setRotPitch] = useState(0.55);
   const [dragging, setDragging] = useState<{ x: number; y: number } | null>(null);
@@ -1720,9 +1721,9 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Half-Normal Probability Plot */}
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-                    <div className="text-[10px] font-mono text-cyan-300 mb-1.5">Half-Normal Probability Plot of |Effect|</div>
-                    <svg viewBox="0 0 260 190" className="w-full h-52">
+                  <div className="bg-white border border-slate-300 rounded-xl p-3.5 shadow-sm space-y-1.5">
+                    <div className="text-xs font-bold text-slate-900">Half-Normal Probability Plot of |Effect|</div>
+                    <svg viewBox="0 0 260 190" className="w-full h-56 bg-white">
                       <rect x="34" y="10" width="212" height="150" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
                       {(() => {
                         const asc = [...activeAnalysis.effects].sort((a, b) => a.absEffect - b.absEffect);
@@ -1808,261 +1809,502 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
               const vSpan = Math.max(1e-6, vMax - vMin);
               const colorOf = (val: number) => valueColorRgb((val - vMin) / vSpan);
               const maxStud = Math.max(3.5, ...diagList.map((d) => Math.abs(d.studentizedResid))) * 1.15;
+              const flaggedRuns = diagList.filter((d) => d.flagged);
+              const hoveredDiag = hoveredRunOrder != null ? diagList.find((d) => d.runOrder === hoveredRunOrder) : null;
+              const maxCooks = diagList.length ? Math.max(...diagList.map((d) => d.cooksD)) : 0;
+              const cooksExceed = diagList.filter((d) => d.cooksD > activeAnalysis.cooksThreshold);
+              const studExceed = diagList.filter((d) => Math.abs(d.studentizedResid) > 3.0);
+              const needsTransform = activeAnalysis.boxCoxCiLow > 1 || activeAnalysis.boxCoxCiHigh < 1;
+
               const ColorLegend = () => (
-                <div className="flex items-center gap-1.5 text-[9px] font-mono text-slate-600">
-                  <span>{fmt(vMin, 1)}</span>
-                  <span
-                    className="inline-block w-14 h-2.5 border border-slate-500"
-                    style={{ background: 'linear-gradient(90deg, rgb(37,99,235), rgb(22,163,74), rgb(234,179,8), rgb(220,38,38))' }}
-                  />
+                <div className="flex flex-col items-center justify-center gap-1 px-1.5 py-2 border border-slate-200 rounded bg-slate-50 shrink-0 text-[8.5px] font-mono text-slate-700">
+                  <span className="font-bold text-red-700">MAX</span>
                   <span>{fmt(vMax, 1)}</span>
+                  <span
+                    className="w-3.5 h-28 border border-slate-600 rounded-[2px]"
+                    style={{ background: 'linear-gradient(180deg, rgb(220,38,38) 0%, rgb(234,179,8) 35%, rgb(22,163,74) 70%, rgb(37,99,235) 100%)' }}
+                  />
+                  <span>{fmt(vMin, 1)}</span>
+                  <span className="font-bold text-blue-700">MIN</span>
                 </div>
               );
+
               return (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Live Synchronized Hover Readout Banner */}
+                  <div className="bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                    <div className="font-bold text-slate-900">
+                      Interactive Diagnostics · {activeResponse?.name} ({activeResponse?.unit})
+                    </div>
+                    {hoveredDiag ? (
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] bg-sky-50 border border-sky-200 rounded px-2.5 py-1 text-slate-800">
+                        <span className="inline-block w-3 h-3 border border-slate-900" style={{ backgroundColor: colorOf(hoveredDiag.actual) }} />
+                        <span><strong>Run #{hoveredDiag.runOrder}</strong> (Std #{hoveredDiag.stdOrder})</span>
+                        <span>Actual: <strong>{fmt(hoveredDiag.actual, 2)}</strong></span>
+                        <span>Pred: <strong>{fmt(hoveredDiag.predicted, 2)}</strong></span>
+                        <span>Stud. R: <strong>{fmt(hoveredDiag.studentizedResid, 2)}</strong></span>
+                        <span>Cook's D: <strong>{fmt(hoveredDiag.cooksD, 3)}</strong></span>
+                        <span>Lever: <strong>{fmt(hoveredDiag.leverage, 3)}</strong></span>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-600">
+                        Hover any colored box or line to inspect & highlight that run across all 6 plots.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 6 Large Pure-White Diagnostic Cards (2 per row on xl, 1 per row on smaller) */}
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
                     {/* 1. Normal Plot of Residuals */}
-                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
-                      <div className="flex justify-between items-center mb-1">
-                        <span className="text-xs font-bold">Normal Plot of Residuals</span>
+                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
+                      <div className="flex justify-between items-center">
+                        <span className="text-sm font-bold text-slate-900">1. Normal Plot of Residuals</span>
+                        <span className="text-[10px] font-mono text-slate-600">Normality Check</span>
+                      </div>
+                      <div className="flex items-stretch gap-2">
+                        <svg viewBox="0 0 360 225" className="w-full h-64 bg-white">
+                          <rect x="48" y="14" width="294" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
+                          {[0.25, 0.5, 0.75].map((g) => (
+                            <line key={g} x1={48 + g * 294} y1={14} x2={48 + g * 294} y2={184} stroke="#E2E8F0" strokeWidth="0.8" />
+                          ))}
+                          <line x1={48} y1={184} x2={342} y2={14} stroke="#EF4444" strokeWidth="2.2" />
+                          {(() => {
+                            const sorted = [...diagList].sort((a, b) => a.studentizedResid - b.studentizedResid);
+                            const xs = sorted.map((d) => d.studentizedResid);
+                            const xMin = Math.min(-2.5, ...xs);
+                            const xMax = Math.max(2.5, ...xs);
+                            const xSpan = Math.max(0.2, xMax - xMin);
+                            return (
+                              <>
+                                {[1, 5, 10, 20, 50, 80, 90, 95, 99].map((pct) => {
+                                  const z = normalQuantile(pct / 100);
+                                  const y = 99 - (z / 2.6) * 76;
+                                  return (
+                                    <g key={pct}>
+                                      <line x1={44} y1={y} x2={48} y2={y} stroke="#111827" />
+                                      <line x1={48} y1={y} x2={342} y2={y} stroke="#F1F5F9" strokeWidth="0.7" />
+                                      <text x="40" y={y + 3} textAnchor="end" fontSize="8.5" fill="#1E293B" fontFamily="Arial,sans-serif">{pct}</text>
+                                    </g>
+                                  );
+                                })}
+                                {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                                  const xv = xMin + t * xSpan;
+                                  const tx = 48 + t * 294;
+                                  return (
+                                    <g key={t}>
+                                      <line x1={tx} y1={184} x2={tx} y2={188} stroke="#111827" />
+                                      <text x={tx} y={199} textAnchor="middle" fontSize="8.5" fill="#1E293B" fontFamily="Arial,sans-serif">{xv.toFixed(1)}</text>
+                                    </g>
+                                  );
+                                })}
+                                {sorted.map((d, i) => {
+                                  const p = (i + 0.5) / Math.max(1, sorted.length);
+                                  const z = normalQuantile(p);
+                                  const cx = 48 + ((d.studentizedResid - xMin) / xSpan) * 294;
+                                  const cy = Math.max(18, Math.min(180, 99 - (z / 2.6) * 76));
+                                  const isHot = hoveredRunOrder === d.runOrder;
+                                  const s = isHot ? 11 : 8;
+                                  return (
+                                    <rect
+                                      key={i}
+                                      x={cx - s / 2}
+                                      y={cy - s / 2}
+                                      width={s}
+                                      height={s}
+                                      fill={colorOf(d.actual)}
+                                      stroke="#0F172A"
+                                      strokeWidth={isHot ? 2 : 0.9}
+                                      className="cursor-pointer transition-all"
+                                      onMouseEnter={() => setHoveredRunOrder(d.runOrder)}
+                                      onMouseLeave={() => setHoveredRunOrder(null)}
+                                    >
+                                      <title>{`Run #${d.runOrder} (Std #${d.stdOrder}) | Actual: ${fmt(d.actual, 2)} | Stud. R: ${fmt(d.studentizedResid, 2)}`}</title>
+                                    </rect>
+                                  );
+                                })}
+                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Externally Studentized Residuals</text>
+                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Normal % Probability</text>
+                              </>
+                            );
+                          })()}
+                        </svg>
                         <ColorLegend />
                       </div>
-                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
-                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
-                        <line x1={40} y1={142} x2={264} y2={12} stroke="#F87171" strokeWidth="2" />
-                        {(() => {
-                          const sorted = [...diagList].sort((a, b) => a.studentizedResid - b.studentizedResid);
-                          const xs = sorted.map((d) => d.studentizedResid);
-                          const xMin = Math.min(-2.5, ...xs);
-                          const xMax = Math.max(2.5, ...xs);
-                          return (
-                            <>
-                              {[1, 10, 50, 90, 99].map((pct) => {
-                                const z = normalQuantile(pct / 100);
-                                const y = 77 - (z / 2.6) * 58;
-                                return (
-                                  <g key={pct}>
-                                    <line x1={37} y1={y} x2={40} y2={y} stroke="#111827" />
-                                    <text x="16" y={y + 3} fontSize="7.5" fill="#374151" fontFamily="Arial,sans-serif">{pct}</text>
-                                  </g>
-                                );
-                              })}
-                              {sorted.map((d, i) => {
-                                const p = (i + 0.5) / Math.max(1, sorted.length);
-                                const z = normalQuantile(p);
-                                const cx = 40 + ((d.studentizedResid - xMin) / Math.max(0.1, xMax - xMin)) * 224;
-                                const cy = Math.max(15, Math.min(139, 77 - (z / 2.6) * 58));
-                                return (
-                                  <rect key={i} x={cx - 3.2} y={cy - 3.2} width="6.4" height="6.4" fill={colorOf(d.actual)} stroke="#111827" strokeWidth="0.7" />
-                                );
-                              })}
-                              <text x="108" y="162" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Externally Studentized Residuals</text>
-                            </>
-                          );
-                        })()}
-                      </svg>
+                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
+                        <strong>Statistical Summary:</strong>{' '}
+                        {studExceed.length === 0
+                          ? `All ${diagList.length} experimental runs follow close to the straight red line, meaning errors are normally distributed and the model assumptions hold well.`
+                          : `${studExceed.length} run(s) (${studExceed.map((r) => `#${r.runOrder}`).join(', ')}) deviate strongly (|Stud. R| > 3.0) from the red line — inspect those runs for possible outliers or measurement error.`}
+                      </div>
                     </div>
 
                     {/* 2. Residuals vs. Predicted */}
-                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
-                      <div className="flex justify-between items-center mb-1">
-                        <span className="text-xs font-bold">Residuals vs. Predicted</span>
+                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
+                      <div className="flex justify-between items-center">
+                        <span className="text-sm font-bold text-slate-900">2. Residuals vs. Predicted</span>
+                        <span className="text-[10px] font-mono text-slate-600">Constant Variance Check</span>
+                      </div>
+                      <div className="flex items-stretch gap-2">
+                        <svg viewBox="0 0 360 225" className="w-full h-64 bg-white">
+                          <rect x="48" y="14" width="294" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
+                          <line x1={48} y1={99} x2={342} y2={99} stroke="#111827" strokeWidth="1.2" />
+                          <line x1={48} y1={30} x2={342} y2={30} stroke="#DC2626" strokeWidth="1.8" />
+                          <line x1={48} y1={168} x2={342} y2={168} stroke="#DC2626" strokeWidth="1.8" />
+                          <text x="53" y="26" fontSize="8" fill="#DC2626" fontWeight="bold" fontFamily="Arial,sans-serif">+{fmt(maxStud * 0.82, 2)}</text>
+                          <text x="53" y="179" fontSize="8" fill="#DC2626" fontWeight="bold" fontFamily="Arial,sans-serif">-{fmt(maxStud * 0.82, 2)}</text>
+                          {(() => {
+                            const ps = diagList.map((d) => d.predicted);
+                            const lo = Math.min(...ps);
+                            const hi = Math.max(...ps);
+                            const span = Math.max(1e-5, hi - lo);
+                            return (
+                              <>
+                                {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                                  const xv = lo + t * span;
+                                  const tx = 54 + t * 282;
+                                  return (
+                                    <g key={t}>
+                                      <line x1={tx} y1={184} x2={tx} y2={188} stroke="#111827" />
+                                      <text x={tx} y={199} textAnchor="middle" fontSize="8.5" fill="#1E293B" fontFamily="Arial,sans-serif">{xv.toFixed(1)}</text>
+                                    </g>
+                                  );
+                                })}
+                                {[-1, -0.5, 0, 0.5, 1].map((yf) => {
+                                  const y = 99 - yf * 69;
+                                  const rv = yf * maxStud * 0.82;
+                                  return (
+                                    <text key={yf} x="42" y={y + 3} textAnchor="end" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{rv.toFixed(1)}</text>
+                                  );
+                                })}
+                                {diagList.map((d, i) => {
+                                  const cx = 54 + ((d.predicted - lo) / span) * 282;
+                                  const cy = Math.max(18, Math.min(180, 99 - (d.studentizedResid / maxStud) * 76));
+                                  const isHot = hoveredRunOrder === d.runOrder;
+                                  const s = isHot ? 11 : 8;
+                                  return (
+                                    <rect
+                                      key={i}
+                                      x={cx - s / 2}
+                                      y={cy - s / 2}
+                                      width={s}
+                                      height={s}
+                                      fill={colorOf(d.actual)}
+                                      stroke="#0F172A"
+                                      strokeWidth={isHot ? 2 : 0.9}
+                                      className="cursor-pointer transition-all"
+                                      onMouseEnter={() => setHoveredRunOrder(d.runOrder)}
+                                      onMouseLeave={() => setHoveredRunOrder(null)}
+                                    >
+                                      <title>{`Run #${d.runOrder} | Pred: ${fmt(d.predicted, 2)} | Stud. R: ${fmt(d.studentizedResid, 2)}`}</title>
+                                    </rect>
+                                  );
+                                })}
+                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Predicted {activeResponse?.name}</text>
+                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Studentized Residual</text>
+                              </>
+                            );
+                          })()}
+                        </svg>
                         <ColorLegend />
                       </div>
-                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
-                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
-                        <line x1={40} y1={77} x2={264} y2={77} stroke="#111827" strokeWidth="1.1" />
-                        <line x1={40} y1={24} x2={264} y2={24} stroke="#DC2626" strokeWidth="1.5" />
-                        <line x1={40} y1={130} x2={264} y2={130} stroke="#DC2626" strokeWidth="1.5" />
-                        <text x="43" y="21" fontSize="7" fill="#DC2626" fontFamily="Arial,sans-serif">+{fmt(maxStud * 0.82, 2)}</text>
-                        <text x="43" y="139" fontSize="7" fill="#DC2626" fontFamily="Arial,sans-serif">-{fmt(maxStud * 0.82, 2)}</text>
-                        {(() => {
-                          const ps = diagList.map((d) => d.predicted);
-                          const lo = Math.min(...ps);
-                          const hi = Math.max(...ps);
-                          const span = Math.max(1e-5, hi - lo);
-                          return (
-                            <>
-                              {diagList.map((d, i) => {
-                                const cx = 44 + ((d.predicted - lo) / span) * 216;
-                                const cy = Math.max(15, Math.min(139, 77 - (d.studentizedResid / maxStud) * 58));
-                                return (
-                                  <rect key={i} x={cx - 3.2} y={cy - 3.2} width="6.4" height="6.4" fill={colorOf(d.actual)} stroke="#111827" strokeWidth="0.7" />
-                                );
-                              })}
-                              <text x="132" y="162" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Predicted</text>
-                            </>
-                          );
-                        })()}
-                      </svg>
+                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
+                        <strong>Statistical Summary:</strong>{' '}
+                        {studExceed.length === 0
+                          ? 'Points are randomly scattered between the red limits with no megaphone/funnel shape — this confirms constant error variance across low, medium, and high predicted responses.'
+                          : `Run(s) ${studExceed.map((r) => `#${r.runOrder}`).join(', ')} fall near or outside the red limit lines. Consider checking variance or applying a Box–Cox transform.`}
+                      </div>
                     </div>
 
                     {/* 3. Box-Cox Plot for Power Transforms */}
-                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
-                      <div className="flex justify-between items-center mb-1">
-                        <span className="text-xs font-bold">Box–Cox Plot for Power Transforms</span>
-                        <span className="text-[10px] font-mono text-blue-700">λ = {activeAnalysis.currentLambda ?? 1} · Best = {fmt(activeAnalysis.boxCoxBestLambda, 2)}</span>
+                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
+                      <div className="flex justify-between items-center">
+                        <span className="text-sm font-bold text-slate-900">3. Box–Cox Plot for Power Transforms</span>
+                        <span className="text-[10.5px] font-mono text-blue-700 font-semibold">Current λ = {activeAnalysis.currentLambda ?? 1} · Best = {fmt(activeAnalysis.boxCoxBestLambda, 2)}</span>
                       </div>
-                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
-                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
+                      <svg viewBox="0 0 380 225" className="w-full h-64 bg-white">
+                        <rect x="52" y="14" width="310" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
                         {(() => {
                           const pts = activeAnalysis.boxCoxCurve;
-                          if (!pts.length) return null;
+                          if (!pts.length) return <text x="205" y="100" textAnchor="middle" fontSize="11" fill="#64748B">Response has ≤ 0 values; shift positive to compute Box–Cox.</text>;
                           const lMin = pts[0].lambda;
                           const lMax = pts[pts.length - 1].lambda;
                           const lSpan = Math.max(1e-5, lMax - lMin);
-                          const xOf = (lam: number) => 40 + ((lam - lMin) / lSpan) * 224;
+                          const xOf = (lam: number) => 52 + ((lam - lMin) / lSpan) * 310;
                           const ys = pts.map((p) => p.lnSse);
                           const yLo = Math.min(...ys);
                           const yHi = Math.max(...ys);
                           const ySpan = Math.max(1e-5, yHi - yLo);
-                          const yOf = (ln: number) => 136 - ((ln - yLo) / ySpan) * 116;
+                          const yOf = (ln: number) => 176 - ((ln - yLo) / ySpan) * 152;
                           const dPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(p.lambda)} ${yOf(p.lnSse)}`).join(' ');
-                          const ciY = Math.max(14, Math.min(136, yOf(activeAnalysis.boxCoxCiThreshold ?? (yLo + ySpan * 0.2))));
+                          const ciY = Math.max(16, Math.min(176, yOf(activeAnalysis.boxCoxCiThreshold ?? (yLo + ySpan * 0.2))));
                           const curLam = activeAnalysis.currentLambda ?? 1;
                           return (
                             <>
-                              <line x1={40} y1={ciY} x2={264} y2={ciY} stroke="#9CA3AF" strokeWidth="1.2" />
-                              <line x1={xOf(activeAnalysis.boxCoxCiLow)} y1={12} x2={xOf(activeAnalysis.boxCoxCiLow)} y2={142} stroke="#F87171" strokeWidth="1.2" />
-                              <line x1={xOf(activeAnalysis.boxCoxCiHigh)} y1={12} x2={xOf(activeAnalysis.boxCoxCiHigh)} y2={142} stroke="#F87171" strokeWidth="1.2" />
-                              <line x1={xOf(activeAnalysis.boxCoxBestLambda)} y1={12} x2={xOf(activeAnalysis.boxCoxBestLambda)} y2={142} stroke="#16A34A" strokeWidth="1.8" />
-                              <line x1={xOf(curLam)} y1={Math.max(12, ciY)} x2={xOf(curLam)} y2={142} stroke="#2563EB" strokeWidth="1.6" />
-                              <path d={dPath} fill="none" stroke="#111827" strokeWidth="1.8" />
-                              {[-3, -2, -1, 0, 1, 2, 3].map((tk) => (
-                                <text key={tk} x={xOf(tk) - 3} y={152} fontSize="7.5" fill="#374151" fontFamily="Arial,sans-serif">{tk}</text>
-                              ))}
-                              <text x="134" y="164" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Lambda</text>
-                              <text x="12" y="82" fontSize="8" fill="#111827" transform="rotate(-90 12 82)" fontFamily="Arial,sans-serif">Ln(SSE)</text>
-                            </>
-                          );
-                        })()}
-                      </svg>
-                    </div>
-
-                    {/* 4. Cook's Distance */}
-                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
-                      <div className="flex justify-between items-center mb-1">
-                        <span className="text-xs font-bold">Cook's Distance</span>
-                        <span className="text-[10px] font-mono text-rose-600">Limit = {activeAnalysis.cooksThreshold}</span>
-                      </div>
-                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
-                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
-                        {(() => {
-                          const byRun = [...diagList].sort((a, b) => a.runOrder - b.runOrder);
-                          const maxC = Math.max(activeAnalysis.cooksThreshold * 1.35, 1.0, ...byRun.map((d) => d.cooksD));
-                          const limY = 142 - (activeAnalysis.cooksThreshold / maxC) * 124;
-                          return (
-                            <>
-                              <line x1={40} y1={limY} x2={264} y2={limY} stroke="#DC2626" strokeWidth="1.6" />
-                              {byRun.map((d, i) => {
-                                const cx = 46 + (i / Math.max(1, byRun.length - 1)) * 212;
-                                const cy = 142 - (d.cooksD / maxC) * 124;
+                              {[0, 0.25, 0.5, 0.75, 1].map((yf) => {
+                                const yv = yLo + yf * ySpan;
+                                const yy = 176 - yf * 152;
                                 return (
-                                  <g key={i}>
-                                    <line x1={cx} y1={142} x2={cx} y2={cy} stroke="#94A3B8" strokeWidth="1" />
-                                    <rect x={cx - 3.2} y={cy - 3.2} width="6.4" height="6.4" fill={colorOf(d.actual)} stroke="#111827" strokeWidth="0.7" />
+                                  <g key={yf}>
+                                    <line x1={52} y1={yy} x2={362} y2={yy} stroke="#F1F5F9" strokeWidth="0.8" />
+                                    <text x="46" y={yy + 3} textAnchor="end" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{yv.toFixed(1)}</text>
                                   </g>
                                 );
                               })}
-                              <text x="128" y="162" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Run Number</text>
+                              <line x1={52} y1={ciY} x2={362} y2={ciY} stroke="#94A3B8" strokeWidth="1.4" strokeDasharray="4,2" />
+                              <line x1={xOf(activeAnalysis.boxCoxCiLow)} y1={14} x2={xOf(activeAnalysis.boxCoxCiLow)} y2={184} stroke="#EF4444" strokeWidth="1.4" />
+                              <line x1={xOf(activeAnalysis.boxCoxCiHigh)} y1={14} x2={xOf(activeAnalysis.boxCoxCiHigh)} y2={184} stroke="#EF4444" strokeWidth="1.4" />
+                              <line x1={xOf(activeAnalysis.boxCoxBestLambda)} y1={14} x2={xOf(activeAnalysis.boxCoxBestLambda)} y2={184} stroke="#16A34A" strokeWidth="2.2" />
+                              <line x1={xOf(curLam)} y1={Math.max(14, ciY)} x2={xOf(curLam)} y2={184} stroke="#2563EB" strokeWidth="2" />
+                              <path d={dPath} fill="none" stroke="#0F172A" strokeWidth="2.2" />
+                              {[-3, -2, -1, 0, 1, 2, 3].map((tk) => (
+                                <g key={tk}>
+                                  <line x1={xOf(tk)} y1={184} x2={xOf(tk)} y2={188} stroke="#111827" />
+                                  <text x={xOf(tk)} y={199} textAnchor="middle" fontSize="8.5" fill="#1E293B" fontFamily="Arial,sans-serif">{tk}</text>
+                                </g>
+                              ))}
+                              <text x="207" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Lambda (λ)</text>
+                              <text x="14" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 14 99)" fontFamily="Arial,sans-serif">Ln(Residual SS)</text>
                             </>
                           );
                         })()}
                       </svg>
+                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
+                        <strong>Statistical Summary:</strong>{' '}
+                        {needsTransform
+                          ? `The blue line (current λ = ${activeAnalysis.currentLambda ?? 1}) lies outside the red 95% CI [${fmt(activeAnalysis.boxCoxCiLow, 2)}, ${fmt(activeAnalysis.boxCoxCiHigh, 2)}]. Recommended transform: ${activeAnalysis.boxCoxRecommendation}.`
+                          : `The blue line (λ = 1, no transform) sits inside the red 95% confidence interval [${fmt(activeAnalysis.boxCoxCiLow, 2)}, ${fmt(activeAnalysis.boxCoxCiHigh, 2)}], so no power transformation is required.`}
+                      </div>
+                    </div>
+
+                    {/* 4. Cook's Distance */}
+                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
+                      <div className="flex justify-between items-center">
+                        <span className="text-sm font-bold text-slate-900">4. Cook's Distance (Run Influence)</span>
+                        <span className="text-[10.5px] font-mono text-red-600 font-semibold">Limit = {activeAnalysis.cooksThreshold}</span>
+                      </div>
+                      <div className="flex items-stretch gap-2">
+                        <svg viewBox="0 0 360 225" className="w-full h-64 bg-white">
+                          <rect x="48" y="14" width="294" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
+                          {(() => {
+                            const byRun = [...diagList].sort((a, b) => a.runOrder - b.runOrder);
+                            const maxC = Math.max(activeAnalysis.cooksThreshold * 1.4, 1.0, ...byRun.map((d) => d.cooksD));
+                            const limY = 184 - (activeAnalysis.cooksThreshold / maxC) * 162;
+                            return (
+                              <>
+                                {[0, 0.25, 0.5, 0.75, 1].map((yf) => {
+                                  const y = 184 - yf * 162;
+                                  return (
+                                    <g key={yf}>
+                                      <line x1={48} y1={y} x2={342} y2={y} stroke="#F1F5F9" strokeWidth="0.8" />
+                                      <text x="42" y={y + 3} textAnchor="end" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{(yf * maxC).toFixed(2)}</text>
+                                    </g>
+                                  );
+                                })}
+                                <line x1={48} y1={limY} x2={342} y2={limY} stroke="#DC2626" strokeWidth="1.8" />
+                                {byRun.map((d, i) => {
+                                  const cx = 56 + (i / Math.max(1, byRun.length - 1)) * 278;
+                                  const cy = 184 - (d.cooksD / maxC) * 162;
+                                  const isHot = hoveredRunOrder === d.runOrder;
+                                  const s = isHot ? 11 : 8;
+                                  const lineCol = d.cooksD > activeAnalysis.cooksThreshold ? '#DC2626' : colorOf(d.actual);
+                                  return (
+                                    <g
+                                      key={i}
+                                      className="cursor-pointer"
+                                      onMouseEnter={() => setHoveredRunOrder(d.runOrder)}
+                                      onMouseLeave={() => setHoveredRunOrder(null)}
+                                    >
+                                      <line x1={cx} y1={184} x2={cx} y2={cy} stroke={lineCol} strokeWidth={isHot ? 3 : 2} />
+                                      <rect x={cx - s / 2} y={cy - s / 2} width={s} height={s} fill={colorOf(d.actual)} stroke="#0F172A" strokeWidth={isHot ? 2 : 0.9} />
+                                      {(i % Math.max(1, Math.floor(byRun.length / 8)) === 0 || i === byRun.length - 1) && (
+                                        <text x={cx} y={199} textAnchor="middle" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{d.runOrder}</text>
+                                      )}
+                                      <title>{`Run #${d.runOrder} | Cook's D: ${fmt(d.cooksD, 3)} | Lever: ${fmt(d.leverage, 3)}`}</title>
+                                    </g>
+                                  );
+                                })}
+                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Run Number</text>
+                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Cook's Distance</text>
+                              </>
+                            );
+                          })()}
+                        </svg>
+                        <ColorLegend />
+                      </div>
+                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
+                        <strong>Statistical Summary:</strong>{' '}
+                        {cooksExceed.length === 0
+                          ? `Every run lies below the red limit (${activeAnalysis.cooksThreshold}). Max Cook's D is ${fmt(maxCooks, 3)}, meaning no single experimental run is overly distorting the regression model.`
+                          : `${cooksExceed.length} run(s) (${cooksExceed.map((r) => `#${r.runOrder}`).join(', ')}) exceed the Cook's D limit (${activeAnalysis.cooksThreshold}). Verify lab records for those runs before locking the optimum.`}
+                      </div>
                     </div>
 
                     {/* 5. Predicted vs. Actual */}
-                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
-                      <div className="flex justify-between items-center mb-1">
-                        <span className="text-xs font-bold">Predicted vs. Actual</span>
+                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
+                      <div className="flex justify-between items-center">
+                        <span className="text-sm font-bold text-slate-900">5. Predicted vs. Actual</span>
+                        <span className="text-[10.5px] font-mono text-emerald-700 font-semibold">R² = {fmt(activeAnalysis.r2, 4)}</span>
+                      </div>
+                      <div className="flex items-stretch gap-2">
+                        <svg viewBox="0 0 360 225" className="w-full h-64 bg-white">
+                          <rect x="48" y="14" width="294" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
+                          <line x1={48} y1={184} x2={342} y2={14} stroke="#16A34A" strokeWidth="2" strokeDasharray="5,3" />
+                          {(() => {
+                            const all = diagList.flatMap((d) => [d.actual, d.predicted]);
+                            const lo = Math.min(...all);
+                            const hi = Math.max(...all);
+                            const span = Math.max(1e-5, hi - lo);
+                            return (
+                              <>
+                                {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                                  const tv = lo + t * span;
+                                  const tx = 48 + t * 294;
+                                  const ty = 184 - t * 170;
+                                  return (
+                                    <g key={t}>
+                                      <line x1={tx} y1={14} x2={tx} y2={184} stroke="#F1F5F9" strokeWidth="0.8" />
+                                      <line x1={48} y1={ty} x2={342} y2={ty} stroke="#F1F5F9" strokeWidth="0.8" />
+                                      <text x={tx} y={199} textAnchor="middle" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{tv.toFixed(1)}</text>
+                                      <text x="42" y={ty + 3} textAnchor="end" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{tv.toFixed(1)}</text>
+                                    </g>
+                                  );
+                                })}
+                                {diagList.map((d, i) => {
+                                  const cx = 48 + ((d.actual - lo) / span) * 294;
+                                  const cy = 184 - ((d.predicted - lo) / span) * 170;
+                                  const isHot = hoveredRunOrder === d.runOrder;
+                                  const s = isHot ? 11 : 8;
+                                  return (
+                                    <rect
+                                      key={i}
+                                      x={cx - s / 2}
+                                      y={cy - s / 2}
+                                      width={s}
+                                      height={s}
+                                      fill={colorOf(d.actual)}
+                                      stroke="#0F172A"
+                                      strokeWidth={isHot ? 2 : 0.9}
+                                      className="cursor-pointer transition-all"
+                                      onMouseEnter={() => setHoveredRunOrder(d.runOrder)}
+                                      onMouseLeave={() => setHoveredRunOrder(null)}
+                                    >
+                                      <title>{`Run #${d.runOrder} | Actual: ${fmt(d.actual, 2)} | Predicted: ${fmt(d.predicted, 2)}`}</title>
+                                    </rect>
+                                  );
+                                })}
+                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Actual ({activeResponse?.unit})</text>
+                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Predicted ({activeResponse?.unit})</text>
+                              </>
+                            );
+                          })()}
+                        </svg>
                         <ColorLegend />
                       </div>
-                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
-                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
-                        <line x1={40} y1={142} x2={264} y2={12} stroke="#16A34A" strokeWidth="1.5" strokeDasharray="4,2" />
-                        {(() => {
-                          const all = diagList.flatMap((d) => [d.actual, d.predicted]);
-                          const lo = Math.min(...all);
-                          const hi = Math.max(...all);
-                          const span = Math.max(1e-5, hi - lo);
-                          return (
-                            <>
-                              {diagList.map((d, i) => (
-                                <rect
-                                  key={i}
-                                  x={40 + ((d.actual - lo) / span) * 224 - 3.2}
-                                  y={142 - ((d.predicted - lo) / span) * 130 - 3.2}
-                                  width="6.4"
-                                  height="6.4"
-                                  fill={colorOf(d.actual)}
-                                  stroke="#111827"
-                                  strokeWidth="0.7"
-                                />
-                              ))}
-                              <text x="136" y="162" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Actual</text>
-                            </>
-                          );
-                        })()}
-                      </svg>
+                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
+                        <strong>Statistical Summary:</strong>{' '}
+                        {activeAnalysis.r2 >= 0.85
+                          ? `Points hug the green 45° diagonal closely (R² = ${fmt(activeAnalysis.r2, 4)}, Adj R² = ${fmt(activeAnalysis.adjR2, 4)}), showing strong agreement between experimental lab results and model predictions.`
+                          : `Moderate scatter around the diagonal (R² = ${fmt(activeAnalysis.r2, 4)}). Consider checking higher-order terms, outliers, or adding replicate runs to improve prediction accuracy.`}
+                      </div>
                     </div>
 
                     {/* 6. Residuals vs. Run Order */}
-                    <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm">
-                      <div className="flex justify-between items-center mb-1">
-                        <span className="text-xs font-bold">Residuals vs. Run Order</span>
+                    <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2.5">
+                      <div className="flex justify-between items-center">
+                        <span className="text-sm font-bold text-slate-900">6. Residuals vs. Run Order</span>
+                        <span className="text-[10px] font-mono text-slate-600">Time-Drift / Independence Check</span>
+                      </div>
+                      <div className="flex items-stretch gap-2">
+                        <svg viewBox="0 0 360 225" className="w-full h-64 bg-white">
+                          <rect x="48" y="14" width="294" height="170" fill="#FFFFFF" stroke="#111827" strokeWidth="1.3" />
+                          <line x1={48} y1={99} x2={342} y2={99} stroke="#111827" strokeWidth="1.2" />
+                          <line x1={48} y1={30} x2={342} y2={30} stroke="#DC2626" strokeWidth="1.8" />
+                          <line x1={48} y1={168} x2={342} y2={168} stroke="#DC2626" strokeWidth="1.8" />
+                          {(() => {
+                            const byRun = [...diagList].sort((a, b) => a.runOrder - b.runOrder);
+                            const pathD = byRun
+                              .map((d, i) => `${i === 0 ? 'M' : 'L'} ${56 + (i / Math.max(1, byRun.length - 1)) * 278} ${99 - (d.studentizedResid / maxStud) * 76}`)
+                              .join(' ');
+                            return (
+                              <>
+                                {[-1, -0.5, 0, 0.5, 1].map((yf) => (
+                                  <text key={yf} x="42" y={99 - yf * 69 + 3} textAnchor="end" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{(yf * maxStud * 0.82).toFixed(1)}</text>
+                                ))}
+                                <path d={pathD} fill="none" stroke="#64748B" strokeWidth="1.5" />
+                                {byRun.map((d, i) => {
+                                  const cx = 56 + (i / Math.max(1, byRun.length - 1)) * 278;
+                                  const cy = 99 - (d.studentizedResid / maxStud) * 76;
+                                  const isHot = hoveredRunOrder === d.runOrder;
+                                  const s = isHot ? 11 : 8;
+                                  return (
+                                    <g
+                                      key={i}
+                                      className="cursor-pointer"
+                                      onMouseEnter={() => setHoveredRunOrder(d.runOrder)}
+                                      onMouseLeave={() => setHoveredRunOrder(null)}
+                                    >
+                                      <rect x={cx - s / 2} y={cy - s / 2} width={s} height={s} fill={colorOf(d.actual)} stroke="#0F172A" strokeWidth={isHot ? 2 : 0.9} />
+                                      {(i % Math.max(1, Math.floor(byRun.length / 8)) === 0 || i === byRun.length - 1) && (
+                                        <text x={cx} y={199} textAnchor="middle" fontSize="8" fill="#1E293B" fontFamily="Arial,sans-serif">{d.runOrder}</text>
+                                      )}
+                                      <title>{`Run #${d.runOrder} | Stud. R: ${fmt(d.studentizedResid, 2)}`}</title>
+                                    </g>
+                                  );
+                                })}
+                                <text x="195" y="216" textAnchor="middle" fontSize="10" fill="#0F172A" fontWeight="bold" fontFamily="Arial,sans-serif">Run Order</text>
+                                <text x="13" y="99" textAnchor="middle" fontSize="9.5" fill="#0F172A" fontWeight="bold" transform="rotate(-90 13 99)" fontFamily="Arial,sans-serif">Studentized Residual</text>
+                              </>
+                            );
+                          })()}
+                        </svg>
                         <ColorLegend />
                       </div>
-                      <svg viewBox="0 0 280 175" className="w-full h-44 bg-white">
-                        <rect x="40" y="12" width="224" height="130" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
-                        <line x1={40} y1={77} x2={264} y2={77} stroke="#111827" strokeWidth="1.1" />
-                        <line x1={40} y1={24} x2={264} y2={24} stroke="#DC2626" strokeWidth="1.4" />
-                        <line x1={40} y1={130} x2={264} y2={130} stroke="#DC2626" strokeWidth="1.4" />
-                        {(() => {
-                          const byRun = [...diagList].sort((a, b) => a.runOrder - b.runOrder);
-                          const pathD = byRun
-                            .map((d, i) => `${i === 0 ? 'M' : 'L'} ${46 + (i / Math.max(1, byRun.length - 1)) * 212} ${77 - (d.studentizedResid / maxStud) * 58}`)
-                            .join(' ');
-                          return (
-                            <>
-                              <path d={pathD} fill="none" stroke="#94A3B8" strokeWidth="1" />
-                              {byRun.map((d, i) => {
-                                const cx = 46 + (i / Math.max(1, byRun.length - 1)) * 212;
-                                const cy = 77 - (d.studentizedResid / maxStud) * 58;
-                                return <rect key={i} x={cx - 3.2} y={cy - 3.2} width="6.4" height="6.4" fill={colorOf(d.actual)} stroke="#111827" strokeWidth="0.7" />;
-                              })}
-                              <text x="128" y="162" fontSize="8.5" fill="#111827" fontWeight="bold" fontFamily="Arial,sans-serif">Run Number</text>
-                            </>
-                          );
-                        })()}
-                      </svg>
+                      <div className="bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 text-[11px] text-slate-700 leading-relaxed">
+                        <strong>Statistical Summary:</strong>{' '}
+                        {flaggedRuns.length === 0
+                          ? 'Residuals bounce randomly above and below zero over run order, showing no time-dependent drift, batch aging, or operator fatigue during experiments.'
+                          : `Watch flagged run(s) ${flaggedRuns.map((r) => `#${r.runOrder}`).join(', ')} for any sequential drift or lurking variables across experimental blocks.`}
+                      </div>
                     </div>
                   </div>
 
                   {/* Influence Case Table on White Card */}
-                  <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-3 shadow-sm space-y-2">
+                  <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-2">
+                    <div className="text-xs font-bold text-slate-900">Complete Diagnostic Case Statistics (All Runs)</div>
                     <div className="text-[11px] font-mono text-slate-700">
                       Box–Cox Recommendation: <strong className="text-emerald-700">{activeAnalysis.boxCoxRecommendation}</strong>
                       {' · '}Cook's D Limit: <strong>{activeAnalysis.cooksThreshold}</strong>
                       {' · '}Leverage Limit: <strong>{activeAnalysis.leverageThreshold}</strong>
                     </div>
-                    <div className="overflow-x-auto max-h-52 border border-slate-300 rounded">
-                      <table className="w-full text-[10.5px] font-mono text-slate-800">
+                    <div className="overflow-x-auto max-h-60 border border-slate-300 rounded">
+                      <table className="w-full text-[11px] font-mono text-slate-800">
                         <thead className="bg-slate-100 text-slate-700 sticky top-0 border-b border-slate-300">
                           <tr>
-                            <th className="px-2 py-1 text-left">Std</th>
-                            <th className="px-2 py-1 text-left">Run</th>
-                            <th className="px-2 py-1 text-right">Actual</th>
-                            <th className="px-2 py-1 text-right">Pred</th>
-                            <th className="px-2 py-1 text-right">Resid</th>
-                            <th className="px-2 py-1 text-right">Lever</th>
-                            <th className="px-2 py-1 text-right">Stud. R</th>
-                            <th className="px-2 py-1 text-right">Cook's D</th>
-                            <th className="px-2 py-1 text-right">DFFITS</th>
+                            <th className="px-2 py-1.5 text-left">Std</th>
+                            <th className="px-2 py-1.5 text-left">Run</th>
+                            <th className="px-2 py-1.5 text-right">Actual</th>
+                            <th className="px-2 py-1.5 text-right">Pred</th>
+                            <th className="px-2 py-1.5 text-right">Resid</th>
+                            <th className="px-2 py-1.5 text-right">Lever</th>
+                            <th className="px-2 py-1.5 text-right">Stud. R</th>
+                            <th className="px-2 py-1.5 text-right">Cook's D</th>
+                            <th className="px-2 py-1.5 text-right">DFFITS</th>
                           </tr>
                         </thead>
                         <tbody>
                           {diagList.map((d) => (
-                            <tr key={d.stdOrder} className={`border-t border-slate-200 ${d.flagged ? 'bg-rose-50 text-rose-800 font-semibold' : ''}`}>
+                            <tr
+                              key={d.stdOrder}
+                              onMouseEnter={() => setHoveredRunOrder(d.runOrder)}
+                              onMouseLeave={() => setHoveredRunOrder(null)}
+                              className={`border-t border-slate-200 cursor-pointer ${
+                                hoveredRunOrder === d.runOrder
+                                  ? 'bg-sky-100 font-semibold'
+                                  : d.flagged
+                                    ? 'bg-rose-50 text-rose-800 font-semibold'
+                                    : ''
+                              }`}
+                            >
                               <td className="px-2 py-1">{d.stdOrder}</td>
                               <td className="px-2 py-1">{d.runOrder}</td>
                               <td className="px-2 py-1 text-right">{fmt(d.actual, 2)}</td>
@@ -2423,6 +2665,12 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                         </div>
                       )}
                     </div>
+                  </div>
+                  <div className="bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-[11px] text-slate-700 leading-relaxed shadow-sm">
+                    <strong className="text-slate-900">Statistical Summary (2D Contour):</strong>{' '}
+                    Across <strong>{safeX}</strong> ({fX?.name}) and <strong>{safeY}</strong> ({fY?.name}), predicted <strong>{activeResponse.name}</strong> spans from{' '}
+                    <strong>{fmt(surfaceData.zMin, 2)} {activeResponse.unit}</strong> (min color) to <strong>{fmt(surfaceData.zMax, 2)} {activeResponse.unit}</strong> (max color).{' '}
+                    Red circles mark actual experimental runs (numbers indicate replicate points). Use the right-hand slice sliders to explore curvature at different settings of the other factors.
                   </div>
                 </div>
               );

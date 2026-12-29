@@ -211,6 +211,45 @@
   border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
+/* Preserve true pure-white publication paper backgrounds for Module 7 graphs & tables */
+.lab-glass-card [data-module="07"] .bg-white {
+  background-color: #FFFFFF !important;
+  border-color: #CBD5E1 !important;
+}
+.lab-glass-card [data-module="07"] .bg-white .bg-slate-50 {
+  background-color: #F8FAFC !important;
+}
+.lab-glass-card [data-module="07"] .bg-white .bg-slate-100 {
+  background-color: #F1F5F9 !important;
+}
+.lab-glass-card [data-module="07"] .bg-white .text-slate-900 {
+  color: #0F172A !important;
+}
+.lab-glass-card [data-module="07"] .bg-white .text-slate-800 {
+  color: #1E293B !important;
+}
+.lab-glass-card [data-module="07"] .bg-white .text-slate-700 {
+  color: #334155 !important;
+}
+.lab-glass-card [data-module="07"] .bg-white .text-slate-600 {
+  color: #475569 !important;
+}
+.lab-glass-card [data-module="07"] .bg-white .text-slate-500 {
+  color: #64748B !important;
+}
+.lab-glass-card [data-module="07"] .bg-white .text-slate-400 {
+  color: #94A3B8 !important;
+}
+.lab-glass-card [data-module="07"] .bg-white .border-slate-100 {
+  border-color: #F1F5F9 !important;
+}
+.lab-glass-card [data-module="07"] .bg-white .border-slate-200 {
+  border-color: #E2E8F0 !important;
+}
+.lab-glass-card [data-module="07"] .bg-white .border-slate-300 {
+  border-color: #CBD5E1 !important;
+}
+
 /* Sleek dark translucent scrollbar for Focus Mode overlay */
 .glass-scroll {
   scrollbar-width: thin;
