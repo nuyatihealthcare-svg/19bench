@@ -535,6 +535,7 @@ export interface ExperimentLedger {
   m7: DoeData;
   module7_assessment?: import('./module7').Module7Assessment;
   m8: NanoBatchData;
+  module8_assessment?: import('./module8').Module8Assessment;
   m9: CalibrationPoint[];
   m10: { outlierThresholdZ: number; notes: string };
   m11: { fileName: string; points: SpectrumPoint[]; minProminence: number };

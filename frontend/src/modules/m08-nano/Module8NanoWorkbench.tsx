@@ -1,0 +1,1151 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  Atom,
+  Beaker,
+  BookOpen,
+  Calculator,
+  CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
+  Factory,
+  FlaskConical,
+  Layers,
+  Lock,
+  Plus,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  Unlock,
+  XCircle,
+} from 'lucide-react';
+import type { ExperimentLedger } from '../../types/experiment';
+import type {
+  Module8Assessment,
+  NanoApiProfile,
+  NanoCarrierType,
+  NanoExcipient,
+  NanoFormulationVariant,
+  NanoRoute,
+} from '../../types/module8';
+import {
+  buildApiFromLedger,
+  calcAreaToVolume,
+  calcArrheniusK,
+  calcDaviesHlb,
+  calcDlPct,
+  calcEePct,
+  calcF2Similarity,
+  calcOsmolarity,
+  calcPdi,
+  calcSsa,
+  calcT90,
+  calcYieldPct,
+  CARRIER_META,
+  computeGapAnalysis,
+  createInitialModule8Assessment,
+  EVALUATION_TEST_MATRIX,
+  exportNanoBmrCsv,
+  formatScaledMass,
+  formatScaledVol,
+  PRACTICAL_PITFALLS,
+  recommendCarriers,
+  simulateVariant,
+  toLegacyNanoBatch,
+} from './nanoEngine';
+import { buildScholarSearchUrl, fetchNanoLiterature } from './NanoLiteratureClient';
+import { NanoCarrier3D } from './NanoCarrier3D';
+
+interface Props {
+  ledger: ExperimentLedger;
+  updateLedger: (updater: (prev: ExperimentLedger) => ExperimentLedger) => void;
+}
+
+type M8Tab = 'gap' | 'carrier' | 'builder' | 'visuals' | 'formulas' | 'scaleup';
+
+const ROUTES: Array<{ value: NanoRoute; label: string }> = [
+  { value: 'ORAL', label: 'Oral' },
+  { value: 'IV_PARENTERAL', label: 'IV / Parenteral' },
+  { value: 'OCULAR', label: 'Ocular' },
+  { value: 'TOPICAL_TRANSDERMAL', label: 'Topical / Transdermal' },
+  { value: 'PULMONARY', label: 'Pulmonary' },
+  { value: 'NASAL', label: 'Nasal' },
+];
+
+const CARRIERS = Object.keys(CARRIER_META) as NanoCarrierType[];
+
+export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) => {
+  const assessment = useMemo<Module8Assessment>(() => {
+    if (ledger.module8_assessment?.api && ledger.module8_assessment?.variants?.length) {
+      return ledger.module8_assessment;
+    }
+    return createInitialModule8Assessment(ledger);
+  }, [ledger]);
+
+  const [tab, setTab] = useState<M8Tab>('gap');
+  const [litLoading, setLitLoading] = useState(false);
+  const [litStatus, setLitStatus] = useState<string | null>(null);
+  const [scaleMult, setScaleMult] = useState(100);
+
+  // Formula calculator interactive inputs
+  const [cSd, setCSd] = useState(28);
+  const [cMean, setCMean] = useState(140);
+  const [cRho, setCRho] = useState(1.1);
+  const [cWTotal, setCWTotal] = useState(100);
+  const [cWFree, setCWFree] = useState(12);
+  const [cWCarrier, setCWCarrier] = useState(400);
+  const [cWRec, setCWRec] = useState(440);
+  const [cHlbHyd, setCHlbHyd] = useState(12.5);
+  const [cHlbLip, setCHlbLip] = useState(4.75);
+  const [cConc, setCConc] = useState(9.0);
+  const [cMw, setCMw] = useState(58.44);
+  const [cIons, setCIons] = useState(2);
+  const [cF2Ref, setCF2Ref] = useState('0,18,35,52,68,82,92');
+  const [cF2Test, setCF2Test] = useState('0,15,31,49,64,79,89');
+  const [cArrA, setCArrA] = useState(1e8);
+  const [cArrEa, setCArrEa] = useState(65);
+  const [cArrT, setCArrT] = useState(25);
+
+  const activeVariant =
+    assessment.variants.find((v) => v.id === assessment.activeVariantId) || assessment.variants[0];
+  const topRec = assessment.recommendations[0];
+
+  const commit = (next: Module8Assessment) => {
+    const active = next.variants.find((v) => v.id === next.activeVariantId) || next.variants[0];
+    updateLedger((prev) => ({
+      ...prev,
+      module8_assessment: { ...next, updatedAt: new Date().toISOString() },
+      m8: active ? toLegacyNanoBatch(active) : prev.m8,
+    }));
+  };
+
+  const updateApi = (patch: Partial<NanoApiProfile>) => {
+    const api = { ...assessment.api, ...patch };
+    const gapReport = computeGapAnalysis(api);
+    const recommendations = recommendCarriers(api, gapReport);
+    commit({ ...assessment, api, gapReport, recommendations });
+  };
+
+  const syncFromLedger = () => {
+    const api = buildApiFromLedger(ledger, assessment.api);
+    const gapReport = computeGapAnalysis(api);
+    const recommendations = recommendCarriers(api, gapReport);
+    commit({ ...assessment, api, gapReport, recommendations });
+  };
+
+  const runLiteratureFetch = async (carrierOverride?: NanoCarrierType) => {
+    const carrier = carrierOverride || topRec?.carrier || activeVariant.carrier;
+    setLitLoading(true);
+    setLitStatus(null);
+    const refs = await fetchNanoLiterature(assessment.api.name, carrier);
+    setLitLoading(false);
+    if (refs.length > 0) {
+      commit({
+        ...assessment,
+        literature: refs,
+        literatureQuery: `${assessment.api.name} + ${carrier}`,
+      });
+      setLitStatus(`Fetched ${refs.length} peer-reviewed records from Europe PMC / PubMed.`);
+    } else {
+      setLitStatus('No direct indexed hit returned (or offline). Use the direct PubMed link below.');
+    }
+  };
+
+  const createVariantFromCarrier = (carrier: NanoCarrierType) => {
+    const nextIdx = assessment.variants.length + 1;
+    const id = `N${nextIdx}`;
+    const meta = CARRIER_META[carrier];
+    const nv = simulateVariant({
+      id,
+      label: `${meta.short} Variant ${nextIdx}`,
+      carrier,
+      route: assessment.api.route,
+      apiMassMg: assessment.api.doseMg,
+      aqueousVolumeMl: 20,
+      overagePct: 5,
+      processLossPct: 4,
+      scaleFactor: 10,
+      excipients: meta.defaultExcipients.map((e, i) => ({ ...e, id: `ex_${id}_${i}` })),
+      pegylated: carrier === 'LIPOSOME' || carrier === 'LNP',
+      targeted: assessment.api.eprOrActiveTarget,
+    });
+    commit({ ...assessment, variants: [...assessment.variants, nv], activeVariantId: id });
+    setTab('builder');
+  };
+
+  const duplicateVariant = (src: NanoFormulationVariant) => {
+    const id = `N${assessment.variants.length + 1}`;
+    const copy = simulateVariant({
+      ...JSON.parse(JSON.stringify(src)),
+      id,
+      label: `${src.label} (Copy)`,
+    });
+    commit({ ...assessment, variants: [...assessment.variants, copy], activeVariantId: id });
+  };
+
+  const updateVariant = (mutator: (v: NanoFormulationVariant) => NanoFormulationVariant) => {
+    const variants = assessment.variants.map((v) => {
+      if (v.id !== activeVariant.id) return v;
+      const changed = mutator(v);
+      return simulateVariant(changed);
+    });
+    commit({ ...assessment, variants });
+  };
+
+  const deleteVariant = (id: string) => {
+    if (assessment.variants.length <= 1) return;
+    const remaining = assessment.variants.filter((v) => v.id !== id);
+    commit({
+      ...assessment,
+      variants: remaining,
+      activeVariantId: assessment.activeVariantId === id ? remaining[0].id : assessment.activeVariantId,
+      lockedVariantId: assessment.lockedVariantId === id ? undefined : assessment.lockedVariantId,
+    });
+  };
+
+  const toggleLock = () => {
+    const nextLock = assessment.lockedVariantId === activeVariant.id ? undefined : activeVariant.id;
+    commit({ ...assessment, lockedVariantId: nextLock });
+  };
+
+  const downloadBmrCsv = () => {
+    const csv = exportNanoBmrCsv(activeVariant, scaleMult);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeVariant.id}_${activeVariant.carrier}_BMR_${scaleMult}x.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Formula calculator outputs
+  const fPdi = calcPdi(cSd, cMean);
+  const fSsa = calcSsa(cRho, cMean);
+  const fAv = calcAreaToVolume(cMean / 2);
+  const fEe = calcEePct(cWTotal, cWFree);
+  const fEnt = Math.max(0, cWTotal - cWFree);
+  const fDl = calcDlPct(fEnt, cWCarrier);
+  const fYield = calcYieldPct(cWRec, cWTotal, cWCarrier);
+  const fHlb = calcDaviesHlb(cHlbHyd, cHlbLip);
+  const fOsm = calcOsmolarity(cConc, cMw, cIons);
+  const f2RefArr = cF2Ref.split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n));
+  const f2TestArr = cF2Test.split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n));
+  const f2Val = calcF2Similarity(f2RefArr, f2TestArr);
+  const fArrK = calcArrheniusK(cArrA, cArrEa, cArrT);
+  const fT90 = calcT90(fArrK);
+
+  const gap = assessment.gapReport;
+
+  return (
+    <div data-module="08" className="min-h-screen bg-[#070B0F] text-slate-100 p-4 md:p-5 space-y-4 font-sans">
+      {/* Header + KPI Telemetry */}
+      <div className="bg-[#0C131A] border border-slate-800 rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="px-2 py-1 rounded bg-[#F5A623]/15 border border-[#F5A623]/40 text-[#F5A623] font-mono text-xs font-semibold">
+              08/19
+            </span>
+            <div>
+              <h1 className="text-lg font-semibold tracking-tight flex items-center gap-2">
+                Nanotechnology Formula, Gap Engine &amp; Batch Workbench
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300">
+                  8-DOMAIN + 3D + BMR
+                </span>
+              </h1>
+              <p className="text-xs text-slate-400">
+                Gated nanocarrier necessity analysis, PubMed/Europe PMC evidence, N1/N2/N3 builder, 3D rotating carrier, CQA formulas &amp; commercial scale-up
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={syncFromLedger}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs flex items-center gap-1.5"
+              title="Pull API name, SMILES, MW & solubility from Modules 1 / 2 / 5"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-cyan-300" /> Sync M1/M2/M5
+            </button>
+            <button
+              onClick={toggleLock}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 ${
+                assessment.lockedVariantId === activeVariant.id
+                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                  : 'bg-[#F5A623]/15 border-[#F5A623]/40 text-[#F5A623] hover:bg-[#F5A623]/25'
+              }`}
+            >
+              {assessment.lockedVariantId === activeVariant.id ? (
+                <>
+                  <Lock className="w-3.5 h-3.5" /> Locked ({activeVariant.id})
+                </>
+              ) : (
+                <>
+                  <Unlock className="w-3.5 h-3.5" /> Lock {activeVariant.id}
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* KPI Bar */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 font-mono text-center">
+          {[
+            { k: 'BCS Class', v: `Class ${gap.bcsClass}`, c: gap.bcsClass === 'I' ? 'text-emerald-300' : 'text-amber-300' },
+            { k: 'D₀ Ratio', v: gap.doRatio > 999 ? '>999' : String(gap.doRatio), c: gap.doRatio > 10 ? 'text-rose-300' : 'text-cyan-300' },
+            { k: 'Nano Score', v: `${gap.weightedScore}/100`, c: gap.weightedScore >= 55 ? 'text-amber-300' : 'text-sky-300' },
+            { k: 'Best Carrier', v: topRec ? CARRIER_META[topRec.carrier].short : '—', c: 'text-emerald-300' },
+            { k: `${activeVariant.id} EE%`, v: `${(activeVariant.wetLabEePct ?? activeVariant.predictedEePct).toFixed(1)}%`, c: 'text-emerald-300' },
+            { k: `${activeVariant.id} DL%`, v: `${activeVariant.predictedDlPct.toFixed(1)}%`, c: 'text-cyan-300' },
+            { k: 'Size (nm)', v: `${activeVariant.wetLabSizeNm ?? activeVariant.predictedSizeNm}`, c: 'text-amber-200' },
+            { k: 'PDI', v: `${activeVariant.wetLabPdi ?? activeVariant.predictedPdi}`, c: (activeVariant.wetLabPdi ?? activeVariant.predictedPdi) <= 0.3 ? 'text-emerald-300' : 'text-rose-300' },
+          ].map((m) => (
+            <div key={m.k} className="bg-[#0B2A30] border border-cyan-900/60 rounded-lg px-2 py-1.5">
+              <div className="text-[9px] text-cyan-400/80 uppercase">{m.k}</div>
+              <div className={`text-xs font-bold ${m.c}`}>{m.v}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Variant Switcher Strip */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80">
+          <span className="text-[11px] font-mono text-slate-400">Variants:</span>
+          {assessment.variants.map((v) => (
+            <div
+              key={v.id}
+              onClick={() => commit({ ...assessment, activeVariantId: v.id })}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs cursor-pointer transition ${
+                v.id === activeVariant.id
+                  ? 'bg-[#0B2A30] border-[#F5A623] text-amber-200'
+                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
+              }`}
+            >
+              <span className="font-mono font-bold">{v.id}</span>
+              <span className="text-[11px] opacity-85">{v.label}</span>
+              {assessment.lockedVariantId === v.id && <Lock className="w-3 h-3 text-emerald-400" />}
+              {assessment.variants.length > 1 && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    deleteVariant(v.id);
+                  }}
+                  className="opacity-40 hover:opacity-100 hover:text-rose-400"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          ))}
+          <button
+            onClick={() => duplicateVariant(activeVariant)}
+            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] flex items-center gap-1"
+          >
+            <Copy className="w-3 h-3" /> Clone {activeVariant.id}
+          </button>
+        </div>
+      </div>
+
+      {/* 6-Tab Navigation */}
+      <div className="flex flex-wrap gap-1.5">
+        {([
+          ['gap', '1. API & 8-Domain Gap', ShieldAlert],
+          ['carrier', '2. Carrier AI & Literature', BookOpen],
+          ['builder', '3. N1/N2/N3 Builder', FlaskConical],
+          ['visuals', '4. 3D Carrier & Graphs', Atom],
+          ['formulas', '5. Formula & CQA Calc', Calculator],
+          ['scaleup', '6. Scale-Up & BMR', Factory],
+        ] as Array<[M8Tab, string, React.FC<{ className?: string }>]>).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            onClick={() => setTab(id)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 border transition ${
+              tab === id
+                ? 'bg-[#F5A623]/15 border-[#F5A623]/60 text-[#F5A623]'
+                : 'bg-[#0C131A] border-slate-800 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: API INPUT + 8-DOMAIN GAP ENGINE */}
+      {tab === 'gap' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          {/* Left: API Profile + 14 Trigger Toggles */}
+          <div className="xl:col-span-5 bg-[#0C131A] border border-slate-800 rounded-xl p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-amber-300 flex items-center gap-2">
+                <Beaker className="w-4 h-4" /> API Profile ({assessment.api.sourceLabel})
+              </h2>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div className="col-span-2">
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">API Name</label>
+                <input
+                  value={assessment.api.name}
+                  onChange={(e) => updateApi({ name: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Canonical SMILES</label>
+                <input
+                  value={assessment.api.smiles}
+                  onChange={(e) => updateApi({ smiles: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-cyan-200"
+                />
+              </div>
+              <div>
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Route of Admin.</label>
+                <select
+                  value={assessment.api.route}
+                  onChange={(e) => updateApi({ route: e.target.value as NanoRoute })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs"
+                >
+                  {ROUTES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Permeability</label>
+                <select
+                  value={assessment.api.permeabilityClass}
+                  onChange={(e) => updateApi({ permeabilityClass: e.target.value as 'HIGH' | 'LOW' })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs"
+                >
+                  <option value="HIGH">High Permeability</option>
+                  <option value="LOW">Low Permeability</option>
+                </select>
+              </div>
+              {[
+                { label: 'MW (Da)', k: 'mw' as const },
+                { label: 'logP', k: 'logP' as const },
+                { label: 'Solubility (mg/mL)', k: 'solubilityMgMl' as const },
+                { label: 'Target Dose (mg)', k: 'doseMg' as const },
+                { label: 'Melting Pt (°C)', k: 'meltingPointC' as const },
+                { label: 'Half-life t½ (h)', k: 'tHalfHr' as const },
+              ].map((f) => (
+                <div key={f.k}>
+                  <label className="text-[10.5px] font-mono text-slate-400 block mb-1">{f.label}</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={assessment.api[f.k]}
+                    onChange={(e) => updateApi({ [f.k]: Number(e.target.value) })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-slate-800">
+              <div className="text-[11px] font-mono uppercase text-cyan-300">Active Barrier &amp; Risk Triggers</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                {([
+                  ['effluxSubstrate', 'P-gp / BCRP / MRP efflux'],
+                  ['firstPassHigh', 'High first-pass metabolism'],
+                  ['bbbOrTissueBarrier', 'BBB / ocular / mucus barrier'],
+                  ['intracellularTarget', 'Intracellular / endosomal'],
+                  ['chemicalLabile', 'Chemical / enzymatic lability'],
+                  ['cmaxToxicity', 'Cmax toxicity / narrow TI'],
+                  ['eprOrActiveTarget', 'EPR / active targeting'],
+                  ['resUptakeDesired', 'RES / macrophage targeting'],
+                  ['foodEffectHigh', 'High food-effect swing'],
+                  ['polymorphRisk', 'Polymorph / amorphous risk'],
+                  ['excipientIncompat', 'Solubilizer incompatibility'],
+                  ['coDeliveryNeeded', 'Co-delivery / bioenhancer'],
+                  ['lowDosePotency', 'High-potency micro-dose'],
+                  ['sterileRequired', 'Sterile / aseptic required'],
+                ] as Array<[keyof NanoApiProfile, string]>).map(([k, lbl]) => (
+                  <label key={k} className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded px-2 py-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(assessment.api[k])}
+                      onChange={(e) => updateApi({ [k]: e.target.checked })}
+                      className="accent-[#F5A623]"
+                    />
+                    <span className="truncate">{lbl}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: 3 Stop-Gates + 8-Domain Scores + Simpler-First Benchmark */}
+          <div className="xl:col-span-7 space-y-4">
+            {/* Hard Stop-Gates */}
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold">Decision Rule — 3 Hard Stop-Gates</h3>
+                <span
+                  className={`px-2.5 py-1 rounded text-xs font-mono font-bold ${
+                    gap.stopGates.overallVerdict === 'NANO_RECOMMENDED'
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-400'
+                      : gap.stopGates.overallVerdict === 'CONDITIONAL_NANO'
+                        ? 'bg-amber-100 text-amber-900 border border-amber-400'
+                        : 'bg-sky-100 text-sky-900 border border-sky-400'
+                  }`}
+                >
+                  {gap.stopGates.overallVerdict.replace(/_/g, ' ')}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                {[
+                  { label: 'Biological / PK Need', ok: gap.stopGates.biologicalNeedPass },
+                  { label: 'Feasibility & Loading', ok: gap.stopGates.feasibilityPass },
+                  { label: 'Simpler-First Clear', ok: gap.stopGates.simplerFirstPass },
+                ].map((g) => (
+                  <div
+                    key={g.label}
+                    className={`rounded-lg border px-2.5 py-2 flex items-center gap-2 font-semibold ${
+                      g.ok ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-rose-50 border-rose-300 text-rose-900'
+                    }`}
+                  >
+                    {g.ok ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> : <XCircle className="w-4 h-4 text-rose-600 shrink-0" />}
+                    <span>{g.label}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs leading-relaxed" style={{ color: '#1E293B' }}>{gap.stopGates.summary}</p>
+            </div>
+
+            {/* 8-Domain Gap Bars */}
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <h3 className="text-sm font-bold">8-Domain Gap Severity Breakdown</h3>
+              <div className="space-y-2">
+                {gap.domains.map((d) => (
+                  <div key={d.id} className="space-y-0.5">
+                    <div className="flex justify-between text-[11px] font-semibold">
+                      <span>{d.domain} <span className="font-normal text-slate-500">({d.weight}% wt)</span></span>
+                      <span className={d.status === 'CRITICAL' ? 'text-rose-700' : d.status === 'ELEVATED' ? 'text-amber-700' : 'text-emerald-700'}>
+                        {d.score}/100 · {d.status}
+                      </span>
+                    </div>
+                    <div className="h-2.5 bg-slate-200 rounded overflow-hidden">
+                      <div
+                        className={`h-full ${d.status === 'CRITICAL' ? 'bg-rose-500' : d.status === 'ELEVATED' ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                        style={{ width: `${d.score}%` }}
+                      />
+                    </div>
+                    <div className="text-[10.5px] text-slate-600">{d.drivers.join(' · ')}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Simpler-First Benchmark */}
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <h3 className="text-sm font-bold">Simpler-First Benchmark (Before Locking Nano)</h3>
+              <div className="overflow-x-auto border border-slate-300 rounded">
+                <table className="w-full text-[11px]">
+                  <thead className="bg-slate-800 text-white">
+                    <tr>
+                      <th className="px-2 py-1.5 text-left">Option</th>
+                      <th className="px-2 py-1.5 text-right">Fit</th>
+                      <th className="px-2 py-1.5 text-left">Key Limitation</th>
+                      <th className="px-2 py-1.5 text-center">Verdict</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {gap.simplerBenchmarks.map((b) => (
+                      <tr key={b.option} className="border-t border-slate-200">
+                        <td className="px-2 py-1.5 font-semibold">{b.option}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">{b.fitScore}%</td>
+                        <td className="px-2 py-1.5 text-slate-700">{b.limitation}</td>
+                        <td className="px-2 py-1.5 text-center font-mono text-[10px] font-bold">{b.verdict}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: CARRIER AI & LIVE LITERATURE */}
+      {tab === 'carrier' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {assessment.recommendations.map((rec, idx) => (
+              <div
+                key={rec.carrier}
+                className={`m7-white-box rounded-xl border p-4 space-y-2.5 ${idx === 0 ? 'border-emerald-500 ring-1 ring-emerald-400' : 'border-slate-300'}`}
+                style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold flex items-center gap-2">
+                      {idx === 0 && <Sparkles className="w-4 h-4 text-emerald-600" />}
+                      {rec.label}
+                    </div>
+                    <div className="text-[11px] text-slate-600">{rec.primaryMethod}</div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 font-mono text-xs font-bold shrink-0">
+                    {rec.score}% match
+                  </span>
+                </div>
+                <p className="text-xs text-slate-700">{rec.rationale}</p>
+                <div className="grid grid-cols-4 gap-1.5 text-[10.5px] font-mono text-center bg-slate-50 border border-slate-200 rounded p-2">
+                  <div><span className="text-slate-500 block">Size</span><strong>{rec.targetSizeNm} nm</strong></div>
+                  <div><span className="text-slate-500 block">PDI</span><strong>{rec.targetPdi}</strong></div>
+                  <div><span className="text-slate-500 block">EE%</span><strong>{rec.expectedEePct}%</strong></div>
+                  <div><span className="text-slate-500 block">DL%</span><strong>{rec.expectedDlPct}%</strong></div>
+                </div>
+                <details className="text-xs">
+                  <summary className="cursor-pointer font-semibold text-sky-700">Step-by-Step SOP ({rec.processSteps.length} steps)</summary>
+                  <ol className="list-decimal list-inside space-y-1 mt-1.5 text-[11px] text-slate-700">
+                    {rec.processSteps.map((s, i) => <li key={i}>{s}</li>)}
+                  </ol>
+                </details>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    onClick={() => createVariantFromCarrier(rec.carrier)}
+                    className="px-3 py-1.5 rounded-lg bg-[#F5A623] text-black font-semibold text-xs flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Create Variant (N{assessment.variants.length + 1})
+                  </button>
+                  <button
+                    onClick={() => void runLiteratureFetch(rec.carrier)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs flex items-center gap-1"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" /> Fetch PubMed Evidence
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Live Literature Evidence Panel */}
+          <div className="bg-[#0C131A] border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-cyan-300 flex items-center gap-2">
+                  <BookOpen className="w-4 h-4" /> Real-World Evidence (Europe PMC / PubMed)
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Live open-access citations for <strong>{assessment.api.name}</strong> + recommended nanocarrier.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => void runLiteratureFetch()}
+                  disabled={litLoading}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-semibold"
+                >
+                  {litLoading ? 'Searching…' : 'Fetch Live References'}
+                </button>
+                <a
+                  href={buildScholarSearchUrl(assessment.api.name, topRec?.carrier || activeVariant.carrier)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-xs flex items-center gap-1 text-amber-300"
+                >
+                  Open PubMed <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+            {litStatus && <div className="text-xs font-mono text-emerald-300">{litStatus}</div>}
+            {assessment.literature.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {assessment.literature.map((ref) => (
+                  <a
+                    key={ref.id}
+                    href={ref.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg p-3 space-y-1 transition"
+                  >
+                    <div className="text-xs font-semibold text-white leading-snug">{ref.title}</div>
+                    <div className="text-[10.5px] text-slate-400">{ref.authors}</div>
+                    <div className="text-[10px] font-mono text-cyan-300 flex items-center justify-between">
+                      <span>{ref.journal} ({ref.year})</span>
+                      <span className="px-1.5 py-0.5 rounded bg-sky-500/20">{ref.source}</span>
+                    </div>
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: N1/N2/N3 BUILDER */}
+      {tab === 'builder' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="xl:col-span-7 bg-[#0C131A] border border-slate-800 rounded-xl p-4 space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Variant Label</label>
+                <input
+                  value={activeVariant.label}
+                  onChange={(e) => updateVariant((v) => ({ ...v, label: e.target.value }))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Nanocarrier</label>
+                <select
+                  value={activeVariant.carrier}
+                  onChange={(e) => updateVariant((v) => ({ ...v, carrier: e.target.value as NanoCarrierType }))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-amber-300"
+                >
+                  {CARRIERS.map((c) => <option key={c} value={c}>{CARRIER_META[c].label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">API Mass (mg)</label>
+                <input
+                  type="number"
+                  value={activeVariant.apiMassMg}
+                  onChange={(e) => updateVariant((v) => ({ ...v, apiMassMg: Number(e.target.value) }))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Aqueous Vol (mL)</label>
+                <input
+                  type="number"
+                  value={activeVariant.aqueousVolumeMl}
+                  onChange={(e) => updateVariant((v) => ({ ...v, aqueousVolumeMl: Number(e.target.value) }))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Overage (%)</label>
+                <input
+                  type="number"
+                  value={activeVariant.overagePct}
+                  onChange={(e) => updateVariant((v) => ({ ...v, overagePct: Number(e.target.value) }))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Process Loss (%)</label>
+                <input
+                  type="number"
+                  value={activeVariant.processLossPct}
+                  onChange={(e) => updateVariant((v) => ({ ...v, processLossPct: Number(e.target.value) }))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-3 text-xs">
+              <label className="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 cursor-pointer">
+                <input type="checkbox" checked={activeVariant.pegylated} onChange={(e) => updateVariant((v) => ({ ...v, pegylated: e.target.checked }))} className="accent-emerald-400" />
+                PEGylated Stealth Corona
+              </label>
+              <label className="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 cursor-pointer">
+                <input type="checkbox" checked={activeVariant.targeted} onChange={(e) => updateVariant((v) => ({ ...v, targeted: e.target.checked }))} className="accent-rose-400" />
+                Active Targeting Ligands
+              </label>
+            </div>
+
+            {/* Editable Excipients Table */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-mono uppercase text-cyan-300">Excipients ({activeVariant.excipients.length})</span>
+                <button
+                  onClick={() =>
+                    updateVariant((v) => ({
+                      ...v,
+                      excipients: [
+                        ...v.excipients,
+                        { id: `ex_${Date.now()}`, name: 'New Excipient', role: 'SURFACTANT', massMg: 50, hlb: 12 },
+                      ],
+                    }))
+                  }
+                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3" /> Add Excipient
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {activeVariant.excipients.map((ex) => (
+                  <div key={ex.id} className="grid grid-cols-12 gap-1.5 items-center bg-slate-900 border border-slate-800 rounded-lg p-1.5 text-xs">
+                    <input
+                      value={ex.name}
+                      onChange={(e) => updateVariant((v) => ({ ...v, excipients: v.excipients.map((x) => (x.id === ex.id ? { ...x, name: e.target.value } : x)) }))}
+                      className="col-span-5 bg-slate-950 border border-slate-800 rounded px-2 py-1 text-[11px]"
+                    />
+                    <select
+                      value={ex.role}
+                      onChange={(e) => updateVariant((v) => ({ ...v, excipients: v.excipients.map((x) => (x.id === ex.id ? { ...x, role: e.target.value as NanoExcipient['role'] } : x)) }))}
+                      className="col-span-3 bg-slate-950 border border-slate-800 rounded px-1 py-1 text-[10px] font-mono text-cyan-300"
+                    >
+                      {['CORE_LIPID', 'LIQUID_LIPID', 'POLYMER', 'SURFACTANT', 'CO_SURFACTANT', 'SOLVENT', 'CRYOPROTECTANT', 'BUFFER', 'STEALTH_PEG', 'TARGETING_LIGAND'].map((r) => (
+                        <option key={r} value={r}>{r}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      value={ex.massMg}
+                      onChange={(e) => updateVariant((v) => ({ ...v, excipients: v.excipients.map((x) => (x.id === ex.id ? { ...x, massMg: Number(e.target.value) } : x)) }))}
+                      className="col-span-2 bg-slate-950 border border-slate-800 rounded px-1.5 py-1 text-[11px] font-mono text-right"
+                      title="Mass (mg)"
+                    />
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={ex.hlb ?? ''}
+                      placeholder="HLB"
+                      onChange={(e) => updateVariant((v) => ({ ...v, excipients: v.excipients.map((x) => (x.id === ex.id ? { ...x, hlb: e.target.value === '' ? undefined : Number(e.target.value) } : x)) }))}
+                      className="col-span-1 bg-slate-950 border border-slate-800 rounded px-1 py-1 text-[10px] font-mono text-right"
+                      title="HLB value"
+                    />
+                    <button
+                      onClick={() => updateVariant((v) => ({ ...v, excipients: v.excipients.filter((x) => x.id !== ex.id) }))}
+                      className="col-span-1 text-slate-500 hover:text-rose-400 flex justify-center"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Simulated CQAs + Optional Verified Wet-Lab Override */}
+          <div className="xl:col-span-5 space-y-4">
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div className="flex justify-between items-center">
+                <h3 className="text-sm font-bold">{activeVariant.id} Simulated CQAs</h3>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-100 text-amber-900">ESTIMATED</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>Size</span><strong>{activeVariant.predictedSizeNm} nm</strong></div>
+                <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>PDI</span><strong>{activeVariant.predictedPdi}</strong></div>
+                <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>Zeta (ζ)</span><strong>{activeVariant.predictedZetaMv} mV</strong></div>
+                <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>%EE</span><strong>{activeVariant.predictedEePct}%</strong></div>
+                <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>%DL</span><strong>{activeVariant.predictedDlPct}%</strong></div>
+                <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>Yield</span><strong>{activeVariant.predictedYieldPct}%</strong></div>
+                <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>HLB_mix</span><strong>{activeVariant.blendHlb}</strong></div>
+                <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>Solids %</span><strong>{activeVariant.solidsPct}%</strong></div>
+                <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>Carrier:API</span><strong>{activeVariant.lipidToDrug}:1</strong></div>
+                <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>Risk Score</span><strong>{activeVariant.riskScore}/100</strong></div>
+              </div>
+            </div>
+
+            <div className="bg-[#0C131A] border border-slate-800 rounded-xl p-4 space-y-2.5">
+              <div className="flex justify-between items-center">
+                <h3 className="text-xs font-mono uppercase text-emerald-300">Verified Wet-Lab Measurements (Optional)</h3>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {[
+                  { label: 'Measured EE%', k: 'wetLabEePct' as const },
+                  { label: 'Measured Size (nm)', k: 'wetLabSizeNm' as const },
+                  { label: 'Measured PDI', k: 'wetLabPdi' as const },
+                  { label: 'Measured Zeta (mV)', k: 'wetLabZetaMv' as const },
+                ].map((f) => (
+                  <div key={f.k}>
+                    <label className="text-[10px] font-mono text-slate-400 block mb-0.5">{f.label}</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={activeVariant[f.k] ?? ''}
+                      placeholder="Enter lab value"
+                      onChange={(e) => updateVariant((v) => ({ ...v, [f.k]: e.target.value === '' ? undefined : Number(e.target.value) }))}
+                      className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 font-mono text-emerald-300"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: 3D ROTATING CARRIER & COMPARATIVE GRAPHS */}
+      {tab === 'visuals' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-6 m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold flex items-center gap-1.5">
+                <Atom className="w-4 h-4 text-sky-600" /> 3D {CARRIER_META[activeVariant.carrier].label} ({activeVariant.id})
+              </h3>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 border border-slate-300">
+                {activeVariant.predictedSizeNm} nm · EE {activeVariant.predictedEePct}%
+              </span>
+            </div>
+            <NanoCarrier3D variant={activeVariant} />
+          </div>
+
+          <div className="lg:col-span-6 space-y-4">
+            {/* Simulated Release Curve */}
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <h3 className="text-sm font-bold flex items-center gap-1.5">
+                <Activity className="w-4 h-4 text-emerald-600" /> Simulated 24 h Release Profile Comparison
+              </h3>
+              <svg viewBox="0 0 360 190" className="w-full h-48 bg-white">
+                <rect x="40" y="12" width="302" height="142" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
+                {[0, 25, 50, 75, 100].map((yVal) => {
+                  const yy = 154 - (yVal / 100) * 142;
+                  return (
+                    <g key={yVal}>
+                      <line x1="40" y1={yy} x2="342" y2={yy} stroke="#E5E7EB" strokeWidth="0.8" />
+                      <text x="8" y={yy + 3} fontSize="8.5" fill="#374151">{yVal}%</text>
+                    </g>
+                  );
+                })}
+                {[0, 6, 12, 18, 24].map((t) => {
+                  const xx = 40 + (t / 24) * 302;
+                  return <text key={t} x={xx - 5} y="168" fontSize="8.5" fill="#374151">{t}h</text>;
+                })}
+                {assessment.variants.map((v, idx) => {
+                  const cols = ['#0284c7', '#e11d48', '#16a34a', '#d97706', '#7c3aed'];
+                  const col = cols[idx % cols.length];
+                  const d = v.releaseProfile
+                    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${40 + (p.hr / 24) * 302} ${154 - (p.pct / 100) * 142}`)
+                    .join(' ');
+                  return <path key={v.id} d={d} fill="none" stroke={col} strokeWidth={v.id === activeVariant.id ? 2.6 : 1.5} />;
+                })}
+                <text x="168" y="183" fontSize="9.5" fontWeight="bold" fill="#111827">Time (hours)</text>
+              </svg>
+              <div className="flex flex-wrap gap-3 text-[10.5px] font-mono">
+                {assessment.variants.map((v, idx) => {
+                  const cols = ['#0284c7', '#e11d48', '#16a34a', '#d97706', '#7c3aed'];
+                  return (
+                    <span key={v.id} className="inline-flex items-center gap-1">
+                      <span className="w-3 h-1 inline-block" style={{ backgroundColor: cols[idx % cols.length] }} />
+                      {v.id} ({CARRIER_META[v.carrier].short})
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Variant Comparison Table */}
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <h3 className="text-sm font-bold flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-sky-600" /> Side-by-Side Variant Comparison
+              </h3>
+              <div className="overflow-x-auto border border-slate-300 rounded">
+                <table className="w-full text-[11px] font-mono">
+                  <thead className="bg-slate-800 text-white">
+                    <tr>
+                      <th className="px-2 py-1.5 text-left">ID</th>
+                      <th className="px-2 py-1.5 text-left">Carrier</th>
+                      <th className="px-1.5 py-1.5 text-right">Size</th>
+                      <th className="px-1.5 py-1.5 text-right">PDI</th>
+                      <th className="px-1.5 py-1.5 text-right">EE%</th>
+                      <th className="px-1.5 py-1.5 text-right">DL%</th>
+                      <th className="px-1.5 py-1.5 text-right">Risk</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {assessment.variants.map((v) => (
+                      <tr key={v.id} className={`border-t border-slate-200 ${v.id === activeVariant.id ? 'bg-sky-50 font-semibold' : ''}`}>
+                        <td className="px-2 py-1">{v.id}</td>
+                        <td className="px-2 py-1">{CARRIER_META[v.carrier].short}</td>
+                        <td className="px-1.5 py-1 text-right">{v.predictedSizeNm}</td>
+                        <td className="px-1.5 py-1 text-right">{v.predictedPdi}</td>
+                        <td className="px-1.5 py-1 text-right">{v.predictedEePct}%</td>
+                        <td className="px-1.5 py-1 text-right">{v.predictedDlPct}%</td>
+                        <td className="px-1.5 py-1 text-right">{v.riskScore}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: FORMULA & CQA EVALUATION CALCULATOR */}
+      {tab === 'formulas' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {/* 1. Particle / PDI / SSA / A:V */}
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <h3 className="text-xs font-bold uppercase text-sky-800">PDI, SSA &amp; A/V Ratio</h3>
+              <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono">
+                <label>SD (nm)<input type="number" value={cSd} onChange={(e) => setCSd(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+                <label>Mean (nm)<input type="number" value={cMean} onChange={(e) => setCMean(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+                <label>ρ (g/cm³)<input type="number" step="0.1" value={cRho} onChange={(e) => setCRho(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+              </div>
+              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2 space-y-0.5">
+                <div>PDI = (σ/d)² = <strong>{fPdi.toFixed(4)}</strong></div>
+                <div>SSA = 6/(ρ·d) = <strong>{fSsa.toFixed(2)} m²/g</strong></div>
+                <div>A/V = 3/r = <strong>{fAv.toFixed(4)} nm⁻¹</strong></div>
+              </div>
+            </div>
+
+            {/* 2. EE%, DL%, Yield% */}
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <h3 className="text-xs font-bold uppercase text-emerald-800">%EE, %DL &amp; %Yield</h3>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono">
+                <label>W_total (mg)<input type="number" value={cWTotal} onChange={(e) => setCWTotal(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+                <label>W_free (mg)<input type="number" value={cWFree} onChange={(e) => setCWFree(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+                <label>W_carrier (mg)<input type="number" value={cWCarrier} onChange={(e) => setCWCarrier(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+                <label>W_recov (mg)<input type="number" value={cWRec} onChange={(e) => setCWRec(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+              </div>
+              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2 space-y-0.5">
+                <div>%EE = <strong>{fEe.toFixed(2)}%</strong></div>
+                <div>%DL = <strong>{fDl.toFixed(2)}%</strong></div>
+                <div>%Yield = <strong>{fYield.toFixed(2)}%</strong></div>
+              </div>
+            </div>
+
+            {/* 3. Davies HLB & Osmolarity */}
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <h3 className="text-xs font-bold uppercase text-amber-800">Davies HLB &amp; Osmolarity</h3>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono">
+                <label>Σ Hydro.<input type="number" step="0.1" value={cHlbHyd} onChange={(e) => setCHlbHyd(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+                <label>Σ Lipo.<input type="number" step="0.1" value={cHlbLip} onChange={(e) => setCHlbLip(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+                <label>Conc (g/L)<input type="number" value={cConc} onChange={(e) => setCConc(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+                <label>MW / ν<div className="flex gap-1"><input type="number" value={cMw} onChange={(e) => setCMw(Number(e.target.value))} className="w-2/3 border border-slate-300 rounded px-1 py-1" /><input type="number" value={cIons} onChange={(e) => setCIons(Number(e.target.value))} className="w-1/3 border border-slate-300 rounded px-1 py-1" /></div></label>
+              </div>
+              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2 space-y-0.5">
+                <div>Davies HLB = <strong>{fHlb.toFixed(2)}</strong></div>
+                <div>Osmolarity ≈ <strong>{fOsm.toFixed(1)} mOsm/L</strong></div>
+              </div>
+            </div>
+
+            {/* 4. Similarity Factor f2 */}
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2 md:col-span-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <h3 className="text-xs font-bold uppercase text-indigo-800">Release Similarity Factor (f₂)</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
+                <label>Reference R_t (%)<input value={cF2Ref} onChange={(e) => setCF2Ref(e.target.value)} className="w-full border border-slate-300 rounded px-2 py-1" /></label>
+                <label>Test T_t (%)<input value={cF2Test} onChange={(e) => setCF2Test(e.target.value)} className="w-full border border-slate-300 rounded px-2 py-1" /></label>
+              </div>
+              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2">
+                f₂ = <strong>{f2Val.toFixed(2)}</strong> · {f2Val >= 50 ? '✅ Similar release profiles (f₂ ≥ 50)' : '⚠️ Dissimilar profiles (f₂ < 50)'}
+              </div>
+            </div>
+
+            {/* 5. Arrhenius & Shelf Life t90 */}
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <h3 className="text-xs font-bold uppercase text-rose-800">Arrhenius k &amp; Shelf Life t₉₀</h3>
+              <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono">
+                <label>A (day⁻¹)<input type="number" value={cArrA} onChange={(e) => setCArrA(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1 py-1" /></label>
+                <label>Eₐ (kJ)<input type="number" value={cArrEa} onChange={(e) => setCArrEa(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1 py-1" /></label>
+                <label>T (°C)<input type="number" value={cArrT} onChange={(e) => setCArrT(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1 py-1" /></label>
+              </div>
+              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2 space-y-0.5">
+                <div>k = <strong>{fArrK.toExponential(3)} day⁻¹</strong></div>
+                <div>t₉₀ = 0.105/k = <strong>{fT90 > 1e5 ? fT90.toExponential(2) : fT90.toFixed(1)} days</strong></div>
+              </div>
+            </div>
+          </div>
+
+          {/* 9-Category Evaluation Test Matrix */}
+          <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+            <h3 className="text-sm font-bold">Core Evaluation Test Matrix (By Domain)</h3>
+            <div className="overflow-x-auto border border-slate-300 rounded">
+              <table className="w-full text-[11px]">
+                <thead className="bg-slate-800 text-white">
+                  <tr>
+                    <th className="px-2 py-1.5 text-left">Category</th>
+                    <th className="px-2 py-1.5 text-left">Core Tests</th>
+                    <th className="px-2 py-1.5 text-left">What You Are Checking</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {EVALUATION_TEST_MATRIX.map((row) => (
+                    <tr key={row.category} className="border-t border-slate-200">
+                      <td className="px-2 py-1.5 font-semibold">{row.category}</td>
+                      <td className="px-2 py-1.5 font-mono text-[10.5px]">{row.tests}</td>
+                      <td className="px-2 py-1.5 text-slate-700">{row.purpose}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 4 Practical Pitfall Flags */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {PRACTICAL_PITFALLS.map((p) => (
+              <div key={p.title} className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-3 flex items-start gap-2.5 text-xs">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold text-amber-200">{p.title}</div>
+                  <div className="text-slate-300 text-[11px] mt-0.5">{p.detail}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: COMMERCIAL SCALE-UP & BMR */}
+      {tab === 'scaleup' && (
+        <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-4" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold">Commercial Batch Manufacturing Scale-Up — {activeVariant.id} ({activeVariant.label})</h3>
+              <p className="text-xs text-slate-600">Includes {activeVariant.overagePct}% overage &amp; {activeVariant.processLossPct}% process loss allowance.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              {[1, 10, 100, 1000].map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setScaleMult(m)}
+                  className={`px-2.5 py-1 rounded text-xs font-mono border ${scaleMult === m ? 'bg-sky-600 text-white border-sky-700' : 'bg-slate-100 text-slate-800 border-slate-300'}`}
+                >
+                  {m}×
+                </button>
+              ))}
+              <button
+                onClick={downloadBmrCsv}
+                className="px-3 py-1.5 rounded bg-slate-900 text-white text-xs font-semibold flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" /> Export BMR (.csv)
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto border border-slate-300 rounded">
+            <table className="w-full text-[11.5px] font-mono">
+              <thead className="bg-slate-800 text-white">
+                <tr>
+                  <th className="px-2.5 py-2 text-left">Ingredient</th>
+                  <th className="px-2 py-2 text-left">Role</th>
+                  <th className="px-2 py-2 text-right">Lab (1×)</th>
+                  <th className="px-2 py-2 text-right">Pilot (10×)</th>
+                  <th className="px-2 py-2 text-right">Scaled ({scaleMult}× + Overage)</th>
+                  <th className="px-2 py-2 text-left">Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="border-t border-slate-200 bg-amber-50 font-semibold">
+                  <td className="px-2.5 py-1.5">{assessment.api.name} (API)</td>
+                  <td className="px-2 py-1.5">API</td>
+                  <td className="px-2 py-1.5 text-right">{formatScaledMass(activeVariant.apiMassMg)}</td>
+                  <td className="px-2 py-1.5 text-right">{formatScaledMass(activeVariant.apiMassMg * 10)}</td>
+                  <td className="px-2 py-1.5 text-right">{formatScaledMass(activeVariant.apiMassMg * scaleMult * (1 + activeVariant.overagePct / 100))}</td>
+                  <td className="px-2 py-1.5 font-sans text-slate-600">Active pharmaceutical ingredient</td>
+                </tr>
+                {activeVariant.excipients.map((e) => (
+                  <tr key={e.id} className="border-t border-slate-200">
+                    <td className="px-2.5 py-1.5">{e.name}</td>
+                    <td className="px-2 py-1.5 text-[10.5px]">{e.role}</td>
+                    <td className="px-2 py-1.5 text-right">{formatScaledMass(e.massMg)}</td>
+                    <td className="px-2 py-1.5 text-right">{formatScaledMass(e.massMg * 10)}</td>
+                    <td className="px-2 py-1.5 text-right">{formatScaledMass(e.massMg * scaleMult * (1 + activeVariant.overagePct / 100))}</td>
+                    <td className="px-2 py-1.5 font-sans text-slate-600">{e.notes || '—'}</td>
+                  </tr>
+                ))}
+                <tr className="border-t border-slate-200 bg-sky-50">
+                  <td className="px-2.5 py-1.5 font-semibold">Aqueous Vehicle / Buffer</td>
+                  <td className="px-2 py-1.5">VEHICLE</td>
+                  <td className="px-2 py-1.5 text-right">{formatScaledVol(activeVariant.aqueousVolumeMl)}</td>
+                  <td className="px-2 py-1.5 text-right">{formatScaledVol(activeVariant.aqueousVolumeMl * 10)}</td>
+                  <td className="px-2 py-1.5 text-right font-semibold">{formatScaledVol(activeVariant.aqueousVolumeMl * scaleMult)}</td>
+                  <td className="px-2 py-1.5 font-sans text-slate-600">QS to final batch volume</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default Module8NanoWorkbench;
