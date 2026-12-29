@@ -52,6 +52,7 @@ import {
   computeGapAnalysis,
   createInitialModule8Assessment,
   EVALUATION_TEST_MATRIX,
+  EXCIPIENT_PRESETS,
   exportNanoBmrCsv,
   formatScaledMass,
   formatScaledVol,
@@ -97,6 +98,10 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
   const [apiSearchText, setApiSearchText] = useState(assessment.api.name);
   const [apiLookupLoading, setApiLookupLoading] = useState(false);
   const [apiLookupMsg, setApiLookupMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [exSearch, setExSearch] = useState('');
+  const [exLiveLoading, setExLiveLoading] = useState(false);
+  const [exLiveMsg, setExLiveMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pendingCarrierSwap, setPendingCarrierSwap] = useState<NanoCarrierType | null>(null);
 
   // Formula calculator interactive inputs
   const [cSd, setCSd] = useState(28);
@@ -266,6 +271,67 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
       activeVariantId: assessment.activeVariantId === id ? remaining[0].id : assessment.activeVariantId,
       lockedVariantId: assessment.lockedVariantId === id ? undefined : assessment.lockedVariantId,
     });
+  };
+
+  const loadCarrierDefaults = (carrierOverride?: NanoCarrierType) => {
+    const target = carrierOverride || activeVariant.carrier;
+    const defaults = CARRIER_META[target].defaultExcipients.map((e, i) => ({
+      ...e,
+      id: `ex_${activeVariant.id}_${target}_${Date.now()}_${i}`,
+    }));
+    updateVariant((v) => ({ ...v, carrier: target, excipients: defaults }));
+    setPendingCarrierSwap(null);
+    setExLiveMsg({
+      ok: true,
+      text: `Loaded ${defaults.length} recommended default excipients for ${CARRIER_META[target].label}.`,
+    });
+  };
+
+  const addPresetExcipient = (preset: { name: string; role: NanoExcipient['role']; massMg: number; hlb?: number; notes?: string }) => {
+    updateVariant((v) => ({
+      ...v,
+      excipients: [
+        ...v.excipients,
+        {
+          id: `ex_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          name: preset.name,
+          role: preset.role,
+          massMg: preset.massMg,
+          hlb: preset.hlb,
+          notes: preset.notes,
+        },
+      ],
+    }));
+    setExSearch('');
+    setExLiveMsg({ ok: true, text: `Added "${preset.name}" (${preset.role}${preset.hlb != null ? `, HLB ${preset.hlb}` : ''}).` });
+  };
+
+  const handleLiveFindExcipient = async () => {
+    const q = exSearch.trim();
+    if (!q) return;
+    setExLiveLoading(true);
+    setExLiveMsg(null);
+    try {
+      const url = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(q)}/property/Title,XLogP,MolecularWeight/JSON`;
+      const res = await fetch(url);
+      if (!res.ok) {
+        setExLiveMsg({ ok: false, text: `No exact PubChem match for "${q}". Pick a preset below or click + Add Excipient.` });
+        setExLiveLoading(false);
+        return;
+      }
+      const data = await res.json();
+      const prop = data?.PropertyTable?.Properties?.[0];
+      const title = prop?.Title || q;
+      const xlogp = Number(prop?.XLogP);
+      // Rough Davies-inspired HLB hint from XLogP (clamped 1..20)
+      const estHlb = Number.isFinite(xlogp) ? Number(Math.max(1, Math.min(20, 14 - xlogp * 1.4)).toFixed(1)) : 12;
+      const role: NanoExcipient['role'] = Number.isFinite(xlogp) && xlogp >= 4 ? 'LIQUID_LIPID' : 'SURFACTANT';
+      addPresetExcipient({ name: title, role, massMg: 50, hlb: estHlb, notes: `PubChem live (CID ${prop?.CID ?? '—'}, est. HLB)` });
+      setExLiveMsg({ ok: true, text: `Added "${title}" from PubChem (CID ${prop?.CID ?? '—'}) · est. HLB ${estHlb}. Verify HLB/role for your grade.` });
+    } catch {
+      setExLiveMsg({ ok: false, text: 'Could not reach PubChem right now. Select from the curated presets below.' });
+    }
+    setExLiveLoading(false);
   };
 
   const toggleLock = () => {
@@ -878,7 +944,11 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                 <label className="text-[10.5px] font-mono text-slate-400 block mb-1">Nanocarrier</label>
                 <select
                   value={activeVariant.carrier}
-                  onChange={(e) => updateVariant((v) => ({ ...v, carrier: e.target.value as NanoCarrierType }))}
+                  onChange={(e) => {
+                    const nextCarrier = e.target.value as NanoCarrierType;
+                    updateVariant((v) => ({ ...v, carrier: nextCarrier }));
+                    setPendingCarrierSwap(nextCarrier);
+                  }}
                   className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-amber-300"
                 >
                   {CARRIERS.map((c) => <option key={c} value={c}>{CARRIER_META[c].label}</option>)}
@@ -933,25 +1003,123 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
               </label>
             </div>
 
-            {/* Editable Excipients Table */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-mono uppercase text-cyan-300">Excipients ({activeVariant.excipients.length})</span>
-                <button
-                  onClick={() =>
-                    updateVariant((v) => ({
-                      ...v,
-                      excipients: [
-                        ...v.excipients,
-                        { id: `ex_${Date.now()}`, name: 'New Excipient', role: 'SURFACTANT', massMg: 50, hlb: 12 },
-                      ],
-                    }))
-                  }
-                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3" /> Add Excipient
-                </button>
+            {/* Carrier-switch prompt banner */}
+            {pendingCarrierSwap && (
+              <div className="bg-amber-500/15 border border-amber-500/50 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-amber-200">
+                  Switched to <strong>{CARRIER_META[pendingCarrierSwap].label}</strong>. Replace current excipients with recommended defaults?
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => loadCarrierDefaults(pendingCarrierSwap)}
+                    className="px-2.5 py-1 rounded bg-[#F5A623] text-black font-semibold text-[11px]"
+                  >
+                    Load {CARRIER_META[pendingCarrierSwap].short} Defaults
+                  </button>
+                  <button
+                    onClick={() => setPendingCarrierSwap(null)}
+                    className="px-2 py-1 rounded bg-slate-800 text-slate-300 text-[11px]"
+                  >
+                    Keep Current
+                  </button>
+                </div>
               </div>
+            )}
+
+            {/* Editable Excipients Table */}
+            <div className="space-y-2.5 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-mono uppercase text-cyan-300">
+                  Excipients ({activeVariant.excipients.length})
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={() => loadCarrierDefaults()}
+                    className="px-2.5 py-1 rounded bg-sky-900/60 hover:bg-sky-800/80 border border-sky-600/60 text-sky-200 text-[11px] flex items-center gap-1"
+                    title={`Replace list with recommended defaults for ${CARRIER_META[activeVariant.carrier].label}`}
+                  >
+                    <RefreshCw className="w-3 h-3" /> Load Carrier Defaults
+                  </button>
+                  <button
+                    onClick={() =>
+                      updateVariant((v) => ({
+                        ...v,
+                        excipients: [
+                          ...v.excipients,
+                          { id: `ex_${Date.now()}`, name: 'New Excipient', role: 'SURFACTANT', massMg: 50, hlb: 12 },
+                        ],
+                      }))
+                    }
+                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> Add Excipient
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Excipient Finder & Curated Presets */}
+              <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-2">
+                <div className="flex gap-1.5">
+                  <input
+                    value={exSearch}
+                    onChange={(e) => setExSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleLiveFindExcipient();
+                    }}
+                    placeholder="Find excipient preset or PubChem live (e.g., Tween 80, Poloxamer, PLGA, Compritol, Trehalose)…"
+                    className="flex-1 bg-slate-900 border border-slate-700 focus:border-cyan-500 rounded px-2.5 py-1 text-[11px] outline-none"
+                  />
+                  <button
+                    onClick={() => void handleLiveFindExcipient()}
+                    disabled={exLiveLoading || !exSearch.trim()}
+                    className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0"
+                  >
+                    <Search className="w-3 h-3" /> {exLiveLoading ? 'Finding…' : 'Find Live'}
+                  </button>
+                </div>
+                {exLiveMsg && (
+                  <div className={`text-[10.5px] font-mono ${exLiveMsg.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
+                    {exLiveMsg.text}
+                  </div>
+                )}
+                {(() => {
+                  const q = exSearch.trim().toLowerCase();
+                  const filtered = q
+                    ? EXCIPIENT_PRESETS.filter(
+                        (p) =>
+                          p.name.toLowerCase().includes(q) ||
+                          p.role.toLowerCase().includes(q) ||
+                          p.notes.toLowerCase().includes(q)
+                      ).slice(0, 8)
+                    : EXCIPIENT_PRESETS.slice(0, 6);
+                  if (!filtered.length) return null;
+                  return (
+                    <div className="flex flex-wrap gap-1.5">
+                      {filtered.map((p) => (
+                        <button
+                          key={p.name}
+                          type="button"
+                          onClick={() => addPresetExcipient(p)}
+                          className="px-2 py-0.5 rounded bg-slate-900 hover:bg-[#0B2A30] border border-slate-700 hover:border-cyan-500/70 text-[10px] font-mono text-slate-200 transition"
+                          title={`${p.role} · ${p.massMg} mg${p.hlb != null ? ` · HLB ${p.hlb}` : ''} — ${p.notes}`}
+                        >
+                          + {p.name} {p.hlb != null ? <span className="text-amber-300">(HLB {p.hlb})</span> : ''}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Column Headers */}
+              <div className="grid grid-cols-12 gap-1.5 px-1.5 text-[10px] font-mono uppercase text-slate-400">
+                <div className="col-span-5">Excipient Name</div>
+                <div className="col-span-3">Role</div>
+                <div className="col-span-2 text-right">Mass (mg)</div>
+                <div className="col-span-1 text-right">HLB</div>
+                <div className="col-span-1 text-center" />
+              </div>
+
               <div className="space-y-1.5">
                 {activeVariant.excipients.map((ex) => (
                   <div key={ex.id} className="grid grid-cols-12 gap-1.5 items-center bg-slate-900 border border-slate-800 rounded-lg p-1.5 text-xs">

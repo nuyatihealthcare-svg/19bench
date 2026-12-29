@@ -255,6 +255,51 @@ export const CARRIER_META: Record<
   },
 };
 
+export interface ExcipientPreset {
+  name: string;
+  role: NanoExcipient['role'];
+  massMg: number;
+  hlb?: number;
+  notes: string;
+}
+
+export const EXCIPIENT_PRESETS: ExcipientPreset[] = [
+  // Solid & Core Lipids
+  { name: 'Compritol 888 ATO', role: 'CORE_LIPID', massMg: 200, hlb: 2.0, notes: 'Glyceryl behenate (SLN/NLC)' },
+  { name: 'Glyceryl Monostearate (GMS)', role: 'CORE_LIPID', massMg: 200, hlb: 3.8, notes: 'Solid lipid matrix' },
+  { name: 'Precirol ATO 5', role: 'CORE_LIPID', massMg: 180, hlb: 2.0, notes: 'Glyceryl palmitostearate' },
+  { name: 'Stearic Acid', role: 'CORE_LIPID', massMg: 150, hlb: 1.0, notes: 'Saturated fatty acid core' },
+  { name: 'DPPC / HSPC Phospholipid', role: 'CORE_LIPID', massMg: 220, hlb: 8.0, notes: 'Liposome bilayer former' },
+  { name: 'Cholesterol', role: 'LIQUID_LIPID', massMg: 60, hlb: 2.0, notes: 'Bilayer rigidity stabilizer' },
+  // Liquid Lipids / Oils
+  { name: 'Capryol 90', role: 'LIQUID_LIPID', massMg: 70, hlb: 6.0, notes: 'Propylene glycol monocaprylate' },
+  { name: 'Miglyol 812 (MCT)', role: 'LIQUID_LIPID', massMg: 100, hlb: 1.5, notes: 'Medium-chain triglyceride' },
+  { name: 'Capmul MCM', role: 'LIQUID_LIPID', massMg: 150, hlb: 5.5, notes: 'Mono/diglyceride oil (SEDDS)' },
+  { name: 'Oleic Acid', role: 'LIQUID_LIPID', massMg: 120, hlb: 1.0, notes: 'Long-chain unsaturated oil' },
+  { name: 'Labrafac Lipophile WL 1349', role: 'LIQUID_LIPID', massMg: 120, hlb: 1.0, notes: 'Neutral triglyceride oil' },
+  // Polymers
+  { name: 'PLGA 50:50 (30–60 kDa)', role: 'POLYMER', massMg: 240, notes: 'Biodegradable sustained-release' },
+  { name: 'PLGA 75:25', role: 'POLYMER', massMg: 240, notes: 'Slower-degrading depot matrix' },
+  { name: 'Chitosan (Low MW)', role: 'POLYMER', massMg: 100, notes: 'Mucoadhesive cationic polymer' },
+  { name: 'HPMC E5', role: 'POLYMER', massMg: 80, notes: 'Steric nanocrystal stabilizer' },
+  { name: 'Soluplus', role: 'POLYMER', massMg: 200, hlb: 14.0, notes: 'Amphiphilic graft copolymer' },
+  // Surfactants & Co-Surfactants
+  { name: 'Tween 80 (Polysorbate 80)', role: 'SURFACTANT', massMg: 110, hlb: 15.0, notes: 'Primary non-ionic O/W emulsifier' },
+  { name: 'Tween 20 (Polysorbate 20)', role: 'SURFACTANT', massMg: 100, hlb: 16.7, notes: 'High-HLB O/W surfactant' },
+  { name: 'Poloxamer 188 (Pluronic F68)', role: 'SURFACTANT', massMg: 120, hlb: 29.0, notes: 'Steric stabilizer (IV-compatible)' },
+  { name: 'Poloxamer 407 (Pluronic F127)', role: 'SURFACTANT', massMg: 150, hlb: 22.0, notes: 'Thermo-sensitive / micelle former' },
+  { name: 'Span 60 (Sorbitan Monostearate)', role: 'SURFACTANT', massMg: 180, hlb: 4.7, notes: 'Niosome bilayer surfactant' },
+  { name: 'Kolliphor RH40', role: 'SURFACTANT', massMg: 180, hlb: 15.0, notes: 'SEDDS/nanoemulsion emulsifier' },
+  { name: 'TPGS (Vitamin E PEG)', role: 'SURFACTANT', massMg: 60, hlb: 13.2, notes: 'P-gp inhibitor & solubilizer' },
+  { name: 'Soy Lecithin', role: 'CO_SURFACTANT', massMg: 40, hlb: 8.0, notes: 'Biocompatible phospholipid' },
+  { name: 'Transcutol P', role: 'CO_SURFACTANT', massMg: 80, hlb: 11.5, notes: 'Permeation enhancer & co-solvent' },
+  // Stealth / Targeting / Cryo / Buffer
+  { name: 'DSPE-PEG2000', role: 'STEALTH_PEG', massMg: 25, hlb: 13.5, notes: 'RES evasion / stealth corona' },
+  { name: 'Trehalose', role: 'CRYOPROTECTANT', massMg: 100, notes: 'Lyophilization cake protectant' },
+  { name: 'Mannitol', role: 'CRYOPROTECTANT', massMg: 100, notes: 'Bulking agent & redispersant' },
+  { name: 'PBS Buffer (pH 7.4)', role: 'BUFFER', massMg: 100, notes: 'Isotonic hydration vehicle' },
+];
+
 export function createDefaultApiProfile(ledger?: ExperimentLedger): NanoApiProfile {
   const m1Name = ledger?.molecule_name || 'Curcumin';
   const smiles = ledger?.m2?.smiles || 'COc1cc(/C=C/C(=O)CC(=O)/C=C/c2ccc(O)c(OC)c2)ccc1O';
