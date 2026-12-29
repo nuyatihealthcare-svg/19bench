@@ -455,21 +455,87 @@ export function generateDoeRuns(params: {
     rawPts.push({ vec: new Array(k).fill(1 / k), pointType: 'Centroid', block: 1 });
     rawPts.push({ vec: new Array(k).fill(1 / k), pointType: 'Centroid', block: 1 });
   } else {
-    // D_OPTIMAL & I_OPTIMAL: deterministic spread over factorial corners, axial faces & interior
-    const pool = [...buildFullFactorialMatrix(Math.min(k, 4))];
-    for (let i = 0; i < k; i++) {
-      const neg = new Array(k).fill(0); neg[i] = -1;
-      const pos = new Array(k).fill(0); pos[i] = 1;
-      pool.push(neg, pos);
+    // True iterative Coordinate-Exchange for D_OPTIMAL (max log|X'X|) and I_OPTIMAL (min avg pred variance)
+    const coordChoices = [-1, 0, 1];
+    const evalRow = (vec: number[]): number[] => {
+      const r: number[] = [1];
+      for (let i = 0; i < k; i++) r.push(vec[i]);
+      if (k <= 4) {
+        for (let i = 0; i < k; i++) {
+          for (let j = i + 1; j < k; j++) r.push(vec[i] * vec[j]);
+        }
+      }
+      for (let i = 0; i < k; i++) r.push(vec[i] * vec[i]);
+      return r;
+    };
+    const logDet = (M: number[][]): number => {
+      const n = M.length;
+      const A = M.map((row, i) => row.map((v, j) => v + (i === j ? 1e-6 : 0)));
+      let ld = 0;
+      for (let i = 0; i < n; i++) {
+        let piv = i;
+        for (let r = i + 1; r < n; r++) if (Math.abs(A[r][i]) > Math.abs(A[piv][i])) piv = r;
+        if (Math.abs(A[piv][i]) < 1e-12) return -1e9;
+        if (piv !== i) { const tmp = A[i]; A[i] = A[piv]; A[piv] = tmp; }
+        ld += Math.log(Math.abs(A[i][i]));
+        for (let r = i + 1; r < n; r++) {
+          const f = A[r][i] / A[i][i];
+          for (let c = i; c < n; c++) A[r][c] -= f * A[i][c];
+        }
+      }
+      return ld;
+    };
+    const pDim = evalRow(new Array(k).fill(0)).length;
+    const extraCenter = family === 'I_OPTIMAL' ? Math.max(3, Math.min(5, centerPoints)) : Math.min(2, Math.max(1, centerPoints));
+    const nOpt = Math.max(pDim + 2, k * 2 + 6);
+    const nSearch = Math.max(pDim + 1, nOpt - extraCenter);
+
+    // Build initial design via deterministic LCG seed over {-1, 0, 1}
+    let seed = k * 3571 + nSearch * 919 + (family === 'I_OPTIMAL' ? 17 : 7);
+    const nextRand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const design: number[][] = Array.from({ length: nSearch }, () =>
+      Array.from({ length: k }, () => coordChoices[Math.floor(nextRand() * 3)])
+    );
+
+    // Precompute interior evaluation grid for I-optimality average variance
+    const probePts: number[][] = Array.from({ length: 18 }, () =>
+      evalRow(Array.from({ length: k }, () => nextRand() * 2 - 1))
+    );
+    const scoreDesign = (mat: number[][]): number => {
+      const X = mat.map(evalRow);
+      const XtX = matMul(transpose(X), X);
+      if (family === 'D_OPTIMAL') return logDet(XtX);
+      const inv = invertWithRidge(XtX).inv;
+      let sumVar = 0;
+      for (const p of probePts) sumVar += dot(p, matVec(inv, p));
+      return -sumVar / probePts.length; // maximize negative average variance
+    };
+
+    let bestScore = scoreDesign(design);
+    for (let pass = 0; pass < 3; pass++) {
+      let improved = false;
+      for (let row = 0; row < nSearch; row++) {
+        for (let col = 0; col < k; col++) {
+          const orig = design[row][col];
+          let bestVal = orig;
+          for (const cand of coordChoices) {
+            if (cand === orig) continue;
+            design[row][col] = cand;
+            const sc = scoreDesign(design);
+            if (sc > bestScore + 1e-6) {
+              bestScore = sc;
+              bestVal = cand;
+              improved = true;
+            }
+          }
+          design[row][col] = bestVal;
+        }
+      }
+      if (!improved) break;
     }
-    const extraCenter = family === 'I_OPTIMAL' ? Math.max(4, centerPoints) : Math.min(3, Math.max(2, centerPoints));
-    const targetRuns = Math.min(pool.length + extraCenter, Math.max(k * 2 + 5, 13));
-    for (const v of pool.slice(0, targetRuns - extraCenter)) {
-      rawPts.push({ vec: v.slice(0, k).concat(new Array(Math.max(0, k - v.length)).fill(0)), pointType: 'Optimal', block: 1 });
-    }
-    for (let c = 0; c < extraCenter; c++) {
-      rawPts.push({ vec: new Array(k).fill(0), pointType: 'Center', block: 1 });
-    }
+
+    for (const v of design) rawPts.push({ vec: v, pointType: 'Optimal', block: 1 });
+    for (let c = 0; c < extraCenter; c++) rawPts.push({ vec: new Array(k).fill(0), pointType: 'Center', block: 1 });
   }
 
   const isMix = family === 'SIMPLEX_CENTROID' || family === 'SIMPLEX_LATTICE';
@@ -874,20 +940,46 @@ export function analyzeDoeResponse(
   const modelF = mse > 1e-12 && ols.dfModel > 0 ? Number((msModel / mse).toFixed(2)) : null;
   const modelP = modelF != null ? Number(fPValue(modelF, ols.dfModel, ols.dfResid).toFixed(5)) : null;
 
+  // Block stratum check (exact Partial SS: SSE_without_block - SSE_with_block)
+  const distinctBlocks = Array.from(new Set(validRuns.map((r) => r.block ?? 1))).sort((a, b) => a - b);
+  const hasBlocks = distinctBlocks.length > 1 && validRuns.length > ols.dfModel + distinctBlocks.length + 1;
+  let blockSs = 0;
+  let blockDf = 0;
+  if (hasBlocks) {
+    const extraBlocks = distinctBlocks.slice(1);
+    const XBlk = X.map((row, idx) => [
+      ...row,
+      ...extraBlocks.map((b) => ((validRuns[idx].block ?? 1) === b ? 1 : 0)),
+    ]);
+    const olsBlk = runCoreOls(XBlk, yTrans, !isMixture);
+    blockDf = extraBlocks.length;
+    blockSs = Math.max(0, ols.sse - olsBlk.sse);
+  }
+
   // Coefficients & per-term ANOVA
   const tc = tCrit95(Math.max(1, ols.dfResid));
   const coefficients: CoefficientRow[] = [];
-  const anova: AnovaRow[] = [
-    {
-      source: 'Model',
-      ss: Number(ols.ssm.toFixed(3)),
-      df: ols.dfModel,
-      ms: Number(msModel.toFixed(3)),
-      fValue: modelF,
-      pValue: modelP,
-      significant: modelP != null && modelP < 0.05,
-    },
-  ];
+  const anova: AnovaRow[] = [];
+  if (hasBlocks) {
+    anova.push({
+      source: 'Block',
+      ss: Number(blockSs.toFixed(3)),
+      df: blockDf,
+      ms: Number((blockSs / Math.max(1, blockDf)).toFixed(3)),
+      fValue: null,
+      pValue: null,
+      significant: false,
+    });
+  }
+  anova.push({
+    source: 'Model',
+    ss: Number(ols.ssm.toFixed(3)),
+    df: ols.dfModel,
+    ms: Number(msModel.toFixed(3)),
+    fValue: modelF,
+    pValue: modelP,
+    significant: modelP != null && modelP < 0.05,
+  });
   const effects: EffectItem[] = [];
 
   finalTerms.forEach((term, j) => {
@@ -934,8 +1026,12 @@ export function analyzeDoeResponse(
   const lofF = dfLof > 0 && dfPe > 0 && ssPe > 1e-12 ? Number(((ssLof / dfLof) / (ssPe / dfPe)).toFixed(2)) : null;
   const lofP = lofF != null ? Number(fPValue(lofF, dfLof, dfPe).toFixed(4)) : null;
 
+  const adjSse = hasBlocks ? Math.max(0, ols.sse - blockSs) : ols.sse;
+  const adjDfResid = hasBlocks ? Math.max(1, ols.dfResid - blockDf) : ols.dfResid;
+  const adjMse = adjDfResid > 0 ? adjSse / adjDfResid : 0;
+
   anova.push(
-    { source: 'Residual', ss: Number(ols.sse.toFixed(3)), df: ols.dfResid, ms: Number(mse.toFixed(3)), fValue: null, pValue: null, significant: false },
+    { source: 'Residual', ss: Number(adjSse.toFixed(3)), df: adjDfResid, ms: Number(adjMse.toFixed(3)), fValue: null, pValue: null, significant: false },
     { source: '  Lack of Fit', ss: Number(ssLof.toFixed(3)), df: dfLof, ms: Number((dfLof > 0 ? ssLof / dfLof : 0).toFixed(3)), fValue: lofF, pValue: lofP, significant: lofP != null && lofP < 0.05 },
     { source: '  Pure Error', ss: Number(ssPe.toFixed(3)), df: dfPe, ms: Number((dfPe > 0 ? ssPe / dfPe : 0).toFixed(3)), fValue: null, pValue: null, significant: false },
     { source: 'Cor Total', ss: Number(ols.sst.toFixed(3)), df: Math.max(0, validRuns.length - (isMixture ? 0 : 1)), ms: 0, fValue: null, pValue: null, significant: false }
@@ -1025,6 +1121,9 @@ export function analyzeDoeResponse(
     boxCoxRecommendation: bc.recommendation,
     cooksThreshold,
     leverageThreshold,
+    hasBlocks,
+    blockSs: Number(blockSs.toFixed(3)),
+    blockDf,
     warnings,
   };
 }
@@ -1681,6 +1780,116 @@ export function createGranulationPbDemo(doe_id = 'DOE-3'): Module7Study {
     responses,
     runs,
     evaluation: emptyEvaluation(runs.length, 5, alphaValue),
+    analyses: {},
+    optimizationSolutions: [],
+    confirmationSettings: {},
+    confirmationRunsCount: 3,
+    confirmationChecks: [],
+    locked_for_downstream: false,
+  });
+}
+
+/** Format a factor level cleanly for Categorical labels, Discrete values, or Numeric actuals. */
+export function formatFactorLevel(factor: DoeFactorDef, codedVal: number, actualVal: number): string {
+  if (factor.type === 'CATEGORICAL' && factor.levels?.length) {
+    const idx = codedVal >= 0 ? Math.min(factor.levels.length - 1, 1) : 0;
+    return factor.levels[idx] ?? String(actualVal);
+  }
+  if (factor.type === 'DISCRETE' && factor.discreteValues?.length) {
+    let nearest = factor.discreteValues[0];
+    let bestD = Math.abs(actualVal - nearest);
+    for (const v of factor.discreteValues) {
+      const d = Math.abs(actualVal - v);
+      if (d < bestD) { bestD = d; nearest = v; }
+    }
+    return String(nearest);
+  }
+  return Number.isFinite(actualVal) ? actualVal.toFixed(2) : '—';
+}
+
+/** Full Fold-Over augmentation: doubles a screening design with sign-flipped coded runs in Block 2 to de-alias main effects from 2FIs. */
+export function foldOverStudy(study: Module7Study): Module7Study {
+  const maxStd = study.runs.reduce((m, r) => Math.max(m, r.stdOrder), 0);
+  const maxRun = study.runs.reduce((m, r) => Math.max(m, r.runOrder), 0);
+  const nextBlock = study.runs.reduce((m, r) => Math.max(m, r.block || 1), 1) + 1;
+  const mirrored: DoeRunRow[] = study.runs.map((r, idx) => {
+    const coded: Record<string, number> = {};
+    const actual: Record<string, number> = {};
+    study.factors.forEach((f) => {
+      const cFlip = -(r.coded[f.code] ?? 0);
+      coded[f.code] = Number(cFlip.toFixed(4));
+      actual[f.code] = codedToActual(cFlip, f.low, f.high, false, study.mixtureTotal);
+    });
+    return {
+      stdOrder: maxStd + idx + 1,
+      runOrder: maxRun + idx + 1,
+      block: nextBlock,
+      pointType: r.pointType === 'Center' ? 'Center' : 'Factorial',
+      coded,
+      actual,
+      responses: Object.fromEntries(study.responses.map((res) => [res.id, null])),
+    };
+  });
+  return analyzeFullStudy({
+    ...study,
+    label: `${study.label} [Fold-Over]`,
+    timestamp: new Date().toISOString(),
+    runs: [...study.runs, ...mirrored],
+  });
+}
+
+/** Promote top significant factors from a screening study into a new RSM optimization study (BBD or CCD). */
+export function promoteScreeningToRsm(
+  study: Module7Study,
+  newDoeId: string,
+  targetFamily: 'BOX_BEHNKEN' | 'CCD' = 'BOX_BEHNKEN'
+): Module7Study {
+  const firstRes = study.responses[0];
+  const analysis = firstRes ? study.analyses[firstRes.id] : undefined;
+  const rankedCodes = analysis
+    ? analysis.effects
+        .filter((e) => !e.term.includes('*') && !e.term.includes('^'))
+        .map((e) => e.term)
+    : study.factors.map((f) => f.code);
+  const topCount = Math.min(4, Math.max(3, Math.min(study.factors.length, 3)));
+  const pickedCodes = rankedCodes.slice(0, topCount);
+  const picked = study.factors
+    .filter((f) => pickedCodes.includes(f.code))
+    .slice(0, 4);
+  const finalFactorsSource = picked.length >= 3 ? picked : study.factors.slice(0, Math.min(3, study.factors.length));
+  const factors: DoeFactorDef[] = finalFactorsSource.map((f, idx) => ({
+    ...f,
+    id: `rsm_${idx}_${Date.now()}`,
+    code: String.fromCharCode(65 + idx),
+    type: f.type === 'MIXTURE' ? 'NUMERIC' : f.type,
+  }));
+  const responses: DoeResponseDef[] = study.responses.map((r) => ({
+    ...r,
+    selectedModel: 'QUADRATIC',
+    excludedTerms: [],
+  }));
+  const { runs, alphaValue } = generateDoeRuns({
+    factors,
+    responses,
+    family: targetFamily,
+    centerPoints: 5,
+    randomize: true,
+  });
+  return analyzeFullStudy({
+    doe_id: newDoeId,
+    label: `${study.doe_id} → ${targetFamily === 'BOX_BEHNKEN' ? 'BBD' : 'CCD'} RSM`,
+    stage: 'RSM_OPTIMIZATION',
+    timestamp: new Date().toISOString(),
+    designFamily: targetFamily,
+    ccdAlphaType: 'rotatable',
+    centerPoints: 5,
+    replicates: 1,
+    mixtureTotal: 100,
+    evalDeltaSigma: 2.0,
+    factors,
+    responses,
+    runs,
+    evaluation: emptyEvaluation(runs.length, factors.length, alphaValue),
     analyses: {},
     optimizationSolutions: [],
     confirmationSettings: {},

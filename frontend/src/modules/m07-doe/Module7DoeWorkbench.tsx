@@ -44,11 +44,14 @@ import {
   createMicroemulsionMixtureDemo,
   evaluateConfirmation,
   exportStudyCsv,
+  foldOverStudy,
+  formatFactorLevel,
   generateDoeRuns,
   mapPaletteColor,
   normalQuantile,
   parseDoeCsv,
   predictResponseValue,
+  promoteScreeningToRsm,
   toLegacyDoeData,
 } from './doeEngine';
 
@@ -774,35 +777,105 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                               </button>
                             )}
                           </div>
-                          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                            <label className="flex items-center gap-1 text-slate-400">
-                              Low
+                          <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                            <select
+                              value={f.type}
+                              onChange={(e) => {
+                                const t = e.target.value as DoeFactorDef['type'];
+                                updateStudy((s) => ({
+                                  ...s,
+                                  factors: s.factors.map((x) =>
+                                    x.id === f.id
+                                      ? {
+                                          ...x,
+                                          type: t,
+                                          levels: t === 'CATEGORICAL' ? x.levels || ['Level A', 'Level B'] : x.levels,
+                                          discreteValues: t === 'DISCRETE' ? x.discreteValues || [x.low, Number(((x.low + x.high) / 2).toFixed(2)), x.high] : x.discreteValues,
+                                        }
+                                      : x
+                                  ),
+                                }), false);
+                              }}
+                              className="bg-slate-950 border border-slate-800 rounded px-1 py-0.5 font-mono text-cyan-300"
+                              title="Factor type"
+                            >
+                              <option value="NUMERIC">Numeric</option>
+                              <option value="DISCRETE">Discrete</option>
+                              <option value="CATEGORICAL">Categor.</option>
+                              {isMix && <option value="MIXTURE">Mixture</option>}
+                            </select>
+                            {f.type === 'CATEGORICAL' ? (
                               <input
-                                type="number"
-                                value={f.low}
+                                value={(f.levels || ['Level A', 'Level B']).join(', ')}
                                 onChange={(e) =>
                                   updateStudy((s) => ({
                                     ...s,
-                                    factors: s.factors.map((x) => (x.id === f.id ? { ...x, low: Number(e.target.value) } : x)),
-                                  }))
+                                    factors: s.factors.map((x) =>
+                                      x.id === f.id
+                                        ? { ...x, levels: e.target.value.split(',').map((v) => v.trim()).filter(Boolean) }
+                                        : x
+                                    ),
+                                  }), false)
                                 }
-                                className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 font-mono text-slate-200"
+                                placeholder="L1, L2"
+                                className="col-span-2 bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 font-mono text-slate-200"
+                                title="Comma-separated categorical level labels"
                               />
-                            </label>
-                            <label className="flex items-center gap-1 text-slate-400">
-                              High
+                            ) : f.type === 'DISCRETE' ? (
                               <input
-                                type="number"
-                                value={f.high}
-                                onChange={(e) =>
+                                value={(f.discreteValues || [f.low, f.high]).join(', ')}
+                                onChange={(e) => {
+                                  const nums = e.target.value.split(',').map((v) => Number(v.trim())).filter((n) => Number.isFinite(n));
                                   updateStudy((s) => ({
                                     ...s,
-                                    factors: s.factors.map((x) => (x.id === f.id ? { ...x, high: Number(e.target.value) } : x)),
-                                  }))
-                                }
-                                className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 font-mono text-slate-200"
+                                    factors: s.factors.map((x) =>
+                                      x.id === f.id
+                                        ? {
+                                            ...x,
+                                            discreteValues: nums,
+                                            low: nums.length ? Math.min(...nums) : x.low,
+                                            high: nums.length ? Math.max(...nums) : x.high,
+                                          }
+                                        : x
+                                    ),
+                                  }), false);
+                                }}
+                                placeholder="100, 200, 400"
+                                className="col-span-2 bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 font-mono text-slate-200"
+                                title="Comma-separated discrete allowed numeric values"
                               />
-                            </label>
+                            ) : (
+                              <>
+                                <label className="flex items-center gap-1 text-slate-400">
+                                  Lo
+                                  <input
+                                    type="number"
+                                    value={f.low}
+                                    onChange={(e) =>
+                                      updateStudy((s) => ({
+                                        ...s,
+                                        factors: s.factors.map((x) => (x.id === f.id ? { ...x, low: Number(e.target.value) } : x)),
+                                      }))
+                                    }
+                                    className="w-full bg-slate-950 border border-slate-800 rounded px-1 py-0.5 font-mono text-slate-200"
+                                  />
+                                </label>
+                                <label className="flex items-center gap-1 text-slate-400">
+                                  Hi
+                                  <input
+                                    type="number"
+                                    value={f.high}
+                                    onChange={(e) =>
+                                      updateStudy((s) => ({
+                                        ...s,
+                                        factors: s.factors.map((x) => (x.id === f.id ? { ...x, high: Number(e.target.value) } : x)),
+                                      }))
+                                    }
+                                    className="w-full bg-slate-950 border border-slate-800 rounded px-1 py-0.5 font-mono text-slate-200"
+                                  />
+                                </label>
+                              </>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -1001,6 +1074,49 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                   >
                     <RefreshCw className="w-3.5 h-3.5" /> Regenerate Design Matrix ({activeStudy.runs.length} runs)
                   </button>
+
+                  {!isMix && (
+                    <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                      <div className="text-[10px] font-mono uppercase text-slate-400">Augmentation & Handoff</div>
+                      <button
+                        onClick={() => updateStudy((s) => foldOverStudy(s))}
+                        className="w-full py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 font-mono text-[11px]"
+                        title="Double the design with sign-flipped Block 2 runs to de-alias main effects from 2-factor interactions"
+                      >
+                        + Fold-Over Block 2 (De-Alias)
+                      </button>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          onClick={() => {
+                            const id = `DOE-${assessment.studies.length + 1}`;
+                            const next = promoteScreeningToRsm(activeStudy, id, 'BOX_BEHNKEN');
+                            setActiveRespId(next.responses[0]?.id || 'r1');
+                            setXFactor(next.factors[0]?.code || 'A');
+                            setYFactor(next.factors[1]?.code || 'B');
+                            commitAssessment({ ...assessment, studies: [...assessment.studies, next], active_doe_id: next.doe_id });
+                          }}
+                          className="py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-mono text-[10px]"
+                          title="Promote top significant factors into a new Box–Behnken RSM study"
+                        >
+                          Promote → BBD
+                        </button>
+                        <button
+                          onClick={() => {
+                            const id = `DOE-${assessment.studies.length + 1}`;
+                            const next = promoteScreeningToRsm(activeStudy, id, 'CCD');
+                            setActiveRespId(next.responses[0]?.id || 'r1');
+                            setXFactor(next.factors[0]?.code || 'A');
+                            setYFactor(next.factors[1]?.code || 'B');
+                            commitAssessment({ ...assessment, studies: [...assessment.studies, next], active_doe_id: next.doe_id });
+                          }}
+                          className="py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-mono text-[10px]"
+                          title="Promote top significant factors into a new Central Composite Design (CCD) RSM study"
+                        >
+                          Promote → CCD
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1125,7 +1241,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                             <td className="px-1.5 py-1 text-slate-400">{row.pointType.slice(0, 4)}</td>
                             {activeStudy.factors.map((f) => (
                               <td key={f.code} className="px-1 py-1 text-right text-slate-300">
-                                {showCoded ? fmt(row.coded[f.code], 2) : fmt(row.actual[f.code], 2)}
+                                {showCoded ? fmt(row.coded[f.code], 2) : formatFactorLevel(f, row.coded[f.code] ?? 0, row.actual[f.code] ?? 0)}
                               </td>
                             ))}
                             {activeStudy.responses.map((r) => (
@@ -1487,40 +1603,88 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
             {rightTab === 'effects' && activeAnalysis && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono text-amber-300 uppercase">Pareto Chart of Standardized |t| Effects (Click term to toggle)</span>
+                  <span className="text-xs font-mono text-amber-300 uppercase">Half-Normal Probability Plot & Pareto Chart (Click any term to toggle)</span>
                   <span className="text-[10px] font-mono text-slate-400">
                     Excluded: {activeResponse?.excludedTerms.length ? activeResponse.excludedTerms.join(', ') : 'None'}
                   </span>
                 </div>
-                <div className="space-y-2">
-                  {activeAnalysis.effects.map((ef) => {
-                    const maxT = Math.max(3, ...activeAnalysis.effects.map((e) => e.tValue));
-                    const w = Math.min(100, (ef.tValue / maxT) * 100);
-                    return (
-                      <button
-                        key={ef.term}
-                        onClick={() => toggleEffectTerm(ef.term)}
-                        className="w-full flex items-center gap-2 text-left group"
-                        title={`Click to exclude/include ${ef.term} (p = ${ef.pValue})`}
-                      >
-                        <span className="w-16 text-[11px] font-mono text-slate-300 group-hover:text-amber-300">{ef.term}</span>
-                        <div className="flex-1 h-5 bg-slate-950 border border-slate-800 rounded overflow-hidden relative">
-                          <div
-                            style={{ width: `${w}%` }}
-                            className={`h-full transition-all ${ef.positive ? 'bg-amber-500/80' : 'bg-cyan-500/80'}`}
-                          />
-                        </div>
-                        <span className="w-14 text-right text-[11px] font-mono text-slate-300">|t|={fmt(ef.tValue, 2)}</span>
-                        <span className={`w-12 text-right text-[10px] font-mono ${ef.selected ? 'text-emerald-400' : 'text-slate-500'}`}>
-                          {ef.selected ? 'SIG' : 'ns'}
-                        </span>
-                      </button>
-                    );
-                  })}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Half-Normal Probability Plot */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                    <div className="text-[10px] font-mono text-cyan-300 mb-1.5">Half-Normal Probability Plot of |Effect|</div>
+                    <svg viewBox="0 0 260 190" className="w-full h-52">
+                      <rect x="34" y="10" width="212" height="150" fill="#07131A" stroke="#1E293B" />
+                      {(() => {
+                        const asc = [...activeAnalysis.effects].sort((a, b) => a.absEffect - b.absEffect);
+                        if (!asc.length) return null;
+                        const maxE = Math.max(0.5, ...asc.map((e) => e.absEffect)) * 1.12;
+                        const m = asc.length;
+                        const lineX2 = 34 + ((asc[Math.min(m - 1, Math.floor(m * 0.4))].absEffect || maxE * 0.3) / maxE) * 212;
+                        return (
+                          <>
+                            <line x1={34} y1={160} x2={Math.min(246, Math.max(100, lineX2 * 1.2))} y2={60} stroke="#475569" strokeDasharray="3,3" />
+                            {asc.map((ef, i) => {
+                              const pHalf = 0.5 + 0.5 * ((i + 0.5) / m);
+                              const zHalf = Math.min(2.6, normalQuantile(pHalf));
+                              const cx = 34 + (ef.absEffect / maxE) * 212;
+                              const cy = 160 - (zHalf / 2.6) * 145;
+                              return (
+                                <g key={ef.term} className="cursor-pointer" onClick={() => toggleEffectTerm(ef.term)}>
+                                  <title>{`${ef.term}: |Effect|=${fmt(ef.absEffect, 3)}, p=${ef.pValue}`}</title>
+                                  <circle
+                                    cx={cx}
+                                    cy={cy}
+                                    r={ef.selected ? 5 : 3.5}
+                                    fill={ef.positive ? '#F5A623' : '#22D3EE'}
+                                    stroke={ef.selected ? '#10B981' : '#07131A'}
+                                    strokeWidth={ef.selected ? 1.5 : 0.6}
+                                  />
+                                  <text x={Math.min(220, cx + 6)} y={Math.max(18, cy + 3)} fill="#CBD5E1" fontSize="8" fontFamily="monospace">
+                                    {ef.term}
+                                  </text>
+                                </g>
+                              );
+                            })}
+                            <text x="115" y="178" fill="#94A3B8" fontSize="9">|Standardized Effect|</text>
+                          </>
+                        );
+                      })()}
+                    </svg>
+                  </div>
+
+                  {/* Pareto Chart */}
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-mono text-amber-300 mb-1">Pareto Chart of |t|-Value</div>
+                    {activeAnalysis.effects.map((ef) => {
+                      const maxT = Math.max(3, ...activeAnalysis.effects.map((e) => e.tValue));
+                      const w = Math.min(100, (ef.tValue / maxT) * 100);
+                      return (
+                        <button
+                          key={ef.term}
+                          onClick={() => toggleEffectTerm(ef.term)}
+                          className="w-full flex items-center gap-2 text-left group"
+                          title={`Click to exclude/include ${ef.term} (p = ${ef.pValue})`}
+                        >
+                          <span className="w-14 text-[10px] font-mono text-slate-300 group-hover:text-amber-300 truncate">{ef.term}</span>
+                          <div className="flex-1 h-4 bg-slate-950 border border-slate-800 rounded overflow-hidden relative">
+                            <div
+                              style={{ width: `${w}%` }}
+                              className={`h-full transition-all ${ef.positive ? 'bg-amber-500/80' : 'bg-cyan-500/80'}`}
+                            />
+                          </div>
+                          <span className="w-12 text-right text-[10px] font-mono text-slate-300">{fmt(ef.tValue, 2)}</span>
+                          <span className={`w-8 text-right text-[9px] font-mono ${ef.selected ? 'text-emerald-400' : 'text-slate-500'}`}>
+                            {ef.selected ? 'SIG' : 'ns'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div className="flex items-center gap-4 text-[10px] font-mono text-slate-400 pt-2 border-t border-slate-800">
                   <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-amber-500/80 rounded-sm inline-block" /> Positive Effect</span>
                   <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-cyan-500/80 rounded-sm inline-block" /> Negative Effect</span>
+                  <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 border border-emerald-400 rounded-full inline-block" /> Significant (p &lt; 0.05)</span>
                 </div>
               </div>
             )}
@@ -1623,11 +1787,99 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                       })()}
                     </svg>
                   </div>
+
+                  {/* Residuals vs Predicted */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[10px] font-mono text-rose-300 mb-1">Residuals vs. Predicted (Constant Variance Check)</div>
+                    <svg viewBox="0 0 240 130" className="w-full h-32">
+                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
+                      <line x1={28} y1={60} x2={230} y2={60} stroke="#475569" />
+                      <line x1={28} y1={22} x2={230} y2={22} stroke="#F43F5E" strokeOpacity="0.45" strokeDasharray="3,3" />
+                      <line x1={28} y1={98} x2={230} y2={98} stroke="#F43F5E" strokeOpacity="0.45" strokeDasharray="3,3" />
+                      {(() => {
+                        const ps = activeAnalysis.diagnostics.map((d) => d.predicted);
+                        const lo = Math.min(...ps);
+                        const hi = Math.max(...ps);
+                        const span = Math.max(1e-5, hi - lo);
+                        const maxR = Math.max(3.2, ...activeAnalysis.diagnostics.map((d) => Math.abs(d.studentizedResid)));
+                        return activeAnalysis.diagnostics.map((d, i) => (
+                          <circle
+                            key={i}
+                            cx={28 + ((d.predicted - lo) / span) * 202}
+                            cy={60 - (d.studentizedResid / maxR) * 48}
+                            r="3"
+                            fill={d.flagged ? '#F43F5E' : '#38BDF8'}
+                          />
+                        ));
+                      })()}
+                    </svg>
+                  </div>
+
+                  {/* Cook's D Bar Plot */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-2.5">
+                    <div className="flex justify-between text-[10px] font-mono mb-1">
+                      <span className="text-amber-300">Cook's Distance (Influence)</span>
+                      <span className="text-slate-400">Limit = {activeAnalysis.cooksThreshold}</span>
+                    </div>
+                    <svg viewBox="0 0 240 130" className="w-full h-32">
+                      <rect x="28" y="8" width="202" height="104" fill="#07131A" stroke="#1E293B" />
+                      {(() => {
+                        const ds = activeAnalysis.diagnostics;
+                        const maxC = Math.max(activeAnalysis.cooksThreshold * 1.4, ...ds.map((d) => d.cooksD), 0.1);
+                        const limY = 112 - (activeAnalysis.cooksThreshold / maxC) * 96;
+                        return (
+                          <>
+                            <line x1={28} y1={limY} x2={230} y2={limY} stroke="#F43F5E" strokeDasharray="3,3" strokeWidth="1" />
+                            {ds.map((d, i) => {
+                              const x = 34 + (i / Math.max(1, ds.length - 1)) * 190;
+                              const h = (d.cooksD / maxC) * 96;
+                              return (
+                                <line key={i} x1={x} y1={112} x2={x} y2={112 - h} stroke={d.flagged ? '#F43F5E' : '#F5A623'} strokeWidth="3.5" />
+                              );
+                            })}
+                          </>
+                        );
+                      })()}
+                    </svg>
+                  </div>
                 </div>
                 <div className="text-[11px] font-mono text-slate-300 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2">
                   Box–Cox Recommendation: <span className="text-cyan-300">{activeAnalysis.boxCoxRecommendation}</span>
-                  {' · '}Cook's D Threshold: <span className="text-amber-300">{activeAnalysis.cooksThreshold}</span>
-                  {' · '}Leverage Threshold: <span className="text-amber-300">{activeAnalysis.leverageThreshold}</span>
+                  {' · '}Cook's D Limit: <span className="text-amber-300">{activeAnalysis.cooksThreshold}</span>
+                  {' · '}Leverage Limit: <span className="text-amber-300">{activeAnalysis.leverageThreshold}</span>
+                </div>
+                {/* Full Diagnostic Case Table */}
+                <div className="overflow-x-auto max-h-52 border border-slate-800 rounded-lg">
+                  <table className="w-full text-[10px] font-mono">
+                    <thead className="bg-slate-900 text-slate-400 sticky top-0">
+                      <tr>
+                        <th className="px-2 py-1 text-left">Std</th>
+                        <th className="px-2 py-1 text-left">Run</th>
+                        <th className="px-2 py-1 text-right">Actual</th>
+                        <th className="px-2 py-1 text-right">Pred</th>
+                        <th className="px-2 py-1 text-right">Resid</th>
+                        <th className="px-2 py-1 text-right">Lever</th>
+                        <th className="px-2 py-1 text-right">Stud. R</th>
+                        <th className="px-2 py-1 text-right">Cook's D</th>
+                        <th className="px-2 py-1 text-right">DFFITS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeAnalysis.diagnostics.map((d) => (
+                        <tr key={d.stdOrder} className={`border-t border-slate-800/70 ${d.flagged ? 'bg-rose-500/10 text-rose-200' : ''}`}>
+                          <td className="px-2 py-1">{d.stdOrder}</td>
+                          <td className="px-2 py-1">{d.runOrder}</td>
+                          <td className="px-2 py-1 text-right">{fmt(d.actual, 2)}</td>
+                          <td className="px-2 py-1 text-right">{fmt(d.predicted, 2)}</td>
+                          <td className="px-2 py-1 text-right">{fmt(d.residual, 2)}</td>
+                          <td className="px-2 py-1 text-right">{fmt(d.leverage, 3)}</td>
+                          <td className="px-2 py-1 text-right">{fmt(d.studentizedResid, 2)}</td>
+                          <td className="px-2 py-1 text-right">{fmt(d.cooksD, 3)}</td>
+                          <td className="px-2 py-1 text-right">{fmt(d.dffits, 2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}
@@ -1729,6 +1981,96 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                       })()}
                     </svg>
                   </div>
+
+                  {/* Perturbation Plot (All Factors Overlaid) */}
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                    <div className="text-[11px] font-mono text-emerald-300 mb-2">Perturbation Plot (All Factors −1 → +1)</div>
+                    <svg viewBox="0 0 260 160" className="w-full h-44">
+                      <rect x="34" y="12" width="212" height="122" fill="#07131A" stroke="#1E293B" />
+                      <line x1={140} y1={12} x2={140} y2={134} stroke="#475569" strokeDasharray="2,2" />
+                      {(() => {
+                        const colors = ['#F5A623', '#22D3EE', '#34D399', '#C084FC', '#FB7185', '#38BDF8'];
+                        const steps = 11;
+                        const series = activeStudy.factors.map((f, idx) => ({
+                          code: f.code,
+                          color: colors[idx % colors.length],
+                          ys: Array.from({ length: steps }, (_, i) => {
+                            const cv = isMix ? i / (steps - 1) : -1 + (2 * i) / (steps - 1);
+                            return predictResponseValue(activeAnalysis, { ...effectiveSlice, [f.code]: cv });
+                          }),
+                        }));
+                        const all = series.flatMap((s) => s.ys);
+                        const lo = Math.min(...all) * 0.97;
+                        const hi = Math.max(...all) * 1.03;
+                        const span = Math.max(1e-5, hi - lo);
+                        return (
+                          <>
+                            {series.map((s) => {
+                              const d = s.ys
+                                .map((y, i) => `${i === 0 ? 'M' : 'L'} ${34 + (i / (steps - 1)) * 212} ${134 - ((y - lo) / span) * 122}`)
+                                .join(' ');
+                              return <path key={s.code} d={d} fill="none" stroke={s.color} strokeWidth="2" />;
+                            })}
+                            {series.map((s, idx) => (
+                              <text key={s.code} x={40 + idx * 32} y={23} fill={s.color} fontSize="8" fontFamily="monospace">
+                                {s.code}
+                              </text>
+                            ))}
+                            <text x="130" y="148" fill="#94A3B8" fontSize="8">Center (0)</text>
+                          </>
+                        );
+                      })()}
+                    </svg>
+                  </div>
+
+                  {/* 3-Factor Cube Plot */}
+                  {activeStudy.factors.length >= 3 && !isMix && (
+                    <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                      <div className="text-[11px] font-mono text-purple-300 mb-2">
+                        Cube Plot ({activeStudy.factors[0].code} × {activeStudy.factors[1].code} × {activeStudy.factors[2].code})
+                      </div>
+                      <svg viewBox="0 0 260 160" className="w-full h-44">
+                        {(() => {
+                          const [fA, fB, fC] = activeStudy.factors;
+                          const valAt = (a: number, b: number, c: number) =>
+                            fmt(predictResponseValue(activeAnalysis, { ...effectiveSlice, [fA.code]: a, [fB.code]: b, [fC.code]: c }), 1);
+                          const f = { bl: [55, 130], br: [165, 130], tl: [55, 55], tr: [165, 55] };
+                          const b = { bl: [95, 100], br: [205, 100], tl: [95, 25], tr: [205, 25] };
+                          const edges = [
+                            [f.bl, f.br], [f.br, f.tr], [f.tr, f.tl], [f.tl, f.bl],
+                            [b.bl, b.br], [b.br, b.tr], [b.tr, b.tl], [b.tl, b.bl],
+                            [f.bl, b.bl], [f.br, b.br], [f.tl, b.tl], [f.tr, b.tr],
+                          ];
+                          const corners = [
+                            { p: f.bl, v: valAt(-1, -1, -1) },
+                            { p: f.br, v: valAt(1, -1, -1) },
+                            { p: f.tl, v: valAt(-1, 1, -1) },
+                            { p: f.tr, v: valAt(1, 1, -1) },
+                            { p: b.bl, v: valAt(-1, -1, 1) },
+                            { p: b.br, v: valAt(1, -1, 1) },
+                            { p: b.tl, v: valAt(-1, 1, 1) },
+                            { p: b.tr, v: valAt(1, 1, 1) },
+                          ];
+                          return (
+                            <>
+                              {edges.map(([p1, p2], idx) => (
+                                <line key={idx} x1={p1[0]} y1={p1[1]} x2={p2[0]} y2={p2[1]} stroke="#475569" strokeWidth="1.2" />
+                              ))}
+                              {corners.map((c, idx) => (
+                                <g key={idx}>
+                                  <circle cx={c.p[0]} cy={c.p[1]} r="4" fill="#F5A623" />
+                                  <text x={c.p[0] + 6} y={c.p[1] - 4} fill="#E2E8F0" fontSize="8.5" fontFamily="monospace" fontWeight="bold">
+                                    {c.v}
+                                  </text>
+                                </g>
+                              ))}
+                              <text x="105" y="150" fill="#94A3B8" fontSize="8" fontFamily="monospace">{fA.code} (− → +)</text>
+                            </>
+                          );
+                        })()}
+                      </svg>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

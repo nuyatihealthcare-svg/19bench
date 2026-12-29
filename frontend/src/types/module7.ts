@@ -48,7 +48,9 @@ export interface DoeFactorDef {
   unit: string;
   low: number;
   high: number;
-  type: 'NUMERIC' | 'MIXTURE';
+  type: 'NUMERIC' | 'MIXTURE' | 'CATEGORICAL' | 'DISCRETE';
+  levels?: string[]; // for CATEGORICAL factors (e.g. ['Tween 80', 'Poloxamer 188'])
+  discreteValues?: number[]; // for DISCRETE numeric factors (e.g. [100, 200, 400])
 }
 
 export interface DoeResponseDef {
@@ -193,6 +195,9 @@ export interface ResponseAnalysisResult {
   boxCoxRecommendation: string;
   cooksThreshold: number;
   leverageThreshold: number;
+  hasBlocks?: boolean;
+  blockSs?: number;
+  blockDf?: number;
   warnings: string[];
 }
 
