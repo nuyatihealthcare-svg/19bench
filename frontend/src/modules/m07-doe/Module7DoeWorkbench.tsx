@@ -7,6 +7,7 @@ import {
   Download,
   FlaskConical,
   Grid,
+  Info,
   Layers,
   Lock,
   Plus,
@@ -20,6 +21,8 @@ import {
   Unlock,
   Upload,
 } from 'lucide-react';
+import { M7InfoHoverLayer } from './M7InfoHover';
+import { M7UniversalImportModal } from './M7UniversalImportModal';
 import type { ExperimentLedger } from '../../types/experiment';
 import type {
   CcdAlphaType,
@@ -49,7 +52,6 @@ import {
   generateDoeRuns,
   mapPaletteColor,
   normalQuantile,
-  parseDoeCsv,
   predictResponseValue,
   promoteScreeningToRsm,
   toLegacyDoeData,
@@ -261,9 +263,8 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
   const [activeRespId, setActiveRespId] = useState<string>(activeStudy.responses[0]?.id || 'r1');
   const [sortBy, setSortBy] = useState<'std' | 'run'>('std');
   const [showCoded, setShowCoded] = useState(false);
-  const [csvText, setCsvText] = useState('');
   const [showCsvModal, setShowCsvModal] = useState(false);
-  const [csvNotice, setCsvNotice] = useState<string | null>(null);
+  const [infoTipsOn, setInfoTipsOn] = useState(true);
   const [palette, setPalette] = useState<DoeColorPalette>('VIRIDIS');
   const [xFactor, setXFactor] = useState<string>(activeStudy.factors[0]?.code || 'A');
   const [yFactor, setYFactor] = useState<string>(activeStudy.factors[1]?.code || 'B');
@@ -485,34 +486,6 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
     URL.revokeObjectURL(url);
   };
 
-  const handleImportCsv = () => {
-    const parsed = parseDoeCsv(csvText);
-    if (!parsed.rows.length) {
-      setCsvNotice('No valid numeric rows found. Include a header row + comma/tab-separated numbers.');
-      return;
-    }
-    updateStudy((s) => {
-      const nextRuns = s.runs.map((r, i) => {
-        const vals = parsed.rows[i];
-        if (!vals) return r;
-        const nextResp = { ...r.responses };
-        // Map last M columns to responses
-        const offset = Math.max(0, vals.length - s.responses.length);
-        s.responses.forEach((res, j) => {
-          const v = vals[offset + j];
-          if (Number.isFinite(v)) nextResp[res.id] = v;
-        });
-        return { ...r, responses: nextResp };
-      });
-      return { ...s, runs: nextRuns };
-    });
-    setCsvNotice(`Imported ${parsed.rows.length} rows into response columns.`);
-    setTimeout(() => {
-      setShowCsvModal(false);
-      setCsvNotice(null);
-    }, 900);
-  };
-
   const sortedRuns = useMemo(() => {
     const copy = [...activeStudy.runs];
     copy.sort((a, b) => (sortBy === 'std' ? a.stdOrder - b.stdOrder : a.runOrder - b.runOrder));
@@ -604,6 +577,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
       data-module="07"
       className="min-h-screen bg-[#070B0F] text-slate-100 p-4 md:p-5 space-y-4 font-sans"
     >
+      <M7InfoHoverLayer enabled={infoTipsOn} />
       {/* Top Header & Study Switcher */}
       <div className="bg-[#0C131A] border border-slate-800 rounded-xl p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -626,6 +600,18 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
 
           <div className="flex flex-wrap items-center gap-2">
             <button
+              onClick={() => setInfoTipsOn((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 transition ${
+                infoTipsOn
+                  ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
+                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-400'
+              }`}
+              title="Toggle floating textbook formula & workflow info box on hover"
+            >
+              <Info className="w-3.5 h-3.5" /> Info Tips: {infoTipsOn ? 'ON' : 'OFF'}
+            </button>
+            <button
+              data-m7-info="btn_export_csv"
               onClick={handleExportCsv}
               className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs flex items-center gap-1.5"
               title="Download run sheet as RFC-4180 CSV"
@@ -633,13 +619,15 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
               <Download className="w-3.5 h-3.5 text-slate-300" /> Export CSV
             </button>
             <button
+              data-m7-info="btn_import"
               onClick={() => setShowCsvModal(true)}
               className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs flex items-center gap-1.5"
-              title="Paste experimental response columns from CSV or Excel"
+              title="Universal DoE Data Import & Reproducible Script Exporter"
             >
-              <Upload className="w-3.5 h-3.5 text-amber-400" /> Import CSV
+              <Upload className="w-3.5 h-3.5 text-amber-400" /> Import / Scripts
             </button>
             <button
+              data-m7-info="btn_lock"
               onClick={toggleLock}
               className={`px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 ${
                 assessment.locked_doe_id === activeStudy.doe_id
@@ -732,19 +720,19 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
             </div>
             <div className="grid grid-cols-4 gap-2 font-mono">
               {[
-                { k: 'R²', v: activeAnalysis ? fmt(activeAnalysis.r2, 3) : '—', tip: 'Coefficient of determination (variance explained)' },
-                { k: 'Adj R²', v: activeAnalysis ? fmt(activeAnalysis.adjR2, 3) : '—', tip: 'Degrees-of-freedom adjusted R²' },
-                { k: 'Pred R²', v: activeAnalysis ? fmt(activeAnalysis.predR2, 3) : '—', tip: 'Leave-one-out PRESS predictive R² (target within 0.20 of Adj R²)' },
-                { k: 'Adeq P.', v: activeAnalysis ? fmt(activeAnalysis.adeqPrecision, 1) : '—', tip: 'Signal-to-noise ratio (> 4.0 desirable)' },
-                { k: 'AICc', v: activeAnalysis ? fmt(activeAnalysis.aicc, 1) : '—', tip: 'Corrected Akaike Information Criterion (lower is better)' },
-                { k: 'LOF p', v: activeAnalysis?.lofP != null ? fmt(activeAnalysis.lofP, 3) : '—', tip: 'Lack-of-Fit p-value (> 0.05 desired = non-significant)' },
-                { k: 'Opt. D', v: topSol ? fmt(topSol.overallDesirability, 3) : '—', tip: 'Peak Derringer–Suich overall desirability (0–1)' },
-                { k: 'POE %', v: topSol?.poeScorePct != null ? `${topSol.poeScorePct}%` : '—', tip: 'Propagation of Error robustness score under ±5% factor jitter' },
+                { k: 'R²', info: 'kpi_r2', v: activeAnalysis ? fmt(activeAnalysis.r2, 3) : '—', tip: 'Coefficient of determination (variance explained)' },
+                { k: 'Adj R²', info: 'kpi_adj_r2', v: activeAnalysis ? fmt(activeAnalysis.adjR2, 3) : '—', tip: 'Degrees-of-freedom adjusted R²' },
+                { k: 'Pred R²', info: 'kpi_pred_r2', v: activeAnalysis ? fmt(activeAnalysis.predR2, 3) : '—', tip: 'Leave-one-out PRESS predictive R² (target within 0.20 of Adj R²)' },
+                { k: 'Adeq P.', info: 'kpi_adeq', v: activeAnalysis ? fmt(activeAnalysis.adeqPrecision, 1) : '—', tip: 'Signal-to-noise ratio (> 4.0 desirable)' },
+                { k: 'AICc', info: 'kpi_aicc', v: activeAnalysis ? fmt(activeAnalysis.aicc, 1) : '—', tip: 'Corrected Akaike Information Criterion (lower is better)' },
+                { k: 'LOF p', info: 'kpi_lof', v: activeAnalysis?.lofP != null ? fmt(activeAnalysis.lofP, 3) : '—', tip: 'Lack-of-Fit p-value (> 0.05 desired = non-significant)' },
+                { k: 'Opt. D', info: 'kpi_desirability', v: topSol ? fmt(topSol.overallDesirability, 3) : '—', tip: 'Peak Derringer–Suich overall desirability (0–1)' },
+                { k: 'POE %', info: 'kpi_poe', v: topSol?.poeScorePct != null ? `${topSol.poeScorePct}%` : '—', tip: 'Propagation of Error robustness score under ±5% factor jitter' },
               ].map((m) => (
                 <div
                   key={m.k}
-                  title={m.tip}
-                  className="bg-[#071D22] border border-cyan-900/50 rounded-lg px-2 py-1.5 text-center"
+                  data-m7-info={m.info}
+                  className="bg-[#071D22] border border-cyan-900/50 hover:border-cyan-500/70 rounded-lg px-2 py-1.5 text-center cursor-help transition"
                 >
                   <div className="text-[9px] text-cyan-400/80">{m.k}</div>
                   <div className="text-xs font-semibold text-amber-200">{m.v}</div>
@@ -764,13 +752,14 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
           <div className="bg-[#0C131A] border border-slate-800 rounded-xl overflow-hidden">
             <div className="grid grid-cols-4 border-b border-slate-800 bg-slate-950/60">
               {([
-                [1, '1. Define'],
-                [2, '2. Design'],
-                [3, '3. Eval'],
-                [4, '4. Runs'],
-              ] as Array<[LeftStep, string]>).map(([step, label]) => (
+                [1, '1. Define', 'step_define'],
+                [2, '2. Design', 'step_design'],
+                [3, '3. Eval', 'step_eval'],
+                [4, '4. Runs', 'step_runs'],
+              ] as Array<[LeftStep, string, string]>).map(([step, label, info]) => (
                 <button
                   key={step}
+                  data-m7-info={info}
                   onClick={() => setLeftStep(step)}
                   className={`py-2.5 text-[11px] font-mono font-medium transition border-b-2 ${
                     leftStep === step
@@ -1435,6 +1424,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
             ] as Array<[RightTab, string, React.FC<{ className?: string }>]>).map(([id, label, Icon]) => (
               <button
                 key={id}
+                data-m7-info={`tab_${id}`}
                 onClick={() => setRightTab(id)}
                 className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono flex items-center gap-1.5 border transition ${
                   rightTab === id
@@ -3417,38 +3407,45 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
         </div>
       </div>
 
-      {/* CSV Import Modal */}
+      {/* Safe Universal DoE Data Import & Reproducible Script Exporter */}
       {showCsvModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="bg-[#0C131A] border border-slate-700 rounded-xl p-4 w-full max-w-lg space-y-3">
-            <h3 className="text-sm font-mono text-amber-300">Import Response Data (CSV / TSV)</h3>
-            <p className="text-xs text-slate-400">
-              Paste a header row followed by numeric rows. The rightmost {activeStudy.responses.length} columns map into your responses in order.
-            </p>
-            <textarea
-              rows={7}
-              value={csvText}
-              onChange={(e) => setCsvText(e.target.value)}
-              placeholder="EntrapmentEff,ParticleSize&#10;88.4,142.1&#10;91.2,128.5"
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs font-mono"
-            />
-            {csvNotice && <div className="text-xs text-emerald-300 font-mono">{csvNotice}</div>}
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setShowCsvModal(false)}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleImportCsv}
-                className="px-3 py-1.5 rounded-lg bg-[#F5A623] text-black font-semibold text-xs"
-              >
-                Import Rows
-              </button>
-            </div>
-          </div>
-        </div>
+        <M7UniversalImportModal
+          activeStudy={activeStudy}
+          onClose={() => setShowCsvModal(false)}
+          onImportCsvRows={(rows) => {
+            updateStudy((s) => ({
+              ...s,
+              runs: s.runs.map((r, i) => {
+                const vals = rows[i];
+                if (!vals) return r;
+                const nextResp = { ...r.responses };
+                const offset = Math.max(0, vals.length - s.responses.length);
+                s.responses.forEach((res, j) => {
+                  const v = vals[offset + j];
+                  if (Number.isFinite(v)) nextResp[res.id] = v;
+                });
+                return { ...r, responses: nextResp };
+              }),
+            }));
+          }}
+          onImportJsonStudy={(study) => {
+            const nextId = `DOE-${assessment.studies.length + 1}`;
+            const imported = analyzeFullStudy({
+              ...study,
+              doe_id: nextId,
+              timestamp: new Date().toISOString(),
+              locked_for_downstream: false,
+            });
+            setActiveRespId(imported.responses[0]?.id || 'r1');
+            setXFactor(imported.factors[0]?.code || 'A');
+            setYFactor(imported.factors[1]?.code || 'B');
+            commitAssessment({
+              ...assessment,
+              studies: [...assessment.studies, imported],
+              active_doe_id: imported.doe_id,
+            });
+          }}
+        />
       )}
     </div>
   );
