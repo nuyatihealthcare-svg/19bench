@@ -83,6 +83,54 @@ const ROUTES: Array<{ value: NanoRoute; label: string }> = [
 
 const CARRIERS = Object.keys(CARRIER_META) as NanoCarrierType[];
 
+const ROLE_LABELS: Record<NanoExcipient['role'], string> = {
+  CORE_LIPID: 'Core Lipid',
+  LIQUID_LIPID: 'Liquid Lipid / Oil',
+  POLYMER: 'Polymer',
+  SURFACTANT: 'Surfactant',
+  CO_SURFACTANT: 'Co-Surfactant',
+  SOLVENT: 'Solvent',
+  CRYOPROTECTANT: 'Cryoprotectant',
+  BUFFER: 'Buffer / Vehicle',
+  STEALTH_PEG: 'PEG Stealth',
+  TARGETING_LIGAND: 'Targeting Ligand',
+};
+
+function downloadSvgAsPng(svgId: string, title: string, filename: string) {
+  const el = document.getElementById(svgId);
+  if (!el) return;
+  const clone = el.cloneNode(true) as SVGSVGElement;
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  const vb = clone.viewBox?.baseVal;
+  const w = vb && vb.width > 0 ? vb.width : 360;
+  const h = vb && vb.height > 0 ? vb.height : 190;
+  clone.setAttribute('width', String(w * 2));
+  clone.setAttribute('height', String(h * 2));
+  const xml = new XMLSerializer().serializeToString(clone);
+  const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }));
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = w * 2;
+    canvas.height = h * 2 + 34;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#0F172A';
+      ctx.font = 'bold 18px Arial, sans-serif';
+      ctx.fillText(title, 16, 24);
+      ctx.drawImage(img, 0, 34, w * 2, h * 2);
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = filename;
+      a.click();
+    }
+    URL.revokeObjectURL(url);
+  };
+  img.src = url;
+}
+
 export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) => {
   const assessment = useMemo<Module8Assessment>(() => {
     if (ledger.module8_assessment?.api && ledger.module8_assessment?.variants?.length) {
@@ -102,6 +150,7 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
   const [exLiveLoading, setExLiveLoading] = useState(false);
   const [exLiveMsg, setExLiveMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pendingCarrierSwap, setPendingCarrierSwap] = useState<NanoCarrierType | null>(null);
+  const [showAllCarriers, setShowAllCarriers] = useState(false);
 
   // Formula calculator interactive inputs
   const [cSd, setCSd] = useState(28);
@@ -390,13 +439,6 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={syncFromLedger}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs flex items-center gap-1.5"
-              title="Pull API name, SMILES, MW & solubility from Modules 1 / 2 / 5"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-cyan-300" /> Sync M1/M2/M5
-            </button>
             <button
               onClick={toggleLock}
               className={`px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 ${
@@ -815,6 +857,18 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                   </div>
                 ))}
               </div>
+              <div className="mt-3 pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="font-mono text-[11px] bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5" style={{ color: '#0F172A' }}>
+                  <strong>D₀ = Dose / (Sol × 250 mL)</strong> = {assessment.api.doseMg} / ({assessment.api.solubilityMgMl} × 250) = <strong>{gap.doRatio}</strong> · BCS <strong>Class {gap.bcsClass}</strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab('carrier')}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#F5A623] hover:bg-amber-400 text-black font-semibold text-xs"
+                >
+                  Next Step → 2. Carrier AI &amp; Literature
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -823,8 +877,8 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
       {/* TAB 2: CARRIER AI & LIVE LITERATURE */}
       {tab === 'carrier' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {assessment.recommendations.map((rec, idx) => (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {(showAllCarriers ? assessment.recommendations : assessment.recommendations.slice(0, 3)).map((rec, idx) => (
               <div
                 key={rec.carrier}
                 className={`m7-white-box rounded-xl border p-4 space-y-2.5 ${idx === 0 ? 'border-emerald-500 ring-1 ring-emerald-400' : 'border-slate-300'}`}
@@ -833,13 +887,13 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-sm font-bold flex items-center gap-2">
-                      {idx === 0 && <Sparkles className="w-4 h-4 text-emerald-600" />}
-                      {rec.label}
+                      {idx === 0 && <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />}
+                      <span>#{idx + 1} {rec.label}</span>
                     </div>
                     <div className="text-[11px] text-slate-600">{rec.primaryMethod}</div>
                   </div>
                   <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 font-mono text-xs font-bold shrink-0">
-                    {rec.score}% match
+                    {rec.score}%
                   </span>
                 </div>
                 <p className="text-xs text-slate-700">{rec.rationale}</p>
@@ -860,18 +914,30 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                     onClick={() => createVariantFromCarrier(rec.carrier)}
                     className="px-3 py-1.5 rounded-lg bg-[#F5A623] text-black font-semibold text-xs flex items-center gap-1"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Create Variant (N{assessment.variants.length + 1})
+                    <Plus className="w-3.5 h-3.5" /> Create N{assessment.variants.length + 1}
                   </button>
                   <button
                     onClick={() => void runLiteratureFetch(rec.carrier)}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs flex items-center gap-1"
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white text-xs flex items-center gap-1"
                   >
-                    <BookOpen className="w-3.5 h-3.5" /> Fetch PubMed Evidence
+                    <BookOpen className="w-3.5 h-3.5" /> Literature
                   </button>
                 </div>
               </div>
             ))}
           </div>
+
+          {assessment.recommendations.length > 3 && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllCarriers((v) => !v)}
+                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-mono text-cyan-300"
+              >
+                {showAllCarriers ? 'Hide Alternatives (Show Top 3)' : `Show ${assessment.recommendations.length - 3} More Alternative Carriers`}
+              </button>
+            </div>
+          )}
 
           {/* Live Literature Evidence Panel */}
           <div className="bg-[#0C131A] border border-slate-800 rounded-xl p-4 space-y-3">
@@ -884,7 +950,7 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                   Live open-access citations for <strong>{assessment.api.name}</strong> + recommended nanocarrier.
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => void runLiteratureFetch()}
                   disabled={litLoading}
@@ -892,6 +958,25 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                 >
                   {litLoading ? 'Searching…' : 'Fetch Live References'}
                 </button>
+                {assessment.literature.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const txt = assessment.literature
+                        .map((r, i) => `${i + 1}. ${r.authors} (${r.year}). ${r.title} ${r.journal}. ${r.url}`)
+                        .join('\n\n');
+                      const url = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8;' }));
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `${assessment.api.name.replace(/[^a-zA-Z0-9_-]/g, '_')}_references.txt`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-xs flex items-center gap-1 text-emerald-300"
+                  >
+                    <Download className="w-3 h-3" /> Export Refs
+                  </button>
+                )}
                 <a
                   href={buildScholarSearchUrl(assessment.api.name, topRec?.carrier || activeVariant.carrier)}
                   target="_blank"
@@ -1131,10 +1216,10 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                     <select
                       value={ex.role}
                       onChange={(e) => updateVariant((v) => ({ ...v, excipients: v.excipients.map((x) => (x.id === ex.id ? { ...x, role: e.target.value as NanoExcipient['role'] } : x)) }))}
-                      className="col-span-3 bg-slate-950 border border-slate-800 rounded px-1 py-1 text-[10px] font-mono text-cyan-300"
+                      className="col-span-3 bg-slate-950 border border-slate-800 rounded px-1.5 py-1 text-[10.5px] font-sans text-cyan-200"
                     >
-                      {['CORE_LIPID', 'LIQUID_LIPID', 'POLYMER', 'SURFACTANT', 'CO_SURFACTANT', 'SOLVENT', 'CRYOPROTECTANT', 'BUFFER', 'STEALTH_PEG', 'TARGETING_LIGAND'].map((r) => (
-                        <option key={r} value={r}>{r}</option>
+                      {(Object.keys(ROLE_LABELS) as Array<NanoExcipient['role']>).map((r) => (
+                        <option key={r} value={r}>{ROLE_LABELS[r]}</option>
                       ))}
                     </select>
                     <input
@@ -1165,7 +1250,7 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
             </div>
           </div>
 
-          {/* Right: Simulated CQAs + Optional Verified Wet-Lab Override */}
+          {/* Right: Simulated CQAs + Live Risk Flags + Optional Verified Wet-Lab Override */}
           <div className="xl:col-span-5 space-y-4">
             <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
               <div className="flex justify-between items-center">
@@ -1184,6 +1269,20 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                 <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>Carrier:API</span><strong>{activeVariant.lipidToDrug}:1</strong></div>
                 <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between"><span>Risk Score</span><strong>{activeVariant.riskScore}/100</strong></div>
               </div>
+              {(() => {
+                const flags: string[] = [];
+                if (activeVariant.predictedPdi > 0.3) flags.push(`PDI ${activeVariant.predictedPdi} > 0.30 — adjust surfactant ratio or homogenization.`);
+                if (activeVariant.lipidToDrug < 1 && activeVariant.carrier !== 'NANOCRYSTAL') flags.push(`Carrier:API ratio (${activeVariant.lipidToDrug}:1) < 1 — risk of drug expulsion.`);
+                if (activeVariant.solidsPct > 8) flags.push(`High solids loading (${activeVariant.solidsPct}%) — viscosity & aggregation risk.`);
+                if (activeVariant.blendHlb < 6 && activeVariant.carrier === 'NANOEMULSION') flags.push(`Low HLB_mix (${activeVariant.blendHlb}) for O/W nanoemulsion (target ~10–15).`);
+                if (activeVariant.predictedSizeNm > 250 && activeVariant.route === 'IV_PARENTERAL') flags.push(`Size ${activeVariant.predictedSizeNm} nm exceeds typical IV limit (<220 nm).`);
+                if (!flags.length) return null;
+                return (
+                  <div className="text-[11px] rounded-lg border border-amber-400 bg-amber-50 text-amber-950 px-3 py-2 space-y-0.5">
+                    {flags.map((fl, i) => <div key={i}>⚠ {fl}</div>)}
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="bg-[#0C131A] border border-slate-800 rounded-xl p-4 space-y-2.5">
@@ -1191,24 +1290,35 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                 <h3 className="text-xs font-mono uppercase text-emerald-300">Verified Wet-Lab Measurements (Optional)</h3>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
-                {[
-                  { label: 'Measured EE%', k: 'wetLabEePct' as const },
-                  { label: 'Measured Size (nm)', k: 'wetLabSizeNm' as const },
-                  { label: 'Measured PDI', k: 'wetLabPdi' as const },
-                  { label: 'Measured Zeta (mV)', k: 'wetLabZetaMv' as const },
-                ].map((f) => (
-                  <div key={f.k}>
-                    <label className="text-[10px] font-mono text-slate-400 block mb-0.5">{f.label}</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={activeVariant[f.k] ?? ''}
-                      placeholder="Enter lab value"
-                      onChange={(e) => updateVariant((v) => ({ ...v, [f.k]: e.target.value === '' ? undefined : Number(e.target.value) }))}
-                      className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 font-mono text-emerald-300"
-                    />
-                  </div>
-                ))}
+                {([
+                  { label: 'Measured EE%', k: 'wetLabEePct' as const, sim: activeVariant.predictedEePct },
+                  { label: 'Measured Size (nm)', k: 'wetLabSizeNm' as const, sim: activeVariant.predictedSizeNm },
+                  { label: 'Measured PDI', k: 'wetLabPdi' as const, sim: activeVariant.predictedPdi },
+                  { label: 'Measured Zeta (mV)', k: 'wetLabZetaMv' as const, sim: activeVariant.predictedZetaMv },
+                ]).map((f) => {
+                  const obs = activeVariant[f.k];
+                  const errPct = obs != null && Math.abs(obs) > 1e-6 ? (((obs - f.sim) / Math.abs(obs)) * 100) : null;
+                  return (
+                    <div key={f.k}>
+                      <div className="flex items-center justify-between mb-0.5">
+                        <label className="text-[10px] font-mono text-slate-400">{f.label}</label>
+                        {errPct != null && (
+                          <span className={`text-[9.5px] font-mono px-1 rounded ${Math.abs(errPct) <= 15 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                            {errPct >= 0 ? '+' : ''}{errPct.toFixed(1)}% vs sim
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        type="number"
+                        step="any"
+                        value={obs ?? ''}
+                        placeholder="Enter lab value"
+                        onChange={(e) => updateVariant((v) => ({ ...v, [f.k]: e.target.value === '' ? undefined : Number(e.target.value) }))}
+                        className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 font-mono text-emerald-300"
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -1224,7 +1334,7 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                 <Atom className="w-4 h-4 text-sky-600" /> 3D {CARRIER_META[activeVariant.carrier].label} ({activeVariant.id})
               </h3>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 border border-slate-300">
-                {activeVariant.predictedSizeNm} nm · EE {activeVariant.predictedEePct}%
+                {activeVariant.wetLabSizeNm ?? activeVariant.predictedSizeNm} nm · EE {activeVariant.wetLabEePct ?? activeVariant.predictedEePct}%{activeVariant.wetLabEePct != null || activeVariant.wetLabSizeNm != null ? ' *lab' : ''}
               </span>
             </div>
             <NanoCarrier3D variant={activeVariant} />
@@ -1233,10 +1343,19 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
           <div className="lg:col-span-6 space-y-4">
             {/* Simulated Release Curve */}
             <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <h3 className="text-sm font-bold flex items-center gap-1.5">
-                <Activity className="w-4 h-4 text-emerald-600" /> Simulated 24 h Release Profile Comparison
-              </h3>
-              <svg viewBox="0 0 360 190" className="w-full h-48 bg-white">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold flex items-center gap-1.5">
+                  <Activity className="w-4 h-4 text-emerald-600" /> Simulated 24 h Release Profile Comparison
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => downloadSvgAsPng('m8-release-svg', `${assessment.api.name} — 24h Release Comparison`, `${activeVariant.id}_release_profile.png`)}
+                  className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-700 text-white text-[10px] font-mono flex items-center gap-1 shrink-0"
+                >
+                  <Download className="w-3 h-3" /> PNG
+                </button>
+              </div>
+              <svg id="m8-release-svg" viewBox="0 0 360 190" className="w-full h-48 bg-white">
                 <rect x="40" y="12" width="302" height="142" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
                 {[0, 25, 50, 75, 100].map((yVal) => {
                   const yy = 154 - (yVal / 100) * 142;
@@ -1274,8 +1393,8 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
               </div>
             </div>
 
-            {/* Variant Comparison Table */}
-            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+            {/* Variant Comparison Table + Plain-English Winner Summary */}
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
               <h3 className="text-sm font-bold flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-sky-600" /> Side-by-Side Variant Comparison
               </h3>
@@ -1297,9 +1416,9 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                       <tr key={v.id} className={`border-t border-slate-200 ${v.id === activeVariant.id ? 'bg-sky-50 font-semibold' : ''}`}>
                         <td className="px-2 py-1">{v.id}</td>
                         <td className="px-2 py-1">{CARRIER_META[v.carrier].short}</td>
-                        <td className="px-1.5 py-1 text-right">{v.predictedSizeNm}</td>
-                        <td className="px-1.5 py-1 text-right">{v.predictedPdi}</td>
-                        <td className="px-1.5 py-1 text-right">{v.predictedEePct}%</td>
+                        <td className="px-1.5 py-1 text-right">{v.wetLabSizeNm ?? v.predictedSizeNm}{v.wetLabSizeNm != null ? '*' : ''}</td>
+                        <td className="px-1.5 py-1 text-right">{v.wetLabPdi ?? v.predictedPdi}{v.wetLabPdi != null ? '*' : ''}</td>
+                        <td className="px-1.5 py-1 text-right">{v.wetLabEePct ?? v.predictedEePct}%{v.wetLabEePct != null ? '*' : ''}</td>
                         <td className="px-1.5 py-1 text-right">{v.predictedDlPct}%</td>
                         <td className="px-1.5 py-1 text-right">{v.riskScore}</td>
                       </tr>
@@ -1307,6 +1426,18 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                   </tbody>
                 </table>
               </div>
+              {(() => {
+                const bestRisk = [...assessment.variants].sort((a, b) => a.riskScore - b.riskScore)[0];
+                const bestEe = [...assessment.variants].sort((a, b) => (b.wetLabEePct ?? b.predictedEePct) - (a.wetLabEePct ?? a.predictedEePct))[0];
+                const smallest = [...assessment.variants].sort((a, b) => (a.wetLabSizeNm ?? a.predictedSizeNm) - (b.wetLabSizeNm ?? b.predictedSizeNm))[0];
+                return (
+                  <div className="text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 leading-relaxed" style={{ color: '#0F172A' }}>
+                    <strong>Comparison Conclusion:</strong>{' '}
+                    Lowest formulation risk is <strong>{bestRisk.id} ({bestRisk.riskScore}/100)</strong>, highest entrapment efficiency is <strong>{bestEe.id} ({bestEe.wetLabEePct ?? bestEe.predictedEePct}%)</strong>, and smallest particle size is <strong>{smallest.id} ({smallest.wetLabSizeNm ?? smallest.predictedSizeNm} nm)</strong>.
+                    {assessment.variants.some((v) => v.wetLabEePct != null || v.wetLabSizeNm != null || v.wetLabPdi != null) && ' Values marked * are verified wet-lab measurements.'}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -1315,6 +1446,33 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
       {/* TAB 5: FORMULA & CQA EVALUATION CALCULATOR */}
       {tab === 'formulas' && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0C131A] border border-slate-800 rounded-xl px-4 py-2.5 text-xs">
+            <span className="text-slate-300">
+              Interactive Nanotechnology Formula Calculators — pull live values from your active formulation variant to skip manual re-typing.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const carrierMass = activeVariant.excipients
+                  .filter((e) => e.role === 'CORE_LIPID' || e.role === 'LIQUID_LIPID' || e.role === 'POLYMER')
+                  .reduce((s, e) => s + e.massMg, 0);
+                const meanSize = activeVariant.wetLabSizeNm ?? activeVariant.predictedSizeNm;
+                const pdi = activeVariant.wetLabPdi ?? activeVariant.predictedPdi;
+                const ee = activeVariant.wetLabEePct ?? activeVariant.predictedEePct;
+                setCMean(Number(meanSize.toFixed(1)));
+                setCSd(Number((Math.sqrt(Math.max(0.001, pdi)) * meanSize).toFixed(1)));
+                setCWTotal(activeVariant.apiMassMg);
+                setCWFree(Number(((activeVariant.apiMassMg * (100 - ee)) / 100).toFixed(2)));
+                setCWCarrier(Number(carrierMass.toFixed(1)));
+                setCWRec(Number((((activeVariant.apiMassMg + carrierMass) * activeVariant.predictedYieldPct) / 100).toFixed(1)));
+                setCF2Ref(activeVariant.releaseProfile.map((p) => p.pct).join(','));
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#F5A623] hover:bg-amber-400 text-black font-semibold text-xs flex items-center gap-1.5 shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Load from {activeVariant.id} ({CARRIER_META[activeVariant.carrier].short})
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {/* 1. Particle / PDI / SSA / A:V */}
             <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
@@ -1362,15 +1520,21 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
               </div>
             </div>
 
-            {/* 4. Similarity Factor f2 */}
+            {/* 4. Similarity Factor f2 + Release Kinetics Reference */}
             <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2 md:col-span-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <h3 className="text-xs font-bold uppercase text-indigo-800">Release Similarity Factor (f₂)</h3>
+              <h3 className="text-xs font-bold uppercase text-indigo-800">Release Similarity Factor (f₂) &amp; Kinetic Models</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
                 <label>Reference R_t (%)<input value={cF2Ref} onChange={(e) => setCF2Ref(e.target.value)} className="w-full border border-slate-300 rounded px-2 py-1" /></label>
                 <label>Test T_t (%)<input value={cF2Test} onChange={(e) => setCF2Test(e.target.value)} className="w-full border border-slate-300 rounded px-2 py-1" /></label>
               </div>
               <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2">
                 f₂ = <strong>{f2Val.toFixed(2)}</strong> · {f2Val >= 50 ? '✅ Similar release profiles (f₂ ≥ 50)' : '⚠️ Dissimilar profiles (f₂ < 50)'}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px] font-mono">
+                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>Zero-Order</strong><div className="text-slate-600">Qₜ = Q₀ + K₀t</div></div>
+                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>First-Order</strong><div className="text-slate-600">ln Qₜ = ln Q₀ + K₁t</div></div>
+                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>Higuchi</strong><div className="text-slate-600">Qₜ = K_H · √t</div></div>
+                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>Korsmeyer–Peppas</strong><div className="text-slate-600">Mₜ/M∞ = K · tⁿ</div></div>
               </div>
             </div>
 
@@ -1430,7 +1594,16 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
       )}
 
       {/* TAB 6: COMMERCIAL SCALE-UP & BMR */}
-      {tab === 'scaleup' && (
+      {tab === 'scaleup' && (() => {
+        const totalNonSolvent1x = activeVariant.apiMassMg + activeVariant.excipients.filter((e) => e.role !== 'SOLVENT' && e.role !== 'BUFFER').reduce((s, e) => s + e.massMg, 0);
+        const recoveredMass = totalNonSolvent1x * scaleMult * (1 + activeVariant.overagePct / 100) * (activeVariant.predictedYieldPct / 100);
+        const targetDoses = assessment.api.doseMg > 0 ? Math.floor((activeVariant.apiMassMg * scaleMult * (activeVariant.predictedYieldPct / 100)) / assessment.api.doseMg) : 0;
+        const equipNote = scaleMult === 1
+          ? 'Lab Bench (1×): Magnetic stirrer + probe sonicator / extrusion syringe (20–100 mL).'
+          : scaleMult === 10
+            ? 'Pilot Scale (10×): Rotor–stator homogenizer + bench HPH (500–800 bar) / TFF cartridge.'
+            : 'Commercial / GMP Scale: Continuous microfluidic mixer or inline industrial HPH + automated SIP/CIP & 0.22 µm sterile filtration.';
+        return (
         <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-4" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1453,6 +1626,21 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
               >
                 <Download className="w-3.5 h-3.5" /> Export BMR (.csv)
               </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs font-mono">
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+              <div className="text-[10px] text-slate-500 uppercase">Expected Recovered Mass</div>
+              <div className="text-sm font-bold text-slate-900">{formatScaledMass(recoveredMass)} ({activeVariant.predictedYieldPct}% yield)</div>
+            </div>
+            <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+              <div className="text-[10px] text-emerald-700 uppercase">Est. Doses Produced</div>
+              <div className="text-sm font-bold text-emerald-900">{targetDoses.toLocaleString()} doses (@ {assessment.api.doseMg} mg)</div>
+            </div>
+            <div className="bg-sky-50 border border-sky-200 rounded-lg p-2.5 font-sans">
+              <div className="text-[10px] font-mono text-sky-700 uppercase">Equipment Tier</div>
+              <div className="text-[11px] text-slate-800 mt-0.5">{equipNote}</div>
             </div>
           </div>
 
@@ -1480,7 +1668,7 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                 {activeVariant.excipients.map((e) => (
                   <tr key={e.id} className="border-t border-slate-200">
                     <td className="px-2.5 py-1.5">{e.name}</td>
-                    <td className="px-2 py-1.5 text-[10.5px]">{e.role}</td>
+                    <td className="px-2 py-1.5 font-sans text-[11px]">{ROLE_LABELS[e.role]}</td>
                     <td className="px-2 py-1.5 text-right">{formatScaledMass(e.massMg)}</td>
                     <td className="px-2 py-1.5 text-right">{formatScaledMass(e.massMg * 10)}</td>
                     <td className="px-2 py-1.5 text-right">{formatScaledMass(e.massMg * scaleMult * (1 + activeVariant.overagePct / 100))}</td>
@@ -1489,7 +1677,7 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                 ))}
                 <tr className="border-t border-slate-200 bg-sky-50">
                   <td className="px-2.5 py-1.5 font-semibold">Aqueous Vehicle / Buffer</td>
-                  <td className="px-2 py-1.5">VEHICLE</td>
+                  <td className="px-2 py-1.5 font-sans text-[11px]">Vehicle</td>
                   <td className="px-2 py-1.5 text-right">{formatScaledVol(activeVariant.aqueousVolumeMl)}</td>
                   <td className="px-2 py-1.5 text-right">{formatScaledVol(activeVariant.aqueousVolumeMl * 10)}</td>
                   <td className="px-2 py-1.5 text-right font-semibold">{formatScaledVol(activeVariant.aqueousVolumeMl * scaleMult)}</td>
@@ -1499,7 +1687,8 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
             </table>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

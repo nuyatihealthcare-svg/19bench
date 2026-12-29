@@ -28,7 +28,7 @@ export const NanoCarrier3D: React.FC<Props> = ({ variant }) => {
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
     camera.position.set(0, 0.4, 5.2);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     el.innerHTML = '';
@@ -200,19 +200,37 @@ export const NanoCarrier3D: React.FC<Props> = ({ variant }) => {
     };
   }, [variant.carrier, variant.predictedSizeNm, variant.predictedDlPct, variant.pegylated, variant.targeted]);
 
+  const downloadSnapshot = () => {
+    const canvas = containerRef.current?.querySelector('canvas');
+    if (!canvas) return;
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `${variant.id}_${variant.carrier}_3D_carrier.png`;
+    a.click();
+  };
+
   return (
     <div className="space-y-2">
       <div
         ref={containerRef}
         className="w-full h-[340px] rounded-xl overflow-hidden border border-slate-300 bg-white shadow-inner"
       />
-      <div className="flex flex-wrap items-center justify-center gap-3 text-[10.5px] font-mono text-slate-700">
-        <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" /> API Payload</span>
-        <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block" /> Surfactant Corona</span>
-        <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: CARRIER_META[variant.carrier].color }} /> Core / Matrix</span>
-        {variant.pegylated && <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" /> PEG Stealth</span>}
-        {variant.targeted && <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-rose-600 inline-block" /> Targeting Ligand</span>}
-        <span className="text-slate-500">· Drag to rotate 360°</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono text-slate-700">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" /> API Payload</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block" /> Surfactant Corona</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: CARRIER_META[variant.carrier].color }} /> Core / Matrix</span>
+          {variant.pegylated && <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" /> PEG Stealth</span>}
+          {variant.targeted && <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-rose-600 inline-block" /> Targeting Ligand</span>}
+          <span className="text-slate-500">· Drag to rotate</span>
+        </div>
+        <button
+          type="button"
+          onClick={downloadSnapshot}
+          className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-700 text-white text-[10px] font-mono shrink-0"
+        >
+          Snapshot PNG
+        </button>
       </div>
     </div>
   );
