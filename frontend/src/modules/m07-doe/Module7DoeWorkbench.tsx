@@ -1505,6 +1505,29 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                         </tbody>
                       </table>
                     </div>
+                    {(() => {
+                      const rec = activeAnalysis.fitSummary.find((r) => r.recommended) || activeAnalysis.fitSummary[activeAnalysis.fitSummary.length - 1];
+                      const rName = activeResponse?.name || 'your response';
+                      const rUnit = activeResponse?.unit || '';
+                      const lofOk = rec?.lofPValue == null || rec.lofPValue >= 0.05;
+                      const gapOk = rec ? Math.abs(rec.adjR2 - rec.predR2) <= 0.2 : true;
+                      return (
+                        <div
+                          className="mt-2.5 m7-white-box border border-slate-300 rounded-lg px-3 py-2.5 text-[11.5px] leading-relaxed"
+                          style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                        >
+                          <strong>Summary & Conclusion (Fit Summary):</strong>{' '}
+                          This table compares simple straight-line models (<strong>Linear</strong>) against interaction (<strong>2FI</strong>) and curved models (<strong>Quadratic</strong>) to find the best mathematical shape for <strong>{rName} ({rUnit})</strong>.{' '}
+                          The best choice right now is the <strong>{rec?.label || activeResponse?.selectedModel}</strong> model because it balances high accuracy (<strong>Adjusted R² = {fmt(rec?.adjR2, 4)}</strong>) with strong prediction power on unseen batches (<strong>Predicted R² = {fmt(rec?.predR2, 4)}</strong>) and a low complexity penalty (<strong>AICc = {fmt(rec?.aicc, 1)}</strong>).{' '}
+                          {lofOk
+                            ? 'Its Lack of Fit is not significant (good!), meaning any remaining mismatch is just normal lab noise.'
+                            : 'Its Lack of Fit p-value is below 0.05, meaning the curve still misses a pattern in the data—try checking outliers or switching model order.'}{' '}
+                          {gapOk
+                            ? 'Conclusion: Adjusted R² and Predicted R² agree within 0.20, so this model is reliable and not overfitted.'
+                            : 'Conclusion: Adjusted R² and Predicted R² differ by more than 0.20—try removing weak terms with Auto-Reduce in the ANOVA tab.'}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Right: Sequential Model Sum of Squares [Type I] */}
@@ -1544,9 +1567,24 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                         </tbody>
                       </table>
                     </div>
-                    <div className="mt-2.5 text-[11px] bg-sky-50 border border-sky-200 text-slate-700 rounded px-2.5 py-1.5">
-                      Select the highest-order polynomial where the additional terms are significant (<strong>p &lt; 0.05</strong>) and the model is not aliased.
-                    </div>
+                    {(() => {
+                      const seqRows = (activeAnalysis.sequentialSs || []).filter((r) => r.pValue != null);
+                      const sugRow = seqRows.find((r) => r.note === 'Suggested') || seqRows.filter((r) => (r.pValue ?? 1) < 0.05 && r.note !== 'Aliased').slice(-1)[0];
+                      const rName = activeResponse?.name || 'your response';
+                      return (
+                        <div
+                          className="mt-2.5 m7-white-box border border-slate-300 rounded-lg px-3 py-2.5 text-[11.5px] leading-relaxed"
+                          style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                        >
+                          <strong>Summary & Conclusion (Sequential Model SS):</strong>{' '}
+                          In plain English, this table works like climbing stairs—each row tests whether adding a more complex layer of math (first main factor lines, then factor interactions like AB, then curves like A²) actually explains meaningfully more change in <strong>{rName}</strong> than just random noise.{' '}
+                          {sugRow
+                            ? `The winning step is "${sugRow.source}" (F = ${fmt(sugRow.fValue, 2)}, p = ${fmt(sugRow.pValue, 4)}), which means adding those extra terms genuinely improved the model without hitting an aliased (unsolvable) trap.`
+                            : 'None of the extra polynomial steps crossed the p < 0.05 threshold strongly—your data may follow a very flat or noisy trend, so check your factor ranges and lab replicates.'}{' '}
+                          Conclusion: always pick the highest-order non-aliased model that meaningfully lowers error (small p-value), and avoid unnecessary extra terms.
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -1690,17 +1728,39 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                         </tbody>
                       </table>
                     </div>
-                    <div className="bg-sky-50 border border-sky-200 rounded p-2.5 text-[11px] text-slate-700 leading-relaxed space-y-1">
-                      <div>
-                        The <strong>Model F-value of {activeAnalysis.modelF ?? '—'}</strong> implies the model is{' '}
-                        <strong>{activeAnalysis.modelP != null && activeAnalysis.modelP < 0.05 ? 'significant' : 'not significant'}</strong> relative to the noise
-                        {activeAnalysis.modelP != null ? ` (p = ${activeAnalysis.modelP.toFixed(4)}).` : '.'}
-                      </div>
-                      <div>
-                        P-values <strong>&lt; 0.0500</strong> indicate significant model terms:{' '}
-                        <strong>{activeAnalysis.effects.filter((e) => e.selected).map((e) => e.term).join(', ') || 'None'}</strong>.
-                      </div>
-                    </div>
+                    {(() => {
+                      const rName = activeResponse?.name || 'your response';
+                      const rUnit = activeResponse?.unit || '';
+                      const sigTerms = activeAnalysis.effects.filter((e) => e.selected).map((e) => {
+                        const fDef = activeStudy.factors.find((f) => f.code === e.term);
+                        return fDef ? `${e.term} (${fDef.name})` : e.term;
+                      });
+                      const weakTerms = activeAnalysis.effects.filter((e) => e.pValue > 0.10).map((e) => e.term);
+                      const isSig = activeAnalysis.modelP != null && activeAnalysis.modelP < 0.05;
+                      const lofOk = activeAnalysis.lofP == null || activeAnalysis.lofP >= 0.05;
+                      return (
+                        <div
+                          className="m7-white-box border border-slate-300 rounded-lg p-3 text-[11.5px] leading-relaxed"
+                          style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                        >
+                          <strong>Summary & Conclusion (ANOVA):</strong>{' '}
+                          ANOVA tests whether your experimental changes in <strong>{rName} ({rUnit})</strong> are truly caused by your factors or just lucky/unlucky lab noise.{' '}
+                          With a <strong>Model F-value of {activeAnalysis.modelF ?? '—'}</strong> (<strong>p = {activeAnalysis.modelP != null ? activeAnalysis.modelP.toFixed(4) : '—'}</strong>), the overall model is{' '}
+                          <strong>{isSig ? 'statistically significant (real effect!)' : 'not statistically significant yet'}</strong>.{' '}
+                          {sigTerms.length > 0
+                            ? `The factors that genuinely drive ${rName} are: ${sigTerms.join(', ')}. `
+                            : `No individual term passed p < 0.05 strongly. `}
+                          {activeAnalysis.lofP != null && (
+                            lofOk
+                              ? `Lack of Fit is non-significant (p = ${activeAnalysis.lofP.toFixed(4)}), which is great—it means the model fits the real data closely. `
+                              : `Lack of Fit is significant (p = ${activeAnalysis.lofP.toFixed(4)}), meaning some real trend is still uncaptured; check outliers or curvature. `
+                          )}
+                          {weakTerms.length > 0
+                            ? `Conclusion: consider clicking "Auto-Reduce (p > 0.10)" to trim weak terms (${weakTerms.join(', ')}) and make predictions even cleaner.`
+                            : 'Conclusion: all active terms contribute meaningfully—you are ready to check diagnostics and optimize.'}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Right: Fit Statistics Card + Coefficients with Real VIF */}
@@ -1717,19 +1777,34 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                         <div className="flex justify-between"><span>PRESS</span><strong>{fmt(activeAnalysis.press, 1)}</strong></div>
                         <div className="flex justify-between"><span>Adeq Precision</span><strong>{fmt(activeAnalysis.adeqPrecision, 2)}</strong></div>
                       </div>
-                      <div className="bg-sky-50 border border-sky-200 rounded p-2 text-[11px] text-slate-700 space-y-0.5">
-                        {activeAnalysis.predR2 < 0 && (
-                          <div>• A negative <strong>Predicted R²</strong> implies the overall mean may predict better than the current model.</div>
-                        )}
-                        <div>
-                          • <strong>Adeq Precision ({fmt(activeAnalysis.adeqPrecision, 2)})</strong> measures signal-to-noise; ratio{' '}
-                          <strong>{activeAnalysis.adeqPrecision >= 4 ? '≥ 4 is desirable' : '< 4 indicates weak signal'}</strong>.
-                        </div>
-                      </div>
+                      {(() => {
+                        const rName = activeResponse?.name || 'your response';
+                        const r2Pct = (activeAnalysis.r2 * 100).toFixed(1);
+                        const gap = Math.abs(activeAnalysis.adjR2 - activeAnalysis.predR2);
+                        const gapOk = activeAnalysis.predR2 >= 0 && gap <= 0.2;
+                        const adeqOk = activeAnalysis.adeqPrecision >= 4;
+                        return (
+                          <div
+                            className="m7-white-box border border-slate-300 rounded-lg p-3 text-[11.5px] leading-relaxed"
+                            style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                          >
+                            <strong>Summary & Conclusion (Fit Statistics):</strong>{' '}
+                            Think of this box as your model's accuracy scorecard. Your equation explains <strong>{r2Pct}%</strong> of the total change measured in <strong>{rName}</strong> (<strong>R² = {fmt(activeAnalysis.r2, 4)}</strong>).{' '}
+                            {activeAnalysis.predR2 < 0
+                              ? `However, Predicted R² is negative (${fmt(activeAnalysis.predR2, 4)}), which means a simple average would predict new batches better than this model—try removing weak terms or checking outliers. `
+                              : gapOk
+                                ? `Adjusted R² (${fmt(activeAnalysis.adjR2, 4)}) and Predicted R² (${fmt(activeAnalysis.predR2, 4)}) are in strong agreement (gap = ${gap.toFixed(3)} ≤ 0.20), proving the model predicts new batches accurately without overfitting. `
+                                : `Adjusted R² (${fmt(activeAnalysis.adjR2, 4)}) and Predicted R² (${fmt(activeAnalysis.predR2, 4)}) differ by ${gap.toFixed(3)} (> 0.20), hinting at extra noise or unnecessary terms. `}
+                            Your noise level relative to the average (<strong>C.V. %</strong>) is <strong>{fmt(activeAnalysis.cvPct, 2)}%</strong>, and your signal-to-noise ratio (<strong>Adeq Precision = {fmt(activeAnalysis.adeqPrecision, 2)}</strong>) is{' '}
+                            <strong>{adeqOk ? 'well above 4.0 (strong, clear signal!)' : 'below 4.0 (weak signal)'}</strong>.{' '}
+                            Conclusion: {gapOk && adeqOk ? 'you can safely use this model to navigate the design space and pick optimal settings.' : 'refine the model before relying on its optimization forecast.'}
+                          </div>
+                        );
+                      })()}
                     </div>
 
-                    <div className="m7-white-box text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm">
-                      <h3 className="text-sm font-bold text-slate-900 mb-1.5">Coefficients in Terms of Coded Factors</h3>
+                    <div className="m7-white-box text-slate-900 border border-slate-300 rounded-xl p-3.5 shadow-sm space-y-2.5">
+                      <h3 className="text-sm font-bold text-slate-900">Coefficients in Terms of Coded Factors</h3>
                       <div className="overflow-x-auto border border-slate-300 rounded">
                         <table className="w-full text-[10.5px] font-mono text-slate-800">
                           <thead className="bg-slate-100 text-slate-700 text-[9.5px] border-b border-slate-300">
@@ -1756,6 +1831,38 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                           </tbody>
                         </table>
                       </div>
+                      {(() => {
+                        const rName = activeResponse?.name || 'your response';
+                        const rUnit = activeResponse?.unit || '';
+                        const interceptRow = activeAnalysis.coefficients.find((c) => c.term === 'Intercept');
+                        const nonInt = activeAnalysis.coefficients.filter((c) => c.term !== 'Intercept');
+                        const strongestPos = [...nonInt].filter((c) => c.estimateCoded > 0).sort((a, b) => b.estimateCoded - a.estimateCoded)[0];
+                        const strongestNeg = [...nonInt].filter((c) => c.estimateCoded < 0).sort((a, b) => a.estimateCoded - b.estimateCoded)[0];
+                        const maxVifVal = nonInt.length ? Math.max(...nonInt.map((c) => c.vif)) : 1;
+                        const labelOf = (code: string) => {
+                          const fd = activeStudy.factors.find((f) => f.code === code);
+                          return fd ? `${code} (${fd.name})` : code;
+                        };
+                        return (
+                          <div
+                            className="m7-white-box border border-slate-300 rounded-lg p-3 text-[11.5px] leading-relaxed"
+                            style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                          >
+                            <strong>Summary & Conclusion (Coded Coefficients):</strong>{' '}
+                            Coded coefficients put every factor on the same fair scale (−1 = low setting, +1 = high setting), so you can directly compare who has the biggest impact on <strong>{rName} ({rUnit})</strong>.{' '}
+                            {interceptRow && `At the center point (all factors at middle level), the expected baseline is ${fmt(interceptRow.estimateCoded, 2)} ${rUnit}. `}
+                            {strongestPos && `The strongest upward driver is ${labelOf(strongestPos.term)} (+${fmt(strongestPos.estimateCoded, 2)} ${rUnit} per coded step). `}
+                            {strongestNeg && `The strongest downward driver is ${labelOf(strongestNeg.term)} (${fmt(strongestNeg.estimateCoded, 2)} ${rUnit} per coded step). `}
+                            Squared terms (like A²) show bending/sweet-spot peaks, and combined terms (like AC) show two factors interacting together.{' '}
+                            <strong>VIF check:</strong> maximum VIF is <strong>{fmt(maxVifVal, 2)}</strong>{' '}
+                            {maxVifVal <= 5
+                              ? '(ideal! Your factors are completely independent, not overlapping).'
+                              : maxVifVal <= 10
+                                ? '(acceptable, slight overlap between factors).'
+                                : '(high collinearity > 10—consider reducing model terms or augmenting runs).'}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
