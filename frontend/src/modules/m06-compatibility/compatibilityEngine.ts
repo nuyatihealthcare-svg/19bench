@@ -866,8 +866,13 @@ export function runCompatibilityStudy(params: {
     : wetLabEvidenceCount === 1
     ? 9
     : 14;
-  const confidenceTier: Module6Study['confidenceTier'] =
-    scoreUncertainty <= 4 ? 'CALIBRATED' : scoreUncertainty <= 9 ? 'MODERATE' : 'SCREENING';
+  const confidenceTier: Module6Study['confidenceTier'] = isInvalid
+    ? 'SCREENING'
+    : scoreUncertainty <= 4
+    ? 'CALIBRATED'
+    : scoreUncertainty <= 9
+    ? 'MODERATE'
+    : 'SCREENING';
 
   const severePairs = pairwise.filter((p) => p.severity === 'INCOMPATIBLE' || p.severity === 'SEVERE');
   const conclusionSummary = isInvalid
