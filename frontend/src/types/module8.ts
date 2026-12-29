@@ -17,6 +17,18 @@ export type NanoRoute =
   | 'PULMONARY'
   | 'NASAL';
 
+export type NanoDosingFrequency = 'SINGLE' | 'QD' | 'BID' | 'TID' | 'WEEKLY';
+export type NanoReleaseGoal = 'IMMEDIATE' | 'SUSTAINED_12_24H' | 'PULSATILE' | 'SITE_TRIGGERED';
+export type NanoTargetSite = 'SYSTEMIC' | 'BRAIN_BBB' | 'TUMOR' | 'LIVER_RES' | 'OCULAR' | 'SKIN' | 'LUNG';
+export type NanoPatientGroup = 'ADULT' | 'PEDIATRIC' | 'GERIATRIC';
+export type NanoDosageForm =
+  | 'NANOSUSPENSION'
+  | 'LYOPHILIZED_CAKE'
+  | 'CAPSULE_TABLET'
+  | 'GEL_CREAM'
+  | 'EYE_DROPS'
+  | 'INHALER';
+
 export interface NanoApiProfile {
   name: string;
   smiles: string;
@@ -30,6 +42,13 @@ export interface NanoApiProfile {
   tHalfHr: number;
   permeabilityClass: 'HIGH' | 'LOW';
   route: NanoRoute;
+  // Step 2 clinical & dosage design context
+  dosingFrequency?: NanoDosingFrequency;
+  releaseGoal?: NanoReleaseGoal;
+  targetSite?: NanoTargetSite;
+  patientGroup?: NanoPatientGroup;
+  targetPh?: number;
+  dosageForm?: NanoDosageForm;
   // Toggles for biological / PK / solid-state / CMC / safety gap flags
   effluxSubstrate: boolean;
   firstPassHigh: boolean;

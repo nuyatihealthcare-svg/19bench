@@ -26,9 +26,14 @@ import type {
   Module8Assessment,
   NanoApiProfile,
   NanoCarrierType,
+  NanoDosageForm,
+  NanoDosingFrequency,
   NanoExcipient,
   NanoFormulationVariant,
+  NanoPatientGroup,
+  NanoReleaseGoal,
   NanoRoute,
+  NanoTargetSite,
 } from '../../types/module8';
 import {
   buildApiFromLedger,
@@ -527,10 +532,10 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
               )}
             </div>
 
-            {/* Step 2: Highlighted Route of Administration & Target Dose */}
+            {/* Step 2: Clinical & Dosage Design Context */}
             <div className="pt-3 border-t border-slate-800 space-y-2">
               <div className="text-[11px] font-mono uppercase text-amber-300 font-semibold">
-                Step 2 · Route of Administration &amp; Target Dose
+                Step 2 · Route, Dose &amp; Target Product Profile
               </div>
               <div className="grid grid-cols-2 gap-2.5 text-xs bg-[#0B2A30]/50 border border-cyan-800/60 rounded-lg p-2.5">
                 <div>
@@ -556,6 +561,89 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                     onChange={(e) => updateApi({ doseMg: Number(e.target.value) })}
                     className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-amber-200"
                   />
+                </div>
+                <div>
+                  <label className="text-[10.5px] font-mono text-cyan-300 block mb-1">Release Profile</label>
+                  <select
+                    value={assessment.api.releaseGoal ?? 'SUSTAINED_12_24H'}
+                    onChange={(e) => updateApi({ releaseGoal: e.target.value as NanoReleaseGoal })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs"
+                  >
+                    <option value="IMMEDIATE">Immediate Release</option>
+                    <option value="SUSTAINED_12_24H">Sustained (12–24 h)</option>
+                    <option value="PULSATILE">Pulsatile</option>
+                    <option value="SITE_TRIGGERED">Site / pH-Triggered</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10.5px] font-mono text-cyan-300 block mb-1">Target Site / Organ</label>
+                  <select
+                    value={assessment.api.targetSite ?? 'SYSTEMIC'}
+                    onChange={(e) => updateApi({ targetSite: e.target.value as NanoTargetSite })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs"
+                  >
+                    <option value="SYSTEMIC">Systemic</option>
+                    <option value="BRAIN_BBB">Brain (BBB)</option>
+                    <option value="TUMOR">Tumor / Inflamed</option>
+                    <option value="LIVER_RES">Liver / RES</option>
+                    <option value="OCULAR">Ocular</option>
+                    <option value="SKIN">Skin / Dermal</option>
+                    <option value="LUNG">Lung / Pulmonary</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10.5px] font-mono text-slate-300 block mb-1">Dosing Frequency</label>
+                  <select
+                    value={assessment.api.dosingFrequency ?? 'BID'}
+                    onChange={(e) => updateApi({ dosingFrequency: e.target.value as NanoDosingFrequency })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs"
+                  >
+                    <option value="SINGLE">Single Dose</option>
+                    <option value="QD">Once Daily (QD)</option>
+                    <option value="BID">Twice Daily (BID)</option>
+                    <option value="TID">Three Times Daily (TID)</option>
+                    <option value="WEEKLY">Weekly / Depot</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10.5px] font-mono text-slate-300 block mb-1">Patient Group</label>
+                  <select
+                    value={assessment.api.patientGroup ?? 'ADULT'}
+                    onChange={(e) => updateApi({ patientGroup: e.target.value as NanoPatientGroup })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs"
+                  >
+                    <option value="ADULT">Adult</option>
+                    <option value="PEDIATRIC">Pediatric</option>
+                    <option value="GERIATRIC">Geriatric</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10.5px] font-mono text-slate-300 block mb-1">Target pH</label>
+                  <select
+                    value={String(assessment.api.targetPh ?? 6.8)}
+                    onChange={(e) => updateApi({ targetPh: Number(e.target.value) })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono"
+                  >
+                    <option value="1.2">1.2 — Gastric</option>
+                    <option value="5.5">5.5 — Tumor / Skin</option>
+                    <option value="6.8">6.8 — Intestinal</option>
+                    <option value="7.4">7.4 — Blood / Ocular</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10.5px] font-mono text-slate-300 block mb-1">Final Dosage Form</label>
+                  <select
+                    value={assessment.api.dosageForm ?? 'CAPSULE_TABLET'}
+                    onChange={(e) => updateApi({ dosageForm: e.target.value as NanoDosageForm })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs"
+                  >
+                    <option value="NANOSUSPENSION">Nanosuspension</option>
+                    <option value="LYOPHILIZED_CAKE">Lyophilized Cake</option>
+                    <option value="CAPSULE_TABLET">Capsule / Tablet</option>
+                    <option value="GEL_CREAM">Gel / Cream</option>
+                    <option value="EYE_DROPS">Eye Drops</option>
+                    <option value="INHALER">Inhaler</option>
+                  </select>
                 </div>
               </div>
             </div>

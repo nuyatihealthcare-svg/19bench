@@ -273,6 +273,12 @@ export function createDefaultApiProfile(ledger?: ExperimentLedger): NanoApiProfi
     tHalfHr: 1.5,
     permeabilityClass: 'HIGH',
     route: 'ORAL',
+    dosingFrequency: 'BID',
+    releaseGoal: 'SUSTAINED_12_24H',
+    targetSite: 'SYSTEMIC',
+    patientGroup: 'ADULT',
+    targetPh: 6.8,
+    dosageForm: 'CAPSULE_TABLET',
     effluxSubstrate: true,
     firstPassHigh: true,
     bbbOrTissueBarrier: true,
@@ -339,6 +345,12 @@ export function computeGapAnalysis(api: NanoApiProfile): GapAnalysisReport {
   if (api.tHalfHr < 4) { s3 += 25; d3Drivers.push(`Short systemic t½ (${api.tHalfHr} h) — sustained release helpful`); }
   if (api.chemicalLabile) { s3 += 25; d3Drivers.push('Hydrolysis / oxidation / enzymatic lability'); }
   if (api.cmaxToxicity) { s3 += 20; d3Drivers.push('Cmax-driven toxicity / narrow therapeutic index'); }
+  if (api.releaseGoal === 'SUSTAINED_12_24H' || api.releaseGoal === 'PULSATILE') {
+    s3 += 18; d3Drivers.push(`Target release: ${api.releaseGoal === 'SUSTAINED_12_24H' ? 'sustained 12–24 h' : 'pulsatile'} kinetics`);
+  }
+  if (api.dosingFrequency === 'QD' || api.dosingFrequency === 'WEEKLY') {
+    s3 += 14; d3Drivers.push(`Low dosing frequency (${api.dosingFrequency}) favors depot/extended release`);
+  }
 
   // 4. Disease, Targeting & Route Drivers (weight 15%)
   const d4Drivers: string[] = [];
@@ -346,6 +358,12 @@ export function computeGapAnalysis(api: NanoApiProfile): GapAnalysisReport {
   if (api.eprOrActiveTarget) { s4 += 35; d4Drivers.push('EPR / active ligand-mediated targeting hypothesis'); }
   if (api.resUptakeDesired) { s4 += 25; d4Drivers.push('Macrophage / RES uptake targeted'); }
   if (api.route !== 'ORAL') { s4 += 30; d4Drivers.push(`Route-specific constraints (${api.route.replace(/_/g, ' ')})`); }
+  if (api.targetSite && api.targetSite !== 'SYSTEMIC') {
+    s4 += 22; d4Drivers.push(`Site-directed delivery to ${api.targetSite.replace(/_/g, ' ')}`);
+  }
+  if (api.releaseGoal === 'SITE_TRIGGERED') {
+    s4 += 18; d4Drivers.push('Site/pH-triggered release required');
+  }
 
   // 5. Solid-State & Physicochemical (weight 10%)
   const d5Drivers: string[] = [];
@@ -361,6 +379,9 @@ export function computeGapAnalysis(api: NanoApiProfile): GapAnalysisReport {
   if (api.excipientIncompat) { s6 += 40; d6Drivers.push('Sensitivity to conventional pH/cosolvents'); }
   if (api.coDeliveryNeeded) { s6 += 35; d6Drivers.push('Synchronized co-delivery / bioenhancer required'); }
   if (api.chemicalLabile) { s6 += 15; d6Drivers.push('Microenvironment shielding (light/acid/metal)'); }
+  if (api.targetPh != null && (api.targetPh <= 2.5 || api.targetPh <= 5.8)) {
+    s6 += 16; d6Drivers.push(`Acidic target pH (${api.targetPh}) — precipitation / ionization risk`);
+  }
 
   // 7. Manufacturing, Scale-Up & CMC (weight 9%)
   const d7Drivers: string[] = [];
@@ -370,6 +391,11 @@ export function computeGapAnalysis(api: NanoApiProfile): GapAnalysisReport {
     s7 += 30; d7Drivers.push('Sterile filtration / aseptic CMC stress requirement');
   }
   if (api.doseMg > 250) { s7 += 15; d7Drivers.push('High unit dose increases carrier mass & COGS burden'); }
+  if (api.dosageForm === 'LYOPHILIZED_CAKE') {
+    s7 += 18; d7Drivers.push('Lyophilized cake requires cryoprotectant & freeze–thaw control');
+  } else if (api.dosageForm === 'EYE_DROPS' || api.dosageForm === 'INHALER') {
+    s7 += 18; d7Drivers.push(`${api.dosageForm.replace(/_/g, ' ')} adds tonicity / aerodynamic CQA burden`);
+  }
 
   // 8. Safety, Toxicology & Regulatory Gates (weight 8%)
   const d8Drivers: string[] = [];
@@ -377,6 +403,11 @@ export function computeGapAnalysis(api: NanoApiProfile): GapAnalysisReport {
   if (api.cmaxToxicity) { s8 += 30; d8Drivers.push('Narrow TI — carrier must not add acute toxicity'); }
   if (api.route === 'IV_PARENTERAL') { s8 += 30; d8Drivers.push('IV CARPA / hemolysis / endotoxin scrutiny'); }
   if (doRatio > 50) { s8 += 15; d8Drivers.push('High excipient load needed if conventional solubilization used'); }
+  if (api.patientGroup === 'PEDIATRIC') {
+    s8 += 25; d8Drivers.push('Pediatric population — strict surfactant/solvent safety & volume caps');
+  } else if (api.patientGroup === 'GERIATRIC') {
+    s8 += 12; d8Drivers.push('Geriatric population — altered clearance & swallowing/compliance needs');
+  }
 
   const mkDomain = (id: string, domain: string, weight: number, raw: number, drivers: string[]): GapDomainScore => {
     const score = clamp(Math.round(raw), 0, 100);
@@ -507,6 +538,29 @@ export function recommendCarriers(api: NanoApiProfile, gap: GapAnalysisReport): 
   if (api.doseMg > 200 && api.route === 'ORAL') { scores.NANOCRYSTAL += 18; scores.NLC -= 6; }
   if (gap.bcsClass === 'IV') { scores.NLC += 12; scores.PLGA_NP += 12; scores.LIPOSOME += 10; }
 
+  // Step 2 clinical & dosage-design boosts
+  if (api.releaseGoal === 'IMMEDIATE') { scores.NANOEMULSION += 18; scores.NANOCRYSTAL += 16; scores.MICELLE += 14; scores.PLGA_NP -= 8; }
+  else if (api.releaseGoal === 'SUSTAINED_12_24H') { scores.PLGA_NP += 18; scores.SLN += 14; scores.NLC += 14; }
+  else if (api.releaseGoal === 'PULSATILE') { scores.PLGA_NP += 14; scores.LIPOSOME += 10; }
+  else if (api.releaseGoal === 'SITE_TRIGGERED') { scores.LNP += 16; scores.LIPOSOME += 16; scores.PLGA_NP += 12; }
+
+  if (api.dosingFrequency === 'WEEKLY') { scores.PLGA_NP += 20; scores.SLN += 10; scores.NLC += 8; }
+  else if (api.dosingFrequency === 'QD') { scores.PLGA_NP += 10; scores.NLC += 8; scores.SLN += 8; }
+
+  if (api.targetSite === 'BRAIN_BBB') { scores.SLN += 14; scores.NLC += 14; scores.PLGA_NP += 12; scores.LIPOSOME += 12; }
+  else if (api.targetSite === 'TUMOR') { scores.LIPOSOME += 18; scores.PLGA_NP += 16; scores.LNP += 12; }
+  else if (api.targetSite === 'LIVER_RES') { scores.LNP += 18; scores.LIPOSOME += 14; scores.SLN += 12; }
+  else if (api.targetSite === 'OCULAR' || api.targetSite === 'SKIN') { scores.NIOSOME += 16; scores.NLC += 14; scores.NANOEMULSION += 12; }
+  else if (api.targetSite === 'LUNG') { scores.NANOCRYSTAL += 12; scores.LIPOSOME += 12; scores.PLGA_NP += 12; }
+
+  if (api.patientGroup === 'PEDIATRIC') { scores.NLC += 8; scores.SLN += 8; scores.LIPOSOME += 6; scores.NANOEMULSION -= 8; }
+  if (api.dosageForm === 'LYOPHILIZED_CAKE') { scores.PLGA_NP += 10; scores.NANOCRYSTAL += 10; scores.LIPOSOME += 8; }
+  else if (api.dosageForm === 'GEL_CREAM') { scores.NLC += 14; scores.SLN += 12; scores.NIOSOME += 12; scores.NANOEMULSION += 10; }
+  else if (api.dosageForm === 'EYE_DROPS') { scores.NANOEMULSION += 14; scores.NIOSOME += 12; scores.SLN += 10; }
+  else if (api.dosageForm === 'INHALER') { scores.NANOCRYSTAL += 12; scores.PLGA_NP += 10; scores.LIPOSOME += 10; }
+
+  if (api.targetPh != null && api.targetPh <= 5.8) { scores.PLGA_NP += 8; scores.NLC += 8; scores.LNP += 10; }
+
   const sorted = (Object.keys(scores) as NanoCarrierType[])
     .sort((a, b) => scores[b] - scores[a])
     .slice(0, 6);
@@ -516,11 +570,13 @@ export function recommendCarriers(api: NanoApiProfile, gap: GapAnalysisReport): 
     const baseSize = carrier === 'MICELLE' ? 45 : carrier === 'NANOEMULSION' ? 85 : carrier === 'LIPOSOME' ? 120 : carrier === 'LNP' ? 88 : carrier === 'NLC' ? 140 : carrier === 'SLN' ? 155 : carrier === 'PLGA_NP' ? 165 : carrier === 'NIOSOME' ? 190 : 240;
     const baseEe = carrier === 'NANOCRYSTAL' ? 98 : carrier === 'NANOEMULSION' ? 95 : carrier === 'NLC' ? 88 : carrier === 'LNP' ? 90 : carrier === 'SLN' ? 79 : carrier === 'PLGA_NP' ? 76 : carrier === 'MICELLE' ? 72 : 74;
     const baseDl = carrier === 'NANOCRYSTAL' ? 70 : carrier === 'NANOEMULSION' ? 12 : carrier === 'NLC' ? 14 : carrier === 'SLN' ? 8.5 : carrier === 'PLGA_NP' ? 10.5 : carrier === 'LIPOSOME' ? 7.5 : 9.0;
+    const siteTag = api.targetSite && api.targetSite !== 'SYSTEMIC' ? `, target ${api.targetSite.replace(/_/g, ' ')}` : '';
+    const relTag = api.releaseGoal ? `, ${api.releaseGoal.replace(/_/g, ' ').toLowerCase()} release` : '';
     return {
       carrier,
       label: meta.label,
       score: clamp(Math.round(scores[carrier] - idx * 1.5), 25, 99),
-      rationale: `Matches ${api.route.replace(/_/g, ' ')} route, BCS Class ${gap.bcsClass} (D₀ = ${gap.doRatio}), logP ${api.logP}, and top identified barriers.`,
+      rationale: `Matches ${api.route.replace(/_/g, ' ')} route, BCS Class ${gap.bcsClass} (D₀ = ${gap.doRatio}), logP ${api.logP}${siteTag}${relTag}.`,
       targetSizeNm: baseSize,
       targetPdi: carrier === 'NANOCRYSTAL' ? 0.24 : carrier === 'LNP' ? 0.14 : 0.19,
       targetZetaMv: carrier === 'LNP' ? -5 : carrier === 'LIPOSOME' ? -18 : -24,
