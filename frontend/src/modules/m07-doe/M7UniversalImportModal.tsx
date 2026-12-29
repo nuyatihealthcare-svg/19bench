@@ -17,14 +17,79 @@ import { exportStudyCsv, parseDoeCsv } from './doeEngine';
 interface Props {
   activeStudy: Module7Study;
   onClose: () => void;
-  onImportCsvRows: (rows: number[][]) => void;
+  onImportCsvRows: (rows: number[][], matchBy: 'std' | 'run', orderValues?: number[]) => void;
   onImportJsonStudy: (study: Module7Study) => void;
 }
 
 const BLOCKED_EXTENSIONS = ['exe', 'dll', 'lic', 'bat', 'cmd', 'sh', 'msi', 'scr', 'com', 'ps1', 'vbs'];
 const SAFE_DATA_EXTENSIONS = ['csv', 'tsv', 'txt', 'json'];
-const DOC_EXTENSIONS = ['xlsx', 'xls', 'pdf', 'pptx', 'ppt', 'zip'];
+const EXCEL_EXTENSIONS = ['xlsx', 'xls'];
+const PDF_EXTENSIONS = ['pdf'];
+const DOC_EXTENSIONS = ['pptx', 'ppt', 'zip'];
 const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'];
+
+function detectOrderColumn(headers: string[], preferred: 'std' | 'run'): number {
+  const norm = headers.map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  if (preferred === 'std') {
+    const idx = norm.findIndex((h) => h === 'std' || h === 'stdorder' || h === 'standardorder');
+    if (idx >= 0) return idx;
+  } else {
+    const idx = norm.findIndex((h) => h === 'run' || h === 'runorder' || h === 'runno');
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+
+async function extractPdfTableText(file: File): Promise<string> {
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  const decoder = new TextDecoder('latin1');
+  const raw = decoder.decode(bytes);
+  const chunks: string[] = [raw];
+
+  // Also attempt to inflate FlateDecode PDF content streams natively in browser
+  if (typeof DecompressionStream !== 'undefined') {
+    const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+    let match: RegExpExecArray | null;
+    let count = 0;
+    while ((match = streamRegex.exec(raw)) !== null && count < 20) {
+      count++;
+      const s = match[1];
+      if (!s || s.length < 4 || s.length > 500_000) continue;
+      const slice = new Uint8Array(s.length);
+      for (let i = 0; i < s.length; i++) slice[i] = s.charCodeAt(i) & 0xff;
+      try {
+        const ds = new DecompressionStream('deflate');
+        const writer = ds.writable.getWriter();
+        void writer.write(slice);
+        void writer.close();
+        const out = await new Response(ds.readable).text();
+        if (out) chunks.push(out);
+      } catch {
+        // Non-deflate or corrupt stream — skip safely
+      }
+    }
+  }
+
+  // Pull text runs from PDF literal strings (...) and extract lines containing >= 2 numbers
+  const numLines: string[] = [];
+  for (const chunk of chunks) {
+    const lines = chunk.split(/\r?\n/);
+    for (const line of lines) {
+      const texts = [...line.matchAll(/\(([^()]*)\)/g)].map((m) => m[1]).join(' ').trim();
+      const candidate = texts || line;
+      const nums = candidate.match(/-?\d+(?:\.\d+)?/g);
+      if (nums && nums.length >= 2 && nums.length <= 20 && !/[<>\\/]/.test(candidate.slice(0, 40))) {
+        numLines.push(nums.join(','));
+      }
+    }
+  }
+  const unique = Array.from(new Set(numLines)).slice(0, 100);
+  if (unique.length === 0) return '';
+  const colCount = unique[0].split(',').length;
+  const header = Array.from({ length: colCount }, (_, i) => `Col_${i + 1}`).join(',');
+  return [header, ...unique].join('\n');
+}
 
 function triggerDownload(content: string, filename: string, mime = 'text/plain;charset=utf-8;') {
   const blob = new Blob([content], { type: mime });
@@ -244,6 +309,9 @@ export const M7UniversalImportModal: React.FC<Props> = ({
   const [pendingStudy, setPendingStudy] = useState<Module7Study | null>(null);
   const [verified, setVerified] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [matchBy, setMatchBy] = useState<'std' | 'run'>('std');
+  const [excelWorkbook, setExcelWorkbook] = useState<{ name: string; sheets: string[]; wb: any } | null>(null);
+  const [selectedSheet, setSelectedSheet] = useState<string>('');
 
   // Clean up object URLs on replace/unmount to prevent memory leaks
   useEffect(() => {
@@ -252,7 +320,37 @@ export const M7UniversalImportModal: React.FC<Props> = ({
     };
   }, [imagePreviewUrl]);
 
-  const handleFile = (file: File) => {
+  const applyParsedPreview = (parsed: { headers: string[]; rows: number[][] }, sourceLabel: string) => {
+    setParsedPreview(parsed);
+    const hasStd = detectOrderColumn(parsed.headers, 'std') >= 0;
+    const hasRun = detectOrderColumn(parsed.headers, 'run') >= 0;
+    if (!hasStd && hasRun) setMatchBy('run');
+    else if (hasStd) setMatchBy('std');
+    const mismatch = parsed.rows.length !== activeStudy.runs.length;
+    setInfoMsg(
+      mismatch
+        ? `Parsed ${parsed.rows.length} rows from ${sourceLabel}, but ${activeStudy.doe_id} has ${activeStudy.runs.length} runs. Choose Std or Run order matching below and verify carefully before importing.`
+        : `Parsed ${parsed.rows.length} numeric rows from ${sourceLabel} (exact match with ${activeStudy.doe_id} runs). Verify below before importing.`
+    );
+  };
+
+  const loadExcelSheet = async (wb: any, sheetName: string, fileName: string) => {
+    const XLSX = await import('xlsx');
+    const ws = wb.Sheets[sheetName];
+    if (!ws) return;
+    const csv = XLSX.utils.sheet_to_csv(ws);
+    setPasteText(csv);
+    const parsed = parseDoeCsv(csv);
+    if (!parsed.rows.length) {
+      setParsedPreview(null);
+      setErrorMsg(`No numeric rows found in Excel sheet "${sheetName}". Try another sheet or paste rows manually.`);
+    } else {
+      setErrorMsg(null);
+      applyParsedPreview(parsed, `${fileName} [${sheetName}]`);
+    }
+  };
+
+  const handleFile = async (file: File) => {
     setErrorMsg(null);
     setInfoMsg(null);
     setImagePreviewUrl((prev) => {
@@ -261,6 +359,8 @@ export const M7UniversalImportModal: React.FC<Props> = ({
     });
     setParsedPreview(null);
     setPendingStudy(null);
+    setExcelWorkbook(null);
+    setSelectedSheet('');
     setVerified(false);
 
     const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -280,6 +380,47 @@ export const M7UniversalImportModal: React.FC<Props> = ({
       setInfoMsg(
         'Image loaded for side-by-side visual reference. To prevent silent misreads, type or paste the numeric response rows below, verify them, and import.'
       );
+      return;
+    }
+
+    if (EXCEL_EXTENSIONS.includes(ext)) {
+      try {
+        const XLSX = await import('xlsx');
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        const sheets = wb.SheetNames || [];
+        if (!sheets.length) {
+          setErrorMsg('Excel workbook contains no sheets.');
+          return;
+        }
+        setExcelWorkbook({ name: file.name, sheets, wb });
+        setSelectedSheet(sheets[0]);
+        await loadExcelSheet(wb, sheets[0], file.name);
+      } catch {
+        setErrorMsg(`Could not parse Excel file ${file.name}. Try exporting the sheet as .csv or pasting the cells below.`);
+      }
+      return;
+    }
+
+    if (PDF_EXTENSIONS.includes(ext)) {
+      try {
+        const extractedCsv = await extractPdfTableText(file);
+        if (!extractedCsv) {
+          setInfoMsg(
+            `Attached ${file.name} (${sizeKb} KB, .pdf). No selectable numeric table rows were found (it may be a scanned/image PDF). Paste your numeric table below and verify before running Module 7.`
+          );
+          return;
+        }
+        setPasteText(extractedCsv);
+        const parsed = parseDoeCsv(extractedCsv);
+        if (parsed.rows.length > 0) {
+          applyParsedPreview(parsed, `${file.name} (PDF text extract)`);
+        } else {
+          setInfoMsg(`Attached ${file.name} (${sizeKb} KB, .pdf). Could not auto-align columns — review or paste the numeric table below.`);
+        }
+      } catch {
+        setInfoMsg(`Attached ${file.name} (${sizeKb} KB, .pdf) as a reference. Paste the numeric table below for exact import.`);
+      }
       return;
     }
 
@@ -307,13 +448,7 @@ export const M7UniversalImportModal: React.FC<Props> = ({
         if (!parsed.rows.length) {
           setErrorMsg('No numeric rows detected. Make sure the file has a header row followed by comma- or tab-separated numbers.');
         } else {
-          setParsedPreview(parsed);
-          const mismatch = parsed.rows.length !== activeStudy.runs.length;
-          setInfoMsg(
-            mismatch
-              ? `Parsed ${parsed.rows.length} rows from ${file.name}, but ${activeStudy.doe_id} has ${activeStudy.runs.length} runs. Rows map by Std order (first ${Math.min(parsed.rows.length, activeStudy.runs.length)} runs will update). Verify carefully before importing.`
-              : `Parsed ${parsed.rows.length} numeric rows from ${file.name} (exact match with ${activeStudy.doe_id} runs). Verify below before importing.`
-          );
+          applyParsedPreview(parsed, file.name);
         }
       };
       reader.readAsText(file);
@@ -322,12 +457,12 @@ export const M7UniversalImportModal: React.FC<Props> = ({
 
     if (DOC_EXTENSIONS.includes(ext)) {
       setInfoMsg(
-        `Attached ${file.name} (${sizeKb} KB, .${ext}) safely as a local reference. For highest statistical accuracy, copy/paste the numeric table from your Excel/PDF/PowerPoint into the box below and verify before running Module 7.`
+        `Attached ${file.name} (${sizeKb} KB, .${ext}) safely as a local reference. For highest statistical accuracy, copy/paste the numeric table from your PowerPoint/archive into the box below and verify before running Module 7.`
       );
       return;
     }
 
-    setErrorMsg(`Unsupported extension (.${ext}). Allowed: .csv, .tsv, .txt, .json, .xlsx, .pdf, .pptx, .zip, .png, .jpg, .webp.`);
+    setErrorMsg(`Unsupported extension (.${ext}). Allowed: .csv, .tsv, .txt, .json, .xlsx, .xls, .pdf, .pptx, .zip, .png, .jpg, .webp.`);
   };
 
   const handleParsePaste = () => {
@@ -338,8 +473,7 @@ export const M7UniversalImportModal: React.FC<Props> = ({
       setParsedPreview(null);
       return;
     }
-    setParsedPreview(parsed);
-    setInfoMsg(`Parsed ${parsed.rows.length} rows ready for verification.`);
+    applyParsedPreview(parsed, 'pasted table');
   };
 
   const handleConfirmImport = () => {
@@ -349,7 +483,9 @@ export const M7UniversalImportModal: React.FC<Props> = ({
       return;
     }
     if (parsedPreview && parsedPreview.rows.length > 0) {
-      onImportCsvRows(parsedPreview.rows);
+      const orderCol = detectOrderColumn(parsedPreview.headers, matchBy);
+      const orderValues = orderCol >= 0 ? parsedPreview.rows.map((r) => r[orderCol]) : undefined;
+      onImportCsvRows(parsedPreview.rows, matchBy, orderValues);
       onClose();
     }
   };
@@ -466,18 +602,60 @@ export const M7UniversalImportModal: React.FC<Props> = ({
           />
         </div>
 
+        {/* Multi-sheet Excel Picker */}
+        {excelWorkbook && excelWorkbook.sheets.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs">
+            <span className="text-slate-300 font-mono">Excel Sheet ({excelWorkbook.name}):</span>
+            <select
+              value={selectedSheet}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSelectedSheet(next);
+                void loadExcelSheet(excelWorkbook.wb, next, excelWorkbook.name);
+              }}
+              className="bg-slate-950 border border-slate-600 rounded px-2 py-1 text-amber-300 font-mono text-xs"
+            >
+              {excelWorkbook.sheets.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {/* Parsed Preview Table + Verification Gate */}
-        {parsedPreview && parsedPreview.rows.length > 0 && (
+        {parsedPreview && parsedPreview.rows.length > 0 && (() => {
+          const orderColIdx = detectOrderColumn(parsedPreview.headers, matchBy);
+          return (
           <div className="m7-white-box border border-slate-300 rounded-lg p-3 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
               <span>Parsed Preview ({parsedPreview.rows.length} rows — showing first 5)</span>
-              <span className="text-[10.5px] font-mono font-normal text-slate-600">
-                Rightmost {activeStudy.responses.length} col(s) → {activeStudy.responses.map((r) => r.name).join(', ')} (by Std order)
-              </span>
+              <div className="flex items-center gap-1.5 text-[10.5px] font-mono">
+                <span className="text-slate-600 font-normal">Match by:</span>
+                <button
+                  type="button"
+                  onClick={() => setMatchBy('std')}
+                  className={`px-2 py-0.5 rounded border ${matchBy === 'std' ? 'bg-sky-600 text-white border-sky-700' : 'bg-slate-100 text-slate-700 border-slate-300'}`}
+                >
+                  Std Order
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMatchBy('run')}
+                  className={`px-2 py-0.5 rounded border ${matchBy === 'run' ? 'bg-sky-600 text-white border-sky-700' : 'bg-slate-100 text-slate-700 border-slate-300'}`}
+                >
+                  Run Order
+                </button>
+              </div>
+            </div>
+            <div className="text-[10.5px] font-mono text-slate-600">
+              {orderColIdx >= 0
+                ? `Auto-matched using column "${parsedPreview.headers[orderColIdx]}" → active ${matchBy === 'std' ? 'stdOrder' : 'runOrder'}. `
+                : `No "${matchBy === 'std' ? 'Std' : 'Run'}" key column found — mapping sequentially by ${matchBy === 'std' ? 'Std' : 'Run'} order. `}
+              Rightmost {activeStudy.responses.length} col(s) → <strong>{activeStudy.responses.map((r) => r.name).join(', ')}</strong>.
             </div>
             {parsedPreview.rows.length !== activeStudy.runs.length && (
               <div className="text-[11px] font-medium px-2.5 py-1.5 rounded border border-amber-400 bg-amber-50 text-amber-900">
-                Row count mismatch: file has <strong>{parsedPreview.rows.length}</strong> rows, active study {activeStudy.doe_id} has <strong>{activeStudy.runs.length}</strong> runs. Only the first {Math.min(parsedPreview.rows.length, activeStudy.runs.length)} runs (in Std order) will be updated.
+                Row count mismatch: file has <strong>{parsedPreview.rows.length}</strong> rows, active study {activeStudy.doe_id} has <strong>{activeStudy.runs.length}</strong> runs. {orderColIdx >= 0 ? 'Only matching keys will update.' : `Only the first ${Math.min(parsedPreview.rows.length, activeStudy.runs.length)} runs (in ${matchBy === 'std' ? 'Std' : 'Run'} order) will update.`}
               </div>
             )}
             <div className="overflow-x-auto border border-slate-300 rounded">
@@ -501,7 +679,8 @@ export const M7UniversalImportModal: React.FC<Props> = ({
               </table>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {(parsedPreview || pendingStudy) && (
           <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer bg-slate-900 border border-slate-700 rounded-lg px-3 py-2">

@@ -1098,14 +1098,15 @@ export function analyzeDoeResponse(
   });
   effects.sort((a, b) => b.tValue - a.tValue);
 
-  const ssLof = Math.max(0, ols.sse - ssPe);
-  const dfLof = Math.max(0, ols.dfResid - dfPe);
-  const lofF = dfLof > 0 && dfPe > 0 && ssPe > 1e-12 ? Number(((ssLof / dfLof) / (ssPe / dfPe)).toFixed(2)) : null;
-  const lofP = lofF != null ? Number(fPValue(lofF, dfLof, dfPe).toFixed(4)) : null;
-
   const adjSse = hasBlocks ? Math.max(0, ols.sse - blockSs) : ols.sse;
   const adjDfResid = hasBlocks ? Math.max(1, ols.dfResid - blockDf) : ols.dfResid;
   const adjMse = adjDfResid > 0 ? adjSse / adjDfResid : 0;
+
+  // Exact blocked Lack of Fit stratum: subtract block SS/df before splitting LOF vs Pure Error
+  const ssLof = Math.max(0, adjSse - ssPe);
+  const dfLof = Math.max(0, adjDfResid - dfPe);
+  const lofF = dfLof > 0 && dfPe > 0 && ssPe > 1e-12 ? Number(((ssLof / dfLof) / (ssPe / dfPe)).toFixed(2)) : null;
+  const lofP = lofF != null ? Number(fPValue(lofF, dfLof, dfPe).toFixed(4)) : null;
 
   anova.push(
     { source: 'Residual', ss: Number(adjSse.toFixed(3)), df: adjDfResid, ms: Number(adjMse.toFixed(3)), fValue: null, pValue: null, significant: false },
@@ -1149,6 +1150,15 @@ export function analyzeDoeResponse(
   const { codedEq, actualEq } = buildEquations(finalTerms, ols.betas, factors, isMixture);
 
   const warnings: string[] = [];
+  if ((response.transform === 'LN' || response.transform === 'INVERSE_SQRT') && minRaw <= 0) {
+    const shiftK = Number((Math.abs(minRaw) + 1).toFixed(3));
+    warnings.push(`${response.transform} requires strictly positive responses (found min = ${minRaw.toFixed(3)} ≤ 0). Values were clamped to 1e-6; consider adding shift constant k = +${shiftK} (y' = y + k) or switching to None.`);
+  } else if (response.transform === 'SQRT' && minRaw < 0) {
+    const shiftK = Number((Math.abs(minRaw) + 1).toFixed(3));
+    warnings.push(`SQRT requires non-negative responses (found min = ${minRaw.toFixed(3)} < 0). Negative values were clamped to 0; consider shift constant k = +${shiftK} (y' = y + k).`);
+  } else if (response.transform === 'INVERSE' && yRaw.some((v) => Math.abs(v) < 1e-6)) {
+    warnings.push(`INVERSE requires non-zero responses (found value ≈ 0). Values near 0 were clamped to 1e-6; consider adding a small positive constant k.`);
+  }
   if (recommendTransform) warnings.push(`Max/Min ratio is ${maxMinRatio} (>10). Consider Box–Cox / LN transform.`);
   if (ols.regularized) warnings.push('Design matrix is aliased or near-singular — reduce model order or augment runs.');
   if (lofP != null && lofP < 0.05) warnings.push(`Significant Lack of Fit (p = ${lofP}). Try quadratic model, transform, or check outliers.`);
@@ -1162,8 +1172,11 @@ export function analyzeDoeResponse(
   const selAicc = nSel - kSel - 1 > 0 ? selAic + (2 * kSel * (kSel + 1)) / (nSel - kSel - 1) : selAic;
   const selBic = llSel + kSel * Math.log(Math.max(2, nSel));
 
+  // Exact t-distribution Box-Cox 95% CI line: min(ln SSE) + ln(1 + t^2_(0.025, df) / df)
   const minBcLn = bc.curve.length ? Math.min(...bc.curve.map((p) => p.lnSse)) : 0;
-  const boxCoxCiThreshold = Number((minBcLn + 1.92 / Math.max(1, validRuns.length)).toFixed(4));
+  const dfBc = Math.max(1, adjDfResid);
+  const tBc = tCrit95(dfBc);
+  const boxCoxCiThreshold = Number((minBcLn + Math.log(1 + (tBc * tBc) / dfBc)).toFixed(4));
   const currentLambda =
     response.transform === 'LN' ? 0 :
     response.transform === 'SQRT' ? 0.5 :

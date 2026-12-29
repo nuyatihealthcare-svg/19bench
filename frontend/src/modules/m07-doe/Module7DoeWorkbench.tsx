@@ -3412,21 +3412,35 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
         <M7UniversalImportModal
           activeStudy={activeStudy}
           onClose={() => setShowCsvModal(false)}
-          onImportCsvRows={(rows) => {
-            updateStudy((s) => ({
-              ...s,
-              runs: s.runs.map((r, i) => {
-                const vals = rows[i];
-                if (!vals) return r;
-                const nextResp = { ...r.responses };
-                const offset = Math.max(0, vals.length - s.responses.length);
-                s.responses.forEach((res, j) => {
-                  const v = vals[offset + j];
-                  if (Number.isFinite(v)) nextResp[res.id] = v;
+          onImportCsvRows={(rows, matchBy, orderValues) => {
+            updateStudy((s) => {
+              const orderedTargets = [...s.runs].sort((a, b) =>
+                matchBy === 'std' ? a.stdOrder - b.stdOrder : a.runOrder - b.runOrder
+              );
+              const byKey = new Map<number, number[]>();
+              if (orderValues && orderValues.length === rows.length) {
+                rows.forEach((vals, idx) => {
+                  const key = Math.round(orderValues[idx]);
+                  if (Number.isFinite(key)) byKey.set(key, vals);
                 });
-                return { ...r, responses: nextResp };
-              }),
-            }));
+              }
+              return {
+                ...s,
+                runs: s.runs.map((r) => {
+                  const key = matchBy === 'std' ? r.stdOrder : r.runOrder;
+                  const seqIdx = orderedTargets.findIndex((t) => t.stdOrder === r.stdOrder);
+                  const vals = orderValues && byKey.size > 0 ? byKey.get(key) : rows[seqIdx];
+                  if (!vals) return r;
+                  const nextResp = { ...r.responses };
+                  const offset = Math.max(0, vals.length - s.responses.length);
+                  s.responses.forEach((res, j) => {
+                    const v = vals[offset + j];
+                    if (Number.isFinite(v)) nextResp[res.id] = v;
+                  });
+                  return { ...r, responses: nextResp };
+                }),
+              };
+            });
           }}
           onImportJsonStudy={(study) => {
             const nextId = `DOE-${assessment.studies.length + 1}`;
