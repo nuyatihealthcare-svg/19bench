@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -82,19 +82,74 @@ function buildMarkdownReport(study: Module7Study): string {
   return lines.join('\n');
 }
 
+function validateStudyJson(obj: unknown): { valid: true; study: Module7Study } | { valid: false; reason: string } {
+  if (!obj || typeof obj !== 'object') {
+    return { valid: false, reason: 'JSON root must be an object.' };
+  }
+  const s = obj as Record<string, unknown>;
+  if (!Array.isArray(s.factors) || s.factors.length === 0) {
+    return { valid: false, reason: 'Missing or empty "factors" array.' };
+  }
+  if (!Array.isArray(s.responses) || s.responses.length === 0) {
+    return { valid: false, reason: 'Missing or empty "responses" array.' };
+  }
+  if (!Array.isArray(s.runs) || s.runs.length === 0) {
+    return { valid: false, reason: 'Missing or empty "runs" array.' };
+  }
+  const seenCodes = new Set<string>();
+  for (let i = 0; i < s.factors.length; i++) {
+    const f = s.factors[i] as Record<string, unknown>;
+    if (!f || typeof f.code !== 'string' || !f.code.trim()) {
+      return { valid: false, reason: `Factor #${i + 1} is missing a valid "code".` };
+    }
+    if (seenCodes.has(f.code)) {
+      return { valid: false, reason: `Duplicate factor code "${f.code}".` };
+    }
+    seenCodes.add(f.code);
+    if (typeof f.low !== 'number' || !Number.isFinite(f.low) || typeof f.high !== 'number' || !Number.isFinite(f.high) || f.low > f.high) {
+      return { valid: false, reason: `Factor "${f.code}" must have finite numeric "low" ≤ "high".` };
+    }
+  }
+  const seenResp = new Set<string>();
+  for (let i = 0; i < s.responses.length; i++) {
+    const r = s.responses[i] as Record<string, unknown>;
+    if (!r || typeof r.id !== 'string' || !r.id.trim() || typeof r.name !== 'string' || !r.name.trim()) {
+      return { valid: false, reason: `Response #${i + 1} is missing a valid "id" or "name".` };
+    }
+    if (seenResp.has(r.id)) {
+      return { valid: false, reason: `Duplicate response id "${r.id}".` };
+    }
+    seenResp.add(r.id);
+  }
+  for (let i = 0; i < s.runs.length; i++) {
+    const row = s.runs[i] as Record<string, unknown>;
+    if (!row || typeof row.coded !== 'object' || row.coded === null || typeof row.responses !== 'object' || row.responses === null) {
+      return { valid: false, reason: `Run #${i + 1} is missing valid "coded" or "responses" objects.` };
+    }
+  }
+  return { valid: true, study: obj as Module7Study };
+}
+
 function buildPythonScript(study: Module7Study): string {
   const fCols = study.factors.map((f) => f.code);
-  const rCols = study.responses.map((r) => r.name.replace(/[^a-zA-Z0-9_]/g, '_'));
+  const respSpecs = study.responses.map((r) => ({
+    col: r.name.replace(/[^a-zA-Z0-9_]/g, '_') || r.id,
+    model: r.selectedModel || 'LINEAR',
+    transform: r.transform || 'NONE',
+  }));
   const rowsJson = study.runs.map((r) => ({
     Std: r.stdOrder,
     Run: r.runOrder,
     Block: r.block,
     ...Object.fromEntries(study.factors.map((f) => [f.code, r.actual[f.code] ?? 0])),
-    ...Object.fromEntries(study.responses.map((res, idx) => [rCols[idx], r.responses[res.id] ?? null])),
+    ...Object.fromEntries(study.responses.map((res, idx) => [respSpecs[idx].col, r.responses[res.id] ?? null])),
   }));
+  const isMixture = study.designFamily === 'SIMPLEX_CENTROID' || study.designFamily === 'SIMPLEX_LATTICE';
   return `"""
 19Bench Module 7 — Reproducible Python DoE Analysis Script
 Study: ${study.doe_id} — ${study.label} (${study.designFamily})
+Matches each response's active model order (LINEAR / 2FI / QUADRATIC / SPECIAL_CUBIC)
+and power transformation (NONE / LN / SQRT / INVERSE / INVERSE_SQRT).
 Dependencies: pip install pandas numpy statsmodels matplotlib
 """
 import json
@@ -107,27 +162,69 @@ DATA = json.loads(r'''${JSON.stringify(rowsJson, null, 2)}''')
 df = pd.DataFrame(DATA)
 
 FACTORS = ${JSON.stringify(fCols)}
-RESPONSES = ${JSON.stringify(rCols)}
+IS_MIXTURE = ${isMixture ? 'True' : 'False'}
+RESPONSES = ${JSON.stringify(respSpecs, null, 2)}
+
+def apply_transform(y, tr):
+    if tr == "LN":
+        return np.log(np.clip(y, 1e-6, None))
+    if tr == "SQRT":
+        return np.sqrt(np.clip(y, 0.0, None))
+    if tr == "INVERSE":
+        return 1.0 / np.where(np.abs(y) < 1e-6, 1e-6, y)
+    if tr == "INVERSE_SQRT":
+        return 1.0 / np.sqrt(np.clip(y, 1e-6, None))
+    return y
+
+def build_rhs(factors, order, is_mix):
+    c = [f"{f}_c" for f in factors]
+    if order == "MEAN":
+        return "1"
+    terms = list(c)
+    if order in ("TWO_FI", "QUADRATIC", "SPECIAL_CUBIC"):
+        for i in range(len(c)):
+            for j in range(i + 1, len(c)):
+                terms.append(f"{c[i]}:{c[j]}")
+    if order == "QUADRATIC" and not is_mix:
+        for fc in c:
+            terms.append(f"I({fc}**2)")
+    if order == "SPECIAL_CUBIC":
+        for i in range(len(c)):
+            for j in range(i + 1, len(c)):
+                for k in range(j + 1, len(c)):
+                    terms.append(f"{c[i]}:{c[j]}:{c[k]}")
+    rhs = " + ".join(terms)
+    return f"0 + {rhs}" if is_mix else rhs
 
 print("Loaded runs:", len(df))
 print(df.head())
 
-for resp in RESPONSES:
+for spec in RESPONSES:
+    resp, order, tr = spec["col"], spec["model"], spec["transform"]
     sub = df.dropna(subset=[resp]).copy()
     if len(sub) < len(FACTORS) + 2:
         print(f"Skipping {resp}: not enough non-null runs.")
         continue
-    # Standardize factors to coded [-1, +1]
+    # Standardize factors to coded [-1, +1] (or [0, 1] fraction for mixtures)
     for f in FACTORS:
         lo, hi = sub[f].min(), sub[f].max()
-        span = (hi - lo) / 2.0 if hi > lo else 1.0
-        mid = (hi + lo) / 2.0
-        sub[f + "_c"] = (sub[f] - mid) / span
-    linear = " + ".join([f + "_c" for f in FACTORS])
-    formula = f"{resp} ~ {linear}"
+        if IS_MIXTURE:
+            total = sub[FACTORS].sum(axis=1).replace(0, 1.0)
+            sub[f + "_c"] = sub[f] / total
+        else:
+            span = (hi - lo) / 2.0 if hi > lo else 1.0
+            mid = (hi + lo) / 2.0
+            sub[f + "_c"] = (sub[f] - mid) / span
+    sub["_y_fit"] = apply_transform(sub[resp].astype(float), tr)
+    rhs = build_rhs(FACTORS, order, IS_MIXTURE)
+    formula = f"_y_fit ~ {rhs}"
     model = smf.ols(formula=formula, data=sub).fit()
-    print(f"\\n=== ANOVA & Summary for {resp} ===")
-    print(sm.stats.anova_lm(model, typ=3))
+    print(f"\\n=== ANOVA & Summary for {resp} (Model={order}, Transform={tr}) ===")
+    print(f"Formula: {formula}")
+    try:
+        print(sm.stats.anova_lm(model, typ=3))
+    except Exception as exc:
+        print("Type III ANOVA skipped (check collinearity):", exc)
     print(model.summary())
 `;
 }
@@ -146,11 +243,22 @@ export const M7UniversalImportModal: React.FC<Props> = ({
   const [parsedPreview, setParsedPreview] = useState<{ headers: string[]; rows: number[][] } | null>(null);
   const [pendingStudy, setPendingStudy] = useState<Module7Study | null>(null);
   const [verified, setVerified] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+
+  // Clean up object URLs on replace/unmount to prevent memory leaks
+  useEffect(() => {
+    return () => {
+      if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+    };
+  }, [imagePreviewUrl]);
 
   const handleFile = (file: File) => {
     setErrorMsg(null);
     setInfoMsg(null);
-    setImagePreviewUrl(null);
+    setImagePreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
     setParsedPreview(null);
     setPendingStudy(null);
     setVerified(false);
@@ -182,12 +290,13 @@ export const M7UniversalImportModal: React.FC<Props> = ({
         if (ext === 'json') {
           try {
             const obj = JSON.parse(text);
-            if (obj && Array.isArray(obj.factors) && Array.isArray(obj.responses) && Array.isArray(obj.runs)) {
-              setPendingStudy(obj as Module7Study);
-              setInfoMsg(`Valid 19Bench Module 7 study JSON detected (${obj.runs.length} runs, ${obj.factors.length} factors). Review & click Import below.`);
+            const checked = validateStudyJson(obj);
+            if (checked.valid) {
+              setPendingStudy(checked.study);
+              setInfoMsg(`Valid 19Bench Module 7 study JSON detected (${checked.study.runs.length} runs, ${checked.study.factors.length} factors). Review & click Import below.`);
               return;
             }
-            setErrorMsg('JSON loaded, but it does not match a Module 7 study schema (needs factors, responses, runs arrays).');
+            setErrorMsg(`Invalid Module 7 study JSON: ${checked.reason}`);
           } catch {
             setErrorMsg('Could not parse JSON file. Please check syntax.');
           }
@@ -199,7 +308,12 @@ export const M7UniversalImportModal: React.FC<Props> = ({
           setErrorMsg('No numeric rows detected. Make sure the file has a header row followed by comma- or tab-separated numbers.');
         } else {
           setParsedPreview(parsed);
-          setInfoMsg(`Parsed ${parsed.rows.length} numeric rows from ${file.name}. Verify below before importing into ${activeStudy.doe_id}.`);
+          const mismatch = parsed.rows.length !== activeStudy.runs.length;
+          setInfoMsg(
+            mismatch
+              ? `Parsed ${parsed.rows.length} rows from ${file.name}, but ${activeStudy.doe_id} has ${activeStudy.runs.length} runs. Rows map by Std order (first ${Math.min(parsed.rows.length, activeStudy.runs.length)} runs will update). Verify carefully before importing.`
+              : `Parsed ${parsed.rows.length} numeric rows from ${file.name} (exact match with ${activeStudy.doe_id} runs). Verify below before importing.`
+          );
         }
       };
       reader.readAsText(file);
@@ -259,7 +373,30 @@ export const M7UniversalImportModal: React.FC<Props> = ({
         </div>
 
         {/* File Upload Dropzone */}
-        <label className="block border-2 border-dashed border-slate-700 hover:border-amber-400/70 rounded-xl p-5 text-center cursor-pointer bg-slate-950/60 transition">
+        <label
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!isDragging) setIsDragging(true);
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDragging(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDragging(false);
+            const f = e.dataTransfer?.files?.[0];
+            if (f) handleFile(f);
+          }}
+          className={`block border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition ${
+            isDragging
+              ? 'border-amber-400 bg-amber-500/10'
+              : 'border-slate-700 hover:border-amber-400/70 bg-slate-950/60'
+          }`}
+        >
           <input
             type="file"
             className="hidden"
@@ -267,12 +404,13 @@ export const M7UniversalImportModal: React.FC<Props> = ({
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) handleFile(f);
+              e.target.value = '';
             }}
           />
           <div className="flex flex-col items-center gap-1.5">
             <FileSpreadsheet className="w-7 h-7 text-amber-400" />
             <div className="text-xs font-semibold text-slate-200">
-              Click to select a data file (processed strictly in your browser)
+              Drag &amp; drop or click to select a data file (processed strictly in your browser)
             </div>
             <div className="text-[10.5px] font-mono text-slate-400">
               Allowed: .csv, .tsv, .txt, .json, .xlsx, .pdf, .pptx, .zip, .png, .jpg &nbsp;|&nbsp; Blocked: .exe, .dll, .lic, .bat, .sh
@@ -331,9 +469,17 @@ export const M7UniversalImportModal: React.FC<Props> = ({
         {/* Parsed Preview Table + Verification Gate */}
         {parsedPreview && parsedPreview.rows.length > 0 && (
           <div className="m7-white-box border border-slate-300 rounded-lg p-3 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-            <div className="text-xs font-bold">
-              Parsed Preview ({parsedPreview.rows.length} rows — showing first 5)
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+              <span>Parsed Preview ({parsedPreview.rows.length} rows — showing first 5)</span>
+              <span className="text-[10.5px] font-mono font-normal text-slate-600">
+                Rightmost {activeStudy.responses.length} col(s) → {activeStudy.responses.map((r) => r.name).join(', ')} (by Std order)
+              </span>
             </div>
+            {parsedPreview.rows.length !== activeStudy.runs.length && (
+              <div className="text-[11px] font-medium px-2.5 py-1.5 rounded border border-amber-400 bg-amber-50 text-amber-900">
+                Row count mismatch: file has <strong>{parsedPreview.rows.length}</strong> rows, active study {activeStudy.doe_id} has <strong>{activeStudy.runs.length}</strong> runs. Only the first {Math.min(parsedPreview.rows.length, activeStudy.runs.length)} runs (in Std order) will be updated.
+              </div>
+            )}
             <div className="overflow-x-auto border border-slate-300 rounded">
               <table className="w-full text-[10.5px] font-mono">
                 <thead className="bg-slate-800 text-white">
