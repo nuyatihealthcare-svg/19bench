@@ -533,6 +533,7 @@ export interface ExperimentLedger {
   m6: CompatibilityRow[];
   module6_assessment?: import('./module6').Module6Assessment;
   m7: DoeData;
+  module7_assessment?: import('./module7').Module7Assessment;
   m8: NanoBatchData;
   m9: CalibrationPoint[];
   m10: { outlierThresholdZ: number; notes: string };

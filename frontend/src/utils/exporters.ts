@@ -1811,7 +1811,59 @@ function buildAcademicExperimentHTML(
       For batch <strong>${esc(ledger.m8.batchName)}</strong> (drug mass: ${ledger.m8.drugMassMg} mg; lipid/matrix: ${ledger.m8.lipidMassMg} mg; surfactant: ${ledger.m8.surfactantMassMg} mg), the deterministic mass balance established an entrapment efficiency (EE%) of <strong>${eePct.toFixed(2)}%</strong> and a drug loading (DL%) of <strong>${dlPct.toFixed(2)}%</strong> at a lipid-to-drug ratio of ${(ledger.m8.drugMassMg > 0 ? ledger.m8.lipidMassMg / ledger.m8.drugMassMg : 0).toFixed(1)}:1. At a scale factor of ${ledger.m8.scaleFactor}&times; with ${ledger.m8.overagePct}% manufacturing overage, the pilot drug requirement is <strong>${((ledger.m8.drugMassMg * ledger.m8.scaleFactor * (1 + ledger.m8.overagePct / 100)) / 1000).toFixed(3)} g</strong>.
     </p>
     ${
-      ledger.m7.runs.length
+      ledger.module7_assessment?.studies?.length
+        ? (() => {
+            const m7 = ledger.module7_assessment!;
+            const st = m7.studies.find((x) => x.doe_id === (m7.locked_doe_id || m7.active_doe_id)) || m7.studies[0];
+            if (!st) return '';
+            const firstRes = st.responses[0];
+            const an = firstRes ? st.analyses[firstRes.id] : undefined;
+            const anovaHtml = an
+              ? an.anova
+                  .map(
+                    (r) =>
+                      `<tr><td><strong>${esc(r.source)}</strong></td><td style="text-align:right;">${r.ss}</td><td style="text-align:right;">${r.df}</td><td style="text-align:right;">${r.ms || '&mdash;'}</td><td style="text-align:right;">${r.fValue ?? '&mdash;'}</td><td style="text-align:right;"><strong>${r.pValue != null ? (r.pValue < 0.0001 ? '&lt;0.0001' : r.pValue.toFixed(4)) : '&mdash;'}</strong></td></tr>`
+                  )
+                  .join('')
+              : '';
+            const paretoSvg = an?.effects?.length
+              ? (() => {
+                  const effs = an.effects.slice(0, 8);
+                  const maxT = Math.max(2.5, ...effs.map((e) => e.tValue));
+                  return `<svg viewBox="0 0 640 ${Math.max(80, 36 + effs.length * 19)}" style="width:100%;height:auto;border:1px solid #cbd5e1;border-radius:4px;background:#fff;margin:6px 0;">
+                    <text x="320" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-size="9" font-weight="700" fill="#0f172a">Pareto Chart of Standardized Effects (|t-value| — ${esc(an.responseName)})</text>
+                    ${effs
+                      .map((e, i) => {
+                        const y = 26 + i * 19;
+                        const w = Math.max(2, (e.tValue / maxT) * 420);
+                        return `<text x="112" y="${y + 10.5}" text-anchor="end" font-family="Arial,sans-serif" font-size="8" fill="#334155">${esc(e.term)}</text>
+                          <rect x="120" y="${y}" width="${w.toFixed(1)}" height="12" fill="${e.positive ? '#d97706' : '#0284c7'}"/>
+                          <text x="${(126 + w).toFixed(1)}" y="${y + 10}" font-family="Arial,sans-serif" font-size="7.5" fill="#0f172a">${e.tValue.toFixed(2)}</text>`;
+                      })
+                      .join('')}
+                  </svg>`;
+                })()
+              : '';
+            const solHtml = st.optimizationSolutions
+              .slice(0, 5)
+              .map(
+                (sol) =>
+                  `<tr><td>${sol.rank}</td>${st.factors.map((f) => `<td style="text-align:right;">${sol.actual[f.code]}</td>`).join('')}${st.responses.map((r) => `<td style="text-align:right;">${sol.predicted[r.id]}</td>`).join('')}<td style="text-align:right;"><strong>${sol.overallDesirability.toFixed(3)}</strong></td></tr>`
+              )
+              .join('');
+            const confHtml = st.confirmationChecks
+              .map(
+                (c) =>
+                  `<tr><td><strong>${esc(c.responseName)}</strong></td><td style="text-align:right;">${c.predictedMean}</td><td style="text-align:right;">${c.piLow}–${c.piHigh}</td><td style="text-align:right;">${c.observedMean ?? '&mdash;'}</td><td style="text-align:right;">${c.relErrorPct != null ? `${c.relErrorPct}%` : '&mdash;'}</td><td><strong>${esc(c.status)}</strong></td></tr>`
+              )
+              .join('');
+            return `<div class="m2-subhead">2F. Module 7 — Design of Experiments &amp; QbD Optimization (${esc(st.doe_id)}: ${esc(st.label)}) ${m2StatusBadge('COMPUTED')}</div>
+              <p><strong>Design Family:</strong> ${esc(st.designFamily)} &nbsp;|&nbsp; <strong>Runs:</strong> ${st.runs.length} &nbsp;|&nbsp; <strong>Avg Power:</strong> ${st.evaluation.avgPowerPct}% &nbsp;|&nbsp; <strong>D-Efficiency:</strong> ${st.evaluation.dEfficiency}%${an ? ` &nbsp;|&nbsp; <strong>R&sup2;:</strong> ${an.r2.toFixed(4)} &nbsp;|&nbsp; <strong>Adj R&sup2;:</strong> ${an.adjR2.toFixed(4)} &nbsp;|&nbsp; <strong>Pred R&sup2;:</strong> ${an.predR2.toFixed(4)} &nbsp;|&nbsp; <strong>Adeq. Prec.:</strong> ${an.adeqPrecision}` : ''}</p>
+              ${an ? `<p><strong>Coded Equation (${esc(an.responseName)}):</strong> ${esc(an.codedEquation)}<br/><strong>Actual Equation (blocks excluded):</strong> ${esc(an.actualEquation)}</p>${paretoSvg}<table><thead><tr><th>Source</th><th>SS</th><th>df</th><th>MS</th><th>F</th><th>p-value</th></tr></thead><tbody>${anovaHtml}</tbody></table>` : ''}
+              ${solHtml ? `<p><strong>Multi-Response Desirability Solutions</strong></p><table><thead><tr><th>#</th>${st.factors.map((f) => `<th>${esc(f.code)}</th>`).join('')}${st.responses.map((r) => `<th>${esc(r.name)}</th>`).join('')}<th>D</th></tr></thead><tbody>${solHtml}</tbody></table>` : ''}
+              ${confHtml ? `<p><strong>Confirmation Runs (95% Prediction Interval Gate)</strong></p><table><thead><tr><th>Response</th><th>Predicted</th><th>95% PI</th><th>Observed Mean</th><th>% Error</th><th>Status</th></tr></thead><tbody>${confHtml}</tbody></table>` : ''}`;
+          })()
+        : ledger.m7.runs.length
         ? `<p>Design of Experiments (DOE) analysis encompassed <strong>${ledger.m7.runs.length} experimental runs</strong> targeting <em>${esc(ledger.m7.targetResponse)}</em>. Confirmation testing demonstrated a predicted value of ${ledger.m7.confirmationPredicted} versus an observed experimental response of <strong>${ledger.m7.confirmationObserved}</strong>.</p>`
         : ''
     }
