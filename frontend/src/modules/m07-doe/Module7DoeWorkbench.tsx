@@ -2016,23 +2016,23 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
 
               return (
                 <div className="space-y-4">
-                  {/* Live Synchronized Hover Readout Banner */}
-                  <div className="m7-white-box rounded-xl px-3.5 py-2.5 border shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                    <div className="font-bold" style={{ color: '#0F172A' }}>
+                  {/* Live Synchronized Hover Readout Banner (locked height prevents layout-shift shaking) */}
+                  <div className="m7-white-box rounded-xl px-3.5 py-2 border shadow-sm h-[44px] flex items-center justify-between gap-3 text-xs font-mono overflow-hidden">
+                    <div className="font-bold whitespace-nowrap shrink-0" style={{ color: '#0F172A' }}>
                       Interactive Diagnostics · {respName} ({respUnit})
                     </div>
                     {hoveredDiag ? (
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] bg-sky-100 border border-sky-300 rounded px-2.5 py-1" style={{ color: '#0F172A' }}>
-                        <span className="inline-block w-3 h-3 border border-slate-900" style={{ backgroundColor: colorOf(hoveredDiag.actual) }} />
+                      <div className="flex items-center gap-2.5 text-[10.5px] bg-sky-100 border border-sky-300 rounded px-2.5 py-1 whitespace-nowrap overflow-x-auto shrink min-w-0 tabular-nums" style={{ color: '#0F172A' }}>
+                        <span className="inline-block w-2.5 h-2.5 border border-slate-900 shrink-0" style={{ backgroundColor: colorOf(hoveredDiag.actual) }} />
                         <span><strong>Run #{hoveredDiag.runOrder}</strong> (Std #{hoveredDiag.stdOrder})</span>
-                        <span>Actual: <strong>{fmt(hoveredDiag.actual, 2)}</strong></span>
+                        <span>Act: <strong>{fmt(hoveredDiag.actual, 2)}</strong></span>
                         <span>Pred: <strong>{fmt(hoveredDiag.predicted, 2)}</strong></span>
-                        <span>Stud. R: <strong>{fmt(hoveredDiag.studentizedResid, 2)}</strong></span>
+                        <span>Stud R: <strong>{fmt(hoveredDiag.studentizedResid, 2)}</strong></span>
                         <span>Cook's D: <strong>{fmt(hoveredDiag.cooksD, 3)}</strong></span>
-                        <span>Lever: <strong>{fmt(hoveredDiag.leverage, 3)}</strong></span>
+                        <span>Lev: <strong>{fmt(hoveredDiag.leverage, 3)}</strong></span>
                       </div>
                     ) : (
-                      <div className="text-[11px]" style={{ color: '#334155' }}>
+                      <div className="text-[11px] whitespace-nowrap truncate" style={{ color: '#334155' }}>
                         Hover any colored box or line to inspect & highlight that run across all 6 plots.
                       </div>
                     )}
@@ -2102,7 +2102,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                       fill={colorOf(d.actual)}
                                       stroke="#0F172A"
                                       strokeWidth={isHot ? 2 : 0.9}
-                                      className="cursor-pointer transition-all"
+                                      className="cursor-pointer"
                                       onMouseEnter={() => setHoveredRunOrder(d.runOrder)}
                                       onMouseLeave={() => setHoveredRunOrder(null)}
                                     >
@@ -2181,7 +2181,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                       fill={colorOf(d.actual)}
                                       stroke="#0F172A"
                                       strokeWidth={isHot ? 2 : 0.9}
-                                      className="cursor-pointer transition-all"
+                                      className="cursor-pointer"
                                       onMouseEnter={() => setHoveredRunOrder(d.runOrder)}
                                       onMouseLeave={() => setHoveredRunOrder(null)}
                                     >
@@ -2382,7 +2382,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                                       fill={colorOf(d.actual)}
                                       stroke="#0F172A"
                                       strokeWidth={isHot ? 2 : 0.9}
-                                      className="cursor-pointer transition-all"
+                                      className="cursor-pointer"
                                       onMouseEnter={() => setHoveredRunOrder(d.runOrder)}
                                       onMouseLeave={() => setHoveredRunOrder(null)}
                                     >
@@ -2748,7 +2748,7 @@ export const Module7DoeWorkbench: React.FC<Props> = ({ ledger, updateLedger }) =
                         <option value="CIVIDIS">Cividis</option>
                       </select>
                     </div>
-                    <div className="text-[11px] text-cyan-300">
+                    <div className="text-[11px] text-cyan-300 whitespace-nowrap tabular-nums min-h-[20px] flex items-center">
                       {hoverInfo
                         ? `(${safeX}=${fmt(hoverInfo.x, 2)}, ${safeY}=${fmt(hoverInfo.y, 2)}) → ${fmt(hoverInfo.pred, 2)} ${activeResponse.unit}`
                         : `Range: ${fmt(surfaceData.zMin, 1)} – ${fmt(surfaceData.zMax, 1)} ${activeResponse.unit}`}
