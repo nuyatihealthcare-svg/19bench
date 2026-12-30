@@ -213,6 +213,224 @@ export function convertConcToMolar(conc: number, unit: UvVisConcUnit, mw: number
   }
 }
 
+const ATOMIC_WEIGHTS: Record<string, number> = {
+  H: 1.008,
+  B: 10.81,
+  C: 12.011,
+  N: 14.007,
+  O: 15.999,
+  F: 18.998,
+  Na: 22.99,
+  Mg: 24.305,
+  Si: 28.085,
+  P: 30.974,
+  S: 32.06,
+  Cl: 35.45,
+  K: 39.098,
+  Ca: 40.078,
+  Se: 78.971,
+  Br: 79.904,
+  I: 126.904,
+};
+
+const ORGANIC_VALENCES: Record<string, number[]> = {
+  B: [3],
+  C: [4],
+  N: [3],
+  O: [2],
+  P: [3, 5],
+  S: [2, 4, 6],
+  F: [1],
+  Cl: [1],
+  Br: [1],
+  I: [1],
+};
+
+function implicitHydrogens(symbol: string, bondSum: number): number {
+  const valences = ORGANIC_VALENCES[symbol];
+  if (!valences) return 0;
+  // Round aromatic half-orders up carefully: e.g. aromatic C with 2 ring bonds (3.0) -> 1 H; 3 bonds (4.0/4.5) -> 0 H
+  const effBonds = Math.ceil(bondSum - 1e-6);
+  for (const v of valences) {
+    if (v >= effBonds) return v - effBonds;
+  }
+  return 0;
+}
+
+/**
+ * Offline client-side SMILES parser that computes molecular weight (g/mol) and Hill-order formula
+ * so truly novel molecules (not present in PubChem) still run without dead ends.
+ */
+export function estimateMwFromSmiles(rawSmiles: string): {
+  ok: boolean;
+  mw: number;
+  formula: string;
+  heavyAtoms: number;
+} {
+  const s = rawSmiles.trim();
+  if (!s) return { ok: false, mw: 0, formula: '', heavyAtoms: 0 };
+
+  interface AtomNode {
+    symbol: string;
+    aromatic: boolean;
+    explicitH: number | null;
+    bondSum: number;
+  }
+
+  const atoms: AtomNode[] = [];
+  const stack: number[] = [];
+  const rings = new Map<string, { atomIdx: number; bondOrder: number | null }>();
+  let prevIdx: number | null = null;
+  let pendingOrder: number | null = null;
+
+  const connect = (aIdx: number, bIdx: number, order: number | null) => {
+    const a = atoms[aIdx];
+    const b = atoms[bIdx];
+    const eff = order !== null ? order : a.aromatic && b.aromatic ? 1.5 : 1;
+    a.bondSum += eff;
+    b.bondSum += eff;
+  };
+
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === ' ' || ch === '\t' || ch === '\n') break;
+    if (ch === '.') {
+      prevIdx = null;
+      pendingOrder = null;
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      if (prevIdx !== null) stack.push(prevIdx);
+      pendingOrder = null;
+      i++;
+      continue;
+    }
+    if (ch === ')') {
+      if (stack.length > 0) prevIdx = stack.pop()!;
+      pendingOrder = null;
+      i++;
+      continue;
+    }
+    if (ch === '-' || ch === '/' || ch === '\\') {
+      pendingOrder = 1;
+      i++;
+      continue;
+    }
+    if (ch === '=') {
+      pendingOrder = 2;
+      i++;
+      continue;
+    }
+    if (ch === '#') {
+      pendingOrder = 3;
+      i++;
+      continue;
+    }
+    if (ch === ':') {
+      pendingOrder = 1.5;
+      i++;
+      continue;
+    }
+    if (ch === '%' || (ch >= '0' && ch <= '9')) {
+      let ringId = ch;
+      if (ch === '%' && i + 2 < s.length) {
+        ringId = s.slice(i, i + 3);
+        i += 3;
+      } else {
+        i++;
+      }
+      if (prevIdx !== null) {
+        const open = rings.get(ringId);
+        if (open) {
+          connect(open.atomIdx, prevIdx, pendingOrder ?? open.bondOrder);
+          rings.delete(ringId);
+        } else {
+          rings.set(ringId, { atomIdx: prevIdx, bondOrder: pendingOrder });
+        }
+      }
+      pendingOrder = null;
+      continue;
+    }
+
+    let node: AtomNode | null = null;
+    if (ch === '[') {
+      const close = s.indexOf(']', i + 1);
+      if (close === -1) return { ok: false, mw: 0, formula: '', heavyAtoms: 0 };
+      const inner = s.slice(i + 1, close);
+      const m = inner.match(/^\d*([A-Z][a-z]?|[cnospb])(?:@{1,2})?(?:H(\d*))?/);
+      if (!m) {
+        i = close + 1;
+        continue;
+      }
+      const rawSym = m[1];
+      const aromatic = rawSym === rawSym.toLowerCase();
+      const sym = aromatic ? rawSym[0].toUpperCase() + rawSym.slice(1) : rawSym;
+      if (!(sym in ATOMIC_WEIGHTS)) {
+        return { ok: false, mw: 0, formula: '', heavyAtoms: 0 };
+      }
+      const explicitH = inner.includes('H') ? (m[2] ? Number(m[2]) : 1) : 0;
+      node = { symbol: sym, aromatic, explicitH, bondSum: 0 };
+      i = close + 1;
+    } else {
+      const two = s.slice(i, i + 2);
+      if (two === 'Cl' || two === 'Br') {
+        node = { symbol: two, aromatic: false, explicitH: null, bondSum: 0 };
+        i += 2;
+      } else if ('BCNOPSFI'.includes(ch)) {
+        node = { symbol: ch, aromatic: false, explicitH: null, bondSum: 0 };
+        i += 1;
+      } else if ('bcnops'.includes(ch)) {
+        node = { symbol: ch.toUpperCase(), aromatic: true, explicitH: null, bondSum: 0 };
+        i += 1;
+      } else {
+        return { ok: false, mw: 0, formula: '', heavyAtoms: 0 };
+      }
+    }
+
+    if (node) {
+      const idx = atoms.length;
+      atoms.push(node);
+      if (prevIdx !== null) connect(prevIdx, idx, pendingOrder);
+      prevIdx = idx;
+      pendingOrder = null;
+    }
+  }
+
+  if (atoms.length === 0) return { ok: false, mw: 0, formula: '', heavyAtoms: 0 };
+
+  const counts: Record<string, number> = {};
+  let mw = 0;
+  let totalH = 0;
+  for (const a of atoms) {
+    counts[a.symbol] = (counts[a.symbol] || 0) + 1;
+    mw += ATOMIC_WEIGHTS[a.symbol] || 0;
+    const h = a.explicitH !== null ? a.explicitH : implicitHydrogens(a.symbol, a.bondSum);
+    totalH += h;
+  }
+  if (totalH > 0) {
+    counts.H = (counts.H || 0) + totalH;
+    mw += totalH * ATOMIC_WEIGHTS.H;
+  }
+
+  // Hill-order molecular formula: C, H, then alphabetical
+  const keys = Object.keys(counts).filter((k) => k !== 'C' && k !== 'H').sort();
+  const ordered = [
+    ...(counts.C ? ['C'] : []),
+    ...(counts.H ? ['H'] : []),
+    ...keys,
+  ];
+  const formula = ordered.map((k) => `${k}${counts[k] > 1 ? counts[k] : ''}`).join('');
+
+  return {
+    ok: true,
+    mw: Number(mw.toFixed(2)),
+    formula,
+    heavyAtoms: atoms.length,
+  };
+}
+
 function estimateChromophoreFromSmiles(smiles: string): {
   lambdaMaxNm: number;
   secondaryNm: number[];

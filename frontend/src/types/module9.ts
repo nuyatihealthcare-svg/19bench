@@ -4,6 +4,14 @@ export type UvVisConcUnit = 'ug/mL' | 'mg/mL' | 'uM' | 'mM';
 
 export type UvVisCalUnit = 'ug/mL' | 'mg/mL';
 
+export type UvVisInputMode = 'name' | 'smiles' | 'm2';
+
+export type UvVisProvenanceSource =
+  | 'reference'
+  | 'pubchem_heuristic'
+  | 'novel_smiles_local'
+  | 'm2_ligand';
+
 export interface UvVisSolventSpec {
   id: string;
   label: string;
@@ -22,6 +30,9 @@ export interface UvVisPredictiveInput {
   concentration: number;
   concUnit: UvVisConcUnit;
   pathlengthCm: number;
+  inputMode?: UvVisInputMode;
+  provenanceSource?: UvVisProvenanceSource;
+  molecularFormula?: string;
 }
 
 export interface UvVisPredictiveResult {

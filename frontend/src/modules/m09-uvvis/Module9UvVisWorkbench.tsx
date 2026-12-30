@@ -15,10 +15,13 @@ import type {
   Module9Assessment,
   UvVisCalUnit,
   UvVisConcUnit,
+  UvVisInputMode,
+  UvVisProvenanceSource,
   UvVisSection,
 } from '../../types/module9';
 import {
   createInitialModule9Assessment,
+  estimateMwFromSmiles,
   runPredictiveUvVis,
   runWetLabCalibration,
   UVVIS_SOLVENTS,
@@ -129,10 +132,31 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
     commit({ ...assessment, calibration: { ...assessment.calibration, ...patch } }, true);
   };
 
+  const inputMode: UvVisInputMode = assessment.predictive.inputMode ?? 'name';
+  const setInputMode = (mode: UvVisInputMode) => updatePred({ inputMode: mode });
+
+  const applyLocalSmilesMw = (smiles: string, prefixNote?: string) => {
+    const parsed = estimateMwFromSmiles(smiles);
+    if (parsed.ok) {
+      updatePred({
+        canonicalSmiles: smiles.trim(),
+        mw: parsed.mw,
+        molecularFormula: parsed.formula,
+        provenanceSource: 'novel_smiles_local',
+      });
+      setLookupMsg(
+        `${prefixNote ? `${prefixNote} ` : ''}Computed offline from SMILES: MW ${parsed.mw.toFixed(2)} g/mol (${parsed.formula}, ${parsed.heavyAtoms} heavy atoms). Running local chromophore heuristic.`
+      );
+      return true;
+    }
+    setLookupMsg('Could not parse SMILES syntax. Check brackets/rings or enter MW manually.');
+    return false;
+  };
+
   const handlePubChemLookup = async (mode: 'name' | 'smiles') => {
     const q = mode === 'name' ? assessment.predictive.sampleName : assessment.predictive.canonicalSmiles;
     if (!q.trim()) {
-      setLookupMsg(`Enter a ${mode === 'name' ? 'compound name' : 'SMILES string'} first.`);
+      setLookupMsg(`Enter a ${mode === 'name' ? 'compound name' : 'canonical SMILES string'} first.`);
       return;
     }
     setLookupBusy(true);
@@ -150,23 +174,48 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
         mode
       );
       if (res.ok && res.patch) {
+        const localFormula = res.patch.smiles ? estimateMwFromSmiles(res.patch.smiles).formula : '';
         updatePred({
-          sampleName: res.patch.name || assessment.predictive.sampleName,
+          sampleName: res.patch.name || (mode === 'smiles' ? assessment.predictive.sampleName || 'Novel Compound' : q),
           canonicalSmiles: res.patch.smiles || assessment.predictive.canonicalSmiles,
           mw: res.patch.mw || assessment.predictive.mw,
+          molecularFormula: localFormula || assessment.predictive.molecularFormula,
+          provenanceSource: 'pubchem_heuristic',
         });
-        setLookupMsg(`Fetched from PubChem: ${res.patch.name || q} (MW ${res.patch.mw?.toFixed(2)} g/mol).`);
+        setLookupMsg(`Fetched from PubChem: ${res.patch.name || q} (MW ${res.patch.mw?.toFixed(2)} g/mol${localFormula ? `, ${localFormula}` : ''}).`);
+      } else if (mode === 'smiles') {
+        applyLocalSmilesMw(q, 'Not found in PubChem (novel structure).');
       } else {
-        setLookupMsg(res.message || 'Lookup returned no match.');
+        setLookupMsg(
+          `${res.message || 'Name not found in PubChem.'} Switch to "By SMILES (Novel)" to analyze a novel drug offline.`
+        );
       }
     } catch {
-      setLookupMsg('PubChem lookup failed — enter SMILES and MW manually.');
+      if (mode === 'smiles') {
+        applyLocalSmilesMw(q, 'PubChem unreachable.');
+      } else {
+        setLookupMsg('PubChem lookup failed — switch to "By SMILES (Novel)" for offline estimation.');
+      }
     } finally {
       setLookupBusy(false);
     }
   };
 
   const m2Mols = ledger.module2_molecules || [];
+
+  const effectiveSource: UvVisProvenanceSource =
+    pred.method === 'REFERENCE_LOOKUP'
+      ? 'reference'
+      : assessment.predictive.provenanceSource ?? 'novel_smiles_local';
+
+  const sourceBadge =
+    effectiveSource === 'reference'
+      ? { bg: '#DCFCE7', text: '#166534', label: 'Reference Library (±5–10 nm)' }
+      : effectiveSource === 'pubchem_heuristic'
+        ? { bg: '#E0F2FE', text: '#075985', label: 'PubChem + Chromophore Heuristic (±15–35 nm)' }
+        : effectiveSource === 'm2_ligand'
+          ? { bg: '#EDE9FE', text: '#5B21B6', label: 'Module 2 Ligand + Heuristic (±15–35 nm)' }
+          : { bg: '#FEF3C7', text: '#92400E', label: 'Novel SMILES — Local Estimate (±15–35 nm, ±30–50% ε)' };
 
   const windowBadge =
     pred.beerLambertWindow === 'OPTIMAL'
@@ -254,85 +303,206 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Left: Inputs */}
             <div className="lg:col-span-5 m7-white-box rounded-xl border border-slate-300 p-4 space-y-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold flex items-center gap-1.5" style={{ color: '#0F172A' }}>
                   <Sparkles className="w-4 h-4 text-amber-600" /> Section 1 Inputs
                 </h3>
-                {m2Mols.length > 0 && (
-                  <select
-                    className="text-[11px] rounded border border-slate-300 px-2 py-1"
-                    style={{ backgroundColor: '#F8FAFC', color: '#0F172A' }}
-                    defaultValue=""
-                    onChange={(e) => {
-                      const mol = m2Mols.find((m) => m.mol_id === e.target.value);
-                      if (!mol) return;
-                      updatePred({
-                        sampleName: mol.identity?.common_name || mol.identity?.iupac_name || mol.mol_id,
-                        canonicalSmiles: mol.identity?.canonical_smiles || assessment.predictive.canonicalSmiles,
-                        mw: mol.props?.mw || assessment.predictive.mw,
-                      });
-                    }}
-                  >
-                    <option value="">Load M2 Ligand…</option>
-                    {m2Mols.map((m) => (
-                      <option key={m.mol_id} value={m.mol_id}>
-                        {m.mol_id} — {m.identity?.common_name || 'Ligand'}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <span
+                  className="text-[9.5px] font-mono font-bold px-2 py-0.5 rounded"
+                  style={{ backgroundColor: sourceBadge.bg, color: sourceBadge.text }}
+                >
+                  {sourceBadge.label}
+                </span>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-semibold mb-1" style={{ color: '#334155' }}>Sample / API Name</label>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 text-xs"
-                    style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
-                    value={assessment.predictive.sampleName}
-                    onChange={(e) => updatePred({ sampleName: e.target.value })}
-                    placeholder="e.g., Curcumin, Quercetin, Ibuprofen"
-                  />
+              {/* 3-Mode Input Switcher: Known Drug (Name) | Novel Drug (SMILES) | From Module 2 (L1/L2) */}
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-lg border border-slate-300" style={{ backgroundColor: '#F1F5F9' }}>
+                {([
+                  { id: 'name', label: 'By Name' },
+                  { id: 'smiles', label: 'By SMILES (Novel)' },
+                  { id: 'm2', label: `From M2 (${m2Mols.length})` },
+                ] as const).map((m) => (
                   <button
+                    key={m.id}
                     type="button"
-                    disabled={lookupBusy}
-                    onClick={() => handlePubChemLookup('name')}
-                    className="px-2.5 py-1.5 rounded text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
-                    style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}
+                    onClick={() => setInputMode(m.id)}
+                    className="py-1.5 px-1.5 rounded-md text-[10.5px] font-semibold cursor-pointer transition-colors"
+                    style={
+                      inputMode === m.id
+                        ? { backgroundColor: '#0F172A', color: '#FFFFFF' }
+                        : { backgroundColor: 'transparent', color: '#334155' }
+                    }
                   >
-                    <Search className="w-3.5 h-3.5" /> {lookupBusy ? '…' : 'Find'}
+                    {m.label}
                   </button>
-                </div>
+                ))}
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold" style={{ color: '#334155' }}>canonical_smiles</label>
-                  <button
-                    type="button"
-                    disabled={lookupBusy}
-                    onClick={() => handlePubChemLookup('smiles')}
-                    className="text-[10px] font-mono underline cursor-pointer"
-                    style={{ color: '#0369A1' }}
-                  >
-                    Fetch MW from SMILES
-                  </button>
-                </div>
-                <textarea
-                  rows={2}
-                  className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-[11px] font-mono"
-                  style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
-                  value={assessment.predictive.canonicalSmiles}
-                  onChange={(e) => updatePred({ canonicalSmiles: e.target.value })}
-                  placeholder="Paste canonical SMILES…"
-                />
-                {lookupMsg && (
-                  <p className="text-[10.5px] mt-1 font-mono" style={{ color: '#0369A1' }}>
-                    {lookupMsg}
+              {/* Mode 1: Known Drug (Name Lookup) */}
+              {inputMode === 'name' && (
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1" style={{ color: '#334155' }}>
+                    Known Drug / API Name
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 text-xs"
+                      style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      value={assessment.predictive.sampleName}
+                      onChange={(e) => updatePred({ sampleName: e.target.value })}
+                      placeholder="e.g., Curcumin, Quercetin, Ibuprofen"
+                    />
+                    <button
+                      type="button"
+                      disabled={lookupBusy}
+                      onClick={() => handlePubChemLookup('name')}
+                      className="px-2.5 py-1.5 rounded text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                      style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}
+                    >
+                      <Search className="w-3.5 h-3.5" /> {lookupBusy ? '…' : 'Find'}
+                    </button>
+                  </div>
+                  <p className="text-[10px] mt-1" style={{ color: '#64748B' }}>
+                    Novel drug not in PubChem? Switch to <strong>By SMILES (Novel)</strong> to calculate offline.
                   </p>
-                )}
-              </div>
+                </div>
+              )}
+
+              {/* Mode 2: Novel Drug (SMILES First-Class + Offline MW Fallback) */}
+              {inputMode === 'smiles' && (
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1" style={{ color: '#334155' }}>
+                      Optional Sample Label / Code
+                    </label>
+                    <input
+                      type="text"
+                      className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs"
+                      style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      value={assessment.predictive.sampleName}
+                      onChange={(e) => updatePred({ sampleName: e.target.value })}
+                      placeholder="e.g., NCE-2026-01 or Analog-A"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-semibold" style={{ color: '#334155' }}>
+                        canonical_smiles (Novel or Registered)
+                      </label>
+                      {assessment.predictive.molecularFormula && (
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded" style={{ backgroundColor: '#F1F5F9', color: '#0F172A' }}>
+                          {assessment.predictive.molecularFormula}
+                        </span>
+                      )}
+                    </div>
+                    <textarea
+                      rows={3}
+                      className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-[11px] font-mono"
+                      style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      value={assessment.predictive.canonicalSmiles}
+                      onChange={(e) => updatePred({ canonicalSmiles: e.target.value, provenanceSource: 'novel_smiles_local' })}
+                      placeholder="Paste any canonical SMILES string (even brand-new molecules)…"
+                    />
+                  </div>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      disabled={lookupBusy}
+                      onClick={() => handlePubChemLookup('smiles')}
+                      className="flex-1 py-1.5 px-2.5 rounded text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                      style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}
+                    >
+                      <Search className="w-3.5 h-3.5" /> {lookupBusy ? 'Checking…' : 'Analyze SMILES (PubChem → Offline)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyLocalSmilesMw(assessment.predictive.canonicalSmiles)}
+                      className="py-1.5 px-2.5 rounded text-[10.5px] font-mono font-semibold border border-slate-300 cursor-pointer shrink-0"
+                      style={{ backgroundColor: '#F8FAFC', color: '#0F172A' }}
+                    >
+                      Calc MW Offline
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Mode 3: From Module 2 (L1/L2) */}
+              {inputMode === 'm2' && (
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold" style={{ color: '#334155' }}>
+                    Select Saved Ligand from Module 2
+                  </label>
+                  {m2Mols.length > 0 ? (
+                    <select
+                      className="w-full text-xs rounded border border-slate-300 px-2.5 py-2"
+                      style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      defaultValue=""
+                      onChange={(e) => {
+                        const mol = m2Mols.find((m) => m.mol_id === e.target.value);
+                        if (!mol) return;
+                        const smiles = mol.identity?.canonical_smiles || assessment.predictive.canonicalSmiles;
+                        const localParsed = estimateMwFromSmiles(smiles);
+                        updatePred({
+                          sampleName: mol.identity?.common_name || mol.identity?.iupac_name || mol.mol_id,
+                          canonicalSmiles: smiles,
+                          mw: mol.props?.mw || (localParsed.ok ? localParsed.mw : assessment.predictive.mw),
+                          molecularFormula: mol.identity?.formula || (localParsed.ok ? localParsed.formula : undefined),
+                          provenanceSource: 'm2_ligand',
+                        });
+                        setLookupMsg(`Loaded ${mol.mol_id} from Module 2 (${mol.identity?.common_name || 'Ligand'}).`);
+                      }}
+                    >
+                      <option value="">Choose a Module 2 ligand…</option>
+                      {m2Mols.map((m) => (
+                        <option key={m.mol_id} value={m.mol_id}>
+                          {m.mol_id} — {m.identity?.common_name || m.identity?.iupac_name || 'Ligand'} (MW {m.props?.mw?.toFixed(1) ?? '?'})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div
+                      className="text-[11px] rounded border px-3 py-2"
+                      style={{ backgroundColor: '#FFFBEB', borderColor: '#F59E0B', color: '#78350F' }}
+                    >
+                      No ligands saved in Module 2 yet. Save a molecule in Module 2 or switch to <strong>By SMILES (Novel)</strong>.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Compact active SMILES preview when not in SMILES mode */}
+              {inputMode !== 'smiles' && (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10.5px] font-semibold" style={{ color: '#475569' }}>canonical_smiles (active)</label>
+                    <button
+                      type="button"
+                      onClick={() => setInputMode('smiles')}
+                      className="text-[10px] font-mono underline cursor-pointer"
+                      style={{ color: '#0369A1' }}
+                    >
+                      Edit as Novel SMILES
+                    </button>
+                  </div>
+                  <div
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-200 text-[10.5px] font-mono truncate"
+                    style={{ backgroundColor: '#F8FAFC', color: '#334155' }}
+                    title={assessment.predictive.canonicalSmiles}
+                  >
+                    {assessment.predictive.canonicalSmiles || '—'}
+                  </div>
+                </div>
+              )}
+
+              {lookupMsg && (
+                <p
+                  className="text-[10.5px] rounded border px-2.5 py-1.5 font-mono"
+                  style={{ backgroundColor: '#F0F9FF', borderColor: '#BAE6FD', color: '#075985' }}
+                >
+                  {lookupMsg}
+                </p>
+              )}
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
