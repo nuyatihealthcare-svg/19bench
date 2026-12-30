@@ -246,7 +246,10 @@ const ORGANIC_VALENCES: Record<string, number[]> = {
   I: [1],
 };
 
-function implicitHydrogens(symbol: string, bondSum: number): number {
+function implicitHydrogens(symbol: string, bondSum: number, aromatic = false): number {
+  if (aromatic && (symbol === 'S' || symbol === 'O' || symbol === 'N')) {
+    return 0;
+  }
   const valences = ORGANIC_VALENCES[symbol];
   if (!valences) return 0;
   // Round aromatic half-orders up carefully: e.g. aromatic C with 2 ring bonds (3.0) -> 1 H; 3 bonds (4.0/4.5) -> 0 H
@@ -406,7 +409,7 @@ export function estimateMwFromSmiles(rawSmiles: string): {
   for (const a of atoms) {
     counts[a.symbol] = (counts[a.symbol] || 0) + 1;
     mw += ATOMIC_WEIGHTS[a.symbol] || 0;
-    const h = a.explicitH !== null ? a.explicitH : implicitHydrogens(a.symbol, a.bondSum);
+    const h = a.explicitH !== null ? a.explicitH : implicitHydrogens(a.symbol, a.bondSum, a.aromatic);
     totalH += h;
   }
   if (totalH > 0) {
@@ -551,8 +554,7 @@ export function runPredictiveUvVis(input: UvVisPredictiveInput): UvVisPredictive
   const ref = REFERENCE_LIBRARY.find(
     (entry) =>
       entry.smilesMatch.some((m) => m.toLowerCase() === nameKey) ||
-      (smilesKey.length > 4 && entry.smilesMatch.some((m) => m.toLowerCase() === smilesKey.toLowerCase())) ||
-      (nameKey.length >= 4 && entry.key.includes(nameKey))
+      (smilesKey.length > 4 && entry.smilesMatch.some((m) => m.toLowerCase() === smilesKey.toLowerCase()))
   );
 
   let method: UvVisPredictiveResult['method'] = 'CHROMOPHORE_HEURISTIC';
@@ -734,12 +736,12 @@ export function runWetLabCalibration(input: UvVisCalibrationInput): UvVisCalibra
     const err = ys[i] - preds[i];
     sse += err * err;
   }
-  const r2 = syy > 1e-12 ? clamp(1 - sse / syy, 0, 1) : n >= 2 ? 1 : 0;
+  const r2 = syy > 1e-12 ? clamp(1 - sse / syy, 0, 1) : 0;
   const adjR2 = n > 2 ? clamp(1 - ((1 - r2) * (n - 1)) / (n - 2), 0, 1) : r2;
   const seY = n > 2 ? Math.sqrt(sse / (n - 2)) : 0;
   const absSlope = Math.max(1e-12, Math.abs(slope));
-  const lod = n > 2 ? (3.3 * seY) / absSlope : 0;
-  const loq = n > 2 ? (10 * seY) / absSlope : 0;
+  const lod = n > 2 && slope > 0 ? (3.3 * seY) / absSlope : 0;
+  const loq = n > 2 && slope > 0 ? (10 * seY) / absSlope : 0;
 
   // Convert OLS slope (AU per concUnit) to A(1%, 1cm) and molar absorptivity ε
   // 1% w/v = 1 g/100 mL = 10 mg/mL = 10,000 µg/mL
@@ -752,18 +754,22 @@ export function runWetLabCalibration(input: UvVisCalibrationInput): UvVisCalibra
 
   const minStd = n > 0 ? Math.min(...xs) : 0;
   const maxStd = n > 0 ? Math.max(...xs) : 0;
-  const inCalibratedRange = n >= 2 && rawConc >= minStd && rawConc <= maxStd;
+  const rangeTol = Math.max(1e-6, (maxStd - minStd) * 1e-6);
+  const inCalibratedRange =
+    n >= 2 && slope > 0 && rawConc >= minStd - rangeTol && rawConc <= maxStd + rangeTol;
   const rangeNote =
     n < 2
       ? 'Add at least 3 calibration points to verify range.'
-      : inCalibratedRange
-        ? `Sample sits inside the calibrated range (${minStd}–${maxStd} ${input.concUnit}).`
-        : rawConc < minStd
-          ? `Extrapolated BELOW lowest standard (${minStd} ${input.concUnit}) — concentrate sample or extend curve.`
-          : `Extrapolated ABOVE highest standard (${maxStd} ${input.concUnit}) — increase dilution factor (DF).`;
+      : slope <= 0
+        ? 'Cannot validate sample range without a strictly positive calibration slope (m > 0).'
+        : inCalibratedRange
+          ? `Sample sits inside the calibrated range (${minStd}–${maxStd} ${input.concUnit}).`
+          : rawConc < minStd - rangeTol
+            ? `Extrapolated BELOW lowest standard (${minStd} ${input.concUnit}) — concentrate sample or extend curve.`
+            : `Extrapolated ABOVE highest standard (${maxStd} ${input.concUnit}) — increase dilution factor (DF).`;
 
   const linearityStatus: UvVisCalibrationResult['linearityStatus'] =
-    n < 3
+    n < 3 || slope <= 0
       ? 'FAIL'
       : r2 >= 0.999
         ? 'PASS_ICH_Q2'
@@ -774,17 +780,30 @@ export function runWetLabCalibration(input: UvVisCalibrationInput): UvVisCalibra
   const linearityNote =
     n < 3
       ? 'Insufficient calibration points (minimum 3 required; ICH Q2(R1) recommends ≥ 5).'
-      : linearityStatus === 'PASS_ICH_Q2'
-        ? `Excellent ICH Q2(R1) linearity (R² = ${r2.toFixed(5)} ≥ 0.999).`
-        : linearityStatus === 'ACCEPTABLE'
-          ? `Acceptable screening linearity (R² = ${r2.toFixed(5)} ≥ 0.995); verify residuals before release testing.`
-          : `Linearity gate FAILED (R² = ${r2.toFixed(5)} < 0.995). Inspect pipetting, blank stability, or saturation.`;
+      : slope <= 0
+        ? `Linearity gate FAILED: Beer–Lambert calibration requires a strictly positive slope (got m = ${slope.toFixed(6)}).`
+        : linearityStatus === 'PASS_ICH_Q2'
+          ? `Excellent ICH Q2(R1) linearity (R² = ${r2.toFixed(5)} ≥ 0.999).`
+          : linearityStatus === 'ACCEPTABLE'
+            ? `Acceptable screening linearity (R² = ${r2.toFixed(5)} ≥ 0.995); verify residuals before release testing.`
+            : `Linearity gate FAILED (R² = ${r2.toFixed(5)} < 0.995). Inspect pipetting, blank stability, or saturation.`;
 
+  // Externally studentized (leave-one-out) residual to prevent small-n outlier masking
   const residuals = validStds.map((s, i) => {
     const net = ys[i];
     const pred = preds[i];
     const res = net - pred;
-    const z = seY > 1e-12 ? res / seY : 0;
+    const h = n > 0 ? 1 / n + (sxx > 1e-12 ? Math.pow(xs[i] - meanX, 2) / sxx : 0) : 0;
+    const oneMinusH = Math.max(1e-6, 1 - h);
+    let z = 0;
+    if (n > 3 && sse > 1e-18) {
+      const sseExcl = Math.max(0, sse - (res * res) / oneMinusH);
+      const sExcl = Math.sqrt(sseExcl / (n - 3));
+      z = sExcl > 1e-12 ? res / (sExcl * Math.sqrt(oneMinusH)) : seY > 1e-12 ? res / (seY * Math.sqrt(oneMinusH)) : 0;
+    } else if (seY > 1e-12) {
+      z = res / (seY * Math.sqrt(oneMinusH));
+    }
+    z = clamp(z, -99, 99);
     return {
       id: s.id,
       conc: s.conc,
