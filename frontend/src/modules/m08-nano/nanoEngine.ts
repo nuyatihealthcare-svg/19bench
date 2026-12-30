@@ -782,6 +782,106 @@ export const calcArrheniusK = (A: number, eaKjMol: number, tempC: number) => {
 };
 export const calcT90 = (kPerDay: number) => (kPerDay > 0 ? 0.105 / kPerDay : 0);
 
+export interface ReleaseKineticsFit {
+  zeroOrderR2: number;
+  zeroOrderK: number;
+  firstOrderR2: number;
+  firstOrderK: number;
+  higuchiR2: number;
+  higuchiK: number;
+  peppasR2: number;
+  peppasK: number;
+  peppasN: number;
+  bestModel: 'Zero-Order' | 'First-Order' | 'Higuchi' | 'Korsmeyer–Peppas';
+  bestR2: number;
+  mechanism: string;
+}
+
+function olsR2(xs: number[], ys: number[]): { r2: number; slope: number; intercept: number } {
+  const n = Math.min(xs.length, ys.length);
+  if (n < 2) return { r2: 0, slope: 0, intercept: 0 };
+  const mx = xs.slice(0, n).reduce((s, v) => s + v, 0) / n;
+  const my = ys.slice(0, n).reduce((s, v) => s + v, 0) / n;
+  let sxx = 0;
+  let sxy = 0;
+  let syy = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = xs[i] - mx;
+    const dy = ys[i] - my;
+    sxx += dx * dx;
+    sxy += dx * dy;
+    syy += dy * dy;
+  }
+  const slope = sxx > 1e-12 ? sxy / sxx : 0;
+  const intercept = my - slope * mx;
+  if (syy <= 1e-12) return { r2: 1, slope, intercept };
+  let sse = 0;
+  for (let i = 0; i < n; i++) {
+    const err = ys[i] - (intercept + slope * xs[i]);
+    sse += err * err;
+  }
+  return { r2: clamp(1 - sse / syy, 0, 1), slope, intercept };
+}
+
+/**
+ * Fit all 4 classical pharmaceutical release kinetic models via OLS regression
+ * (Zero-Order, First-Order, Higuchi, and Korsmeyer–Peppas on initial <= 60% release).
+ */
+export function fitReleaseKinetics(profile: Array<{ hr: number; pct: number }>): ReleaseKineticsFit {
+  const pts = profile.filter((p) => Number.isFinite(p.hr) && Number.isFinite(p.pct));
+  const tAll = pts.map((p) => p.hr);
+  const qAll = pts.map((p) => p.pct);
+
+  // 1. Zero-Order: Q_t = Q_0 + K_0 * t
+  const zo = olsR2(tAll, qAll);
+
+  // 2. First-Order: ln(100 - Q_t) = ln(100) - K_1 * t
+  const foPts = pts.filter((p) => p.pct < 99.5);
+  const fo = olsR2(foPts.map((p) => p.hr), foPts.map((p) => Math.log(Math.max(0.5, 100 - p.pct))));
+
+  // 3. Higuchi: Q_t = K_H * sqrt(t)
+  const hig = olsR2(tAll.map((t) => Math.sqrt(Math.max(0, t))), qAll);
+
+  // 4. Korsmeyer-Peppas: ln(Q_t / 100) = ln(K_KP) + n * ln(t), strictly t > 0 and Q_t <= 60% (fallback: first 4 t>0 pts)
+  let kpPts = pts.filter((p) => p.hr > 0 && p.pct > 0 && p.pct <= 60);
+  if (kpPts.length < 3) kpPts = pts.filter((p) => p.hr > 0 && p.pct > 0).slice(0, 4);
+  const kp = olsR2(kpPts.map((p) => Math.log(p.hr)), kpPts.map((p) => Math.log(Math.max(1e-4, p.pct / 100))));
+
+  const candidates: Array<{ name: ReleaseKineticsFit['bestModel']; r2: number }> = [
+    { name: 'Korsmeyer–Peppas', r2: kp.r2 },
+    { name: 'Higuchi', r2: hig.r2 },
+    { name: 'First-Order', r2: fo.r2 },
+    { name: 'Zero-Order', r2: zo.r2 },
+  ];
+  candidates.sort((a, b) => b.r2 - a.r2);
+  const best = candidates[0];
+
+  const nExp = kp.slope;
+  const mechanism =
+    nExp <= 0.45
+      ? 'Fickian diffusion'
+      : nExp < 0.89
+        ? 'Anomalous (diffusion + erosion)'
+        : Math.abs(nExp - 0.89) <= 0.05
+          ? 'Case-II / Zero-Order transport'
+          : 'Super Case-II erosion';
+
+  return {
+    zeroOrderR2: Number(zo.r2.toFixed(4)),
+    zeroOrderK: Number(zo.slope.toFixed(3)),
+    firstOrderR2: Number(fo.r2.toFixed(4)),
+    firstOrderK: Number(Math.abs(fo.slope).toFixed(4)),
+    higuchiR2: Number(hig.r2.toFixed(4)),
+    higuchiK: Number(hig.slope.toFixed(3)),
+    peppasR2: Number(kp.r2.toFixed(4)),
+    peppasK: Number(Math.exp(kp.intercept).toFixed(4)),
+    peppasN: Number(nExp.toFixed(3)),
+    bestModel: best.name,
+    bestR2: Number(best.r2.toFixed(4)),
+    mechanism,
+  };
+}
+
 export const EVALUATION_TEST_MATRIX = [
   { category: 'Particle & Colloid Metrics', tests: 'DLS (Z-avg, PDI), NTA, Laser Diffraction', purpose: 'Mean size, multimodal aggregates, fines, batch drift' },
   { category: 'Surface Charge & Stability', tests: 'Zeta Potential (ζ), pH-titration ζ', purpose: 'Electrostatic repulsion, flocculation risk, salt screening' },

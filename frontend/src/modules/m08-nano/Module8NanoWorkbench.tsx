@@ -54,6 +54,7 @@ import {
   EVALUATION_TEST_MATRIX,
   EXCIPIENT_PRESETS,
   exportNanoBmrCsv,
+  fitReleaseKinetics,
   formatScaledMass,
   formatScaledVol,
   PRACTICAL_PITFALLS,
@@ -1326,122 +1327,426 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
       )}
 
       {/* TAB 4: 3D ROTATING CARRIER & COMPARATIVE GRAPHS */}
-      {tab === 'visuals' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-6 m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold flex items-center gap-1.5">
-                <Atom className="w-4 h-4 text-sky-600" /> 3D {CARRIER_META[activeVariant.carrier].label} ({activeVariant.id})
-              </h3>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 border border-slate-300">
-                {activeVariant.wetLabSizeNm ?? activeVariant.predictedSizeNm} nm · EE {activeVariant.wetLabEePct ?? activeVariant.predictedEePct}%{activeVariant.wetLabEePct != null || activeVariant.wetLabSizeNm != null ? ' *lab' : ''}
-              </span>
-            </div>
-            <NanoCarrier3D variant={activeVariant} />
-          </div>
+      {tab === 'visuals' && (() => {
+        const seriesPalette = ['#0284c7', '#e11d48', '#16a34a', '#d97706', '#7c3aed'];
+        const dashPatterns: Array<string | undefined> = [undefined, '7,4', '2,3', '9,3,2,3', '5,2'];
+        const kineticRows = assessment.variants.map((v, idx) => ({
+          variant: v,
+          color: seriesPalette[idx % seriesPalette.length],
+          dash: dashPatterns[idx % dashPatterns.length],
+          idx,
+          fit: fitReleaseKinetics(v.releaseProfile),
+        }));
+        const plotLeft = 58;
+        const plotTop = 32;
+        const plotW = 376;
+        const plotH = 186;
+        const plotBottom = plotTop + plotH;
+        const plotRight = plotLeft + plotW;
+        const xForHr = (hr: number) => plotLeft + (hr / 24) * plotW;
+        const yForPct = (pct: number) => plotBottom - (pct / 100) * plotH;
 
-          <div className="lg:col-span-6 space-y-4">
-            {/* Simulated Release Curve */}
-            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+        const overlapPairs: string[] = [];
+        for (let i = 0; i < assessment.variants.length; i++) {
+          for (let j = i + 1; j < assessment.variants.length; j++) {
+            const a = assessment.variants[i];
+            const b = assessment.variants[j];
+            if (
+              a.releaseProfile.length === b.releaseProfile.length &&
+              a.releaseProfile.every((p, k) => Math.abs(p.pct - b.releaseProfile[k].pct) < 0.15)
+            ) {
+              overlapPairs.push(`${a.id} & ${b.id}`);
+            }
+          }
+        }
+
+        const renderMarker = (
+          shapeIdx: number,
+          cx: number,
+          cy: number,
+          color: string,
+          isActive: boolean,
+          title: string
+        ) => {
+          const r = isActive ? 3.8 : 3.0;
+          const type = shapeIdx % 4;
+          if (type === 0) {
+            return (
+              <circle cx={cx} cy={cy} r={r} fill="#FFFFFF" stroke={color} strokeWidth={1.6}>
+                <title>{title}</title>
+              </circle>
+            );
+          }
+          if (type === 1) {
+            return (
+              <rect
+                x={cx - r}
+                y={cy - r}
+                width={r * 2}
+                height={r * 2}
+                fill="#FFFFFF"
+                stroke={color}
+                strokeWidth={1.6}
+              >
+                <title>{title}</title>
+              </rect>
+            );
+          }
+          if (type === 2) {
+            const pts = `${cx},${cy - r - 0.8} ${cx + r + 0.8},${cy} ${cx},${cy + r + 0.8} ${cx - r - 0.8},${cy}`;
+            return (
+              <polygon points={pts} fill={color} stroke="#FFFFFF" strokeWidth={0.8}>
+                <title>{title}</title>
+              </polygon>
+            );
+          }
+          const pts = `${cx},${cy - r - 0.9} ${cx + r + 0.7},${cy + r - 0.2} ${cx - r - 0.7},${cy + r - 0.2}`;
+          return (
+            <polygon points={pts} fill="#FFFFFF" stroke={color} strokeWidth={1.6}>
+              <title>{title}</title>
+            </polygon>
+          );
+        };
+
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-5 m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-bold flex items-center gap-1.5">
-                  <Activity className="w-4 h-4 text-emerald-600" /> Simulated 24 h Release Profile Comparison
+                <h3 className="text-sm font-bold flex items-center gap-1.5" style={{ color: '#0F172A' }}>
+                  <Atom className="w-4 h-4 text-sky-600" /> 3D {CARRIER_META[activeVariant.carrier].label} ({activeVariant.id})
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => downloadSvgAsPng('m8-release-svg', `${assessment.api.name} — 24h Release Comparison`, `${activeVariant.id}_release_profile.png`)}
-                  className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-700 text-white text-[10px] font-mono flex items-center gap-1 shrink-0"
-                >
-                  <Download className="w-3 h-3" /> PNG
-                </button>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded border border-slate-300" style={{ backgroundColor: '#F1F5F9', color: '#0F172A' }}>
+                  {activeVariant.wetLabSizeNm ?? activeVariant.predictedSizeNm} nm · EE {activeVariant.wetLabEePct ?? activeVariant.predictedEePct}%{activeVariant.wetLabEePct != null || activeVariant.wetLabSizeNm != null ? ' *lab' : ''}
+                </span>
               </div>
-              <svg id="m8-release-svg" viewBox="0 0 360 190" className="w-full h-48 bg-white">
-                <rect x="40" y="12" width="302" height="142" fill="#FFFFFF" stroke="#111827" strokeWidth="1.2" />
-                {[0, 25, 50, 75, 100].map((yVal) => {
-                  const yy = 154 - (yVal / 100) * 142;
-                  return (
-                    <g key={yVal}>
-                      <line x1="40" y1={yy} x2="342" y2={yy} stroke="#E5E7EB" strokeWidth="0.8" />
-                      <text x="8" y={yy + 3} fontSize="8.5" fill="#374151">{yVal}%</text>
-                    </g>
-                  );
-                })}
-                {[0, 6, 12, 18, 24].map((t) => {
-                  const xx = 40 + (t / 24) * 302;
-                  return <text key={t} x={xx - 5} y="168" fontSize="8.5" fill="#374151">{t}h</text>;
-                })}
-                {assessment.variants.map((v, idx) => {
-                  const cols = ['#0284c7', '#e11d48', '#16a34a', '#d97706', '#7c3aed'];
-                  const col = cols[idx % cols.length];
-                  const d = v.releaseProfile
-                    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${40 + (p.hr / 24) * 302} ${154 - (p.pct / 100) * 142}`)
-                    .join(' ');
-                  return <path key={v.id} d={d} fill="none" stroke={col} strokeWidth={v.id === activeVariant.id ? 2.6 : 1.5} />;
-                })}
-                <text x="168" y="183" fontSize="9.5" fontWeight="bold" fill="#111827">Time (hours)</text>
-              </svg>
-              <div className="flex flex-wrap gap-3 text-[10.5px] font-mono">
-                {assessment.variants.map((v, idx) => {
-                  const cols = ['#0284c7', '#e11d48', '#16a34a', '#d97706', '#7c3aed'];
-                  return (
-                    <span key={v.id} className="inline-flex items-center gap-1">
-                      <span className="w-3 h-1 inline-block" style={{ backgroundColor: cols[idx % cols.length] }} />
-                      {v.id} ({CARRIER_META[v.carrier].short})
+              <NanoCarrier3D variant={activeVariant} />
+            </div>
+
+            <div className="lg:col-span-7 space-y-4">
+              {/* Publication-Grade Simulated 24h Release Curve */}
+              <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold flex items-center gap-1.5" style={{ color: '#0F172A' }}>
+                      <Activity className="w-4 h-4 text-emerald-600" /> Simulated 24 h Release Profile Comparison
+                    </h3>
+                    <p className="text-[10.5px]" style={{ color: '#475569' }}>
+                      Distinct line dashes &amp; markers keep overlapping curves distinguishable · Hover points for values
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => downloadSvgAsPng('m8-release-svg', `${assessment.api.name} — 24h Release Comparison`, `${activeVariant.id}_release_profile.png`)}
+                    className="px-2.5 py-1 rounded text-[10px] font-mono flex items-center gap-1 shrink-0 cursor-pointer"
+                    style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}
+                  >
+                    <Download className="w-3 h-3" /> PNG
+                  </button>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 overflow-hidden" style={{ backgroundColor: '#FFFFFF' }}>
+                  <svg
+                    id="m8-release-svg"
+                    viewBox="0 0 460 270"
+                    className="w-full h-auto block"
+                    style={{ backgroundColor: '#FFFFFF', minHeight: 230 }}
+                  >
+                    {/* Explicit solid white backdrop inside SVG to defeat dark global SVG rules */}
+                    <rect x="0" y="0" width="460" height="270" fill="#FFFFFF" />
+                    <text x="246" y="18" textAnchor="middle" fontSize="11" fontWeight="bold" fill="#0F172A" fontFamily="system-ui, sans-serif">
+                      {assessment.api.name} — Cumulative Drug Release (24 h)
+                    </text>
+
+                    {/* Plot area */}
+                    <rect x={plotLeft} y={plotTop} width={plotW} height={plotH} fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.2" />
+
+                    {/* Y gridlines, ticks & labels */}
+                    {[0, 20, 40, 60, 80, 100].map((yVal) => {
+                      const yy = yForPct(yVal);
+                      return (
+                        <g key={yVal}>
+                          {yVal > 0 && yVal < 100 && (
+                            <line x1={plotLeft} y1={yy} x2={plotRight} y2={yy} stroke="#E2E8F0" strokeWidth="0.9" strokeDasharray="3,3" />
+                          )}
+                          <line x1={plotLeft - 4} y1={yy} x2={plotLeft} y2={yy} stroke="#0F172A" strokeWidth="1.1" />
+                          <text x={plotLeft - 7} y={yy + 3.5} textAnchor="end" fontSize="9.5" fill="#0F172A" fontFamily="ui-monospace, monospace">
+                            {yVal}%
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* X gridlines, ticks & labels */}
+                    {[0, 4, 8, 12, 16, 20, 24].map((t) => {
+                      const xx = xForHr(t);
+                      return (
+                        <g key={t}>
+                          {t > 0 && t < 24 && (
+                            <line x1={xx} y1={plotTop} x2={xx} y2={plotBottom} stroke="#F1F5F9" strokeWidth="0.9" />
+                          )}
+                          <line x1={xx} y1={plotBottom} x2={xx} y2={plotBottom + 4} stroke="#0F172A" strokeWidth="1.1" />
+                          <text x={xx} y={plotBottom + 15} textAnchor="middle" fontSize="9.5" fill="#0F172A" fontFamily="ui-monospace, monospace">
+                            {t}h
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Reference 60% Korsmeyer–Peppas validity cutoff */}
+                    <line
+                      x1={plotLeft}
+                      y1={yForPct(60)}
+                      x2={plotRight}
+                      y2={yForPct(60)}
+                      stroke="#94A3B8"
+                      strokeWidth="1"
+                      strokeDasharray="5,4"
+                    />
+                    <text x={plotRight - 4} y={yForPct(60) - 4} textAnchor="end" fontSize="7.8" fill="#475569" fontFamily="system-ui, sans-serif">
+                      KP model limit (≤ 60%)
+                    </text>
+
+                    {/* Series paths & markers */}
+                    {kineticRows.map(({ variant: v, color, dash, idx }) => {
+                      const isActive = v.id === activeVariant.id;
+                      const d = v.releaseProfile
+                        .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xForHr(p.hr).toFixed(2)} ${yForPct(p.pct).toFixed(2)}`)
+                        .join(' ');
+                      return (
+                        <g key={v.id}>
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke={color}
+                            strokeWidth={isActive ? 2.6 : 1.9}
+                            strokeDasharray={dash}
+                            strokeLinejoin="round"
+                            strokeLinecap="round"
+                          />
+                          {v.releaseProfile.map((p) => (
+                            <g key={`${v.id}-${p.hr}`}>
+                              {renderMarker(
+                                idx,
+                                xForHr(p.hr),
+                                yForPct(p.pct),
+                                color,
+                                isActive,
+                                `${v.id} (${CARRIER_META[v.carrier].short}) — ${p.hr} h: ${p.pct.toFixed(1)}%`
+                              )}
+                            </g>
+                          ))}
+                        </g>
+                      );
+                    })}
+
+                    {/* Axis titles */}
+                    <text x={plotLeft + plotW / 2} y="254" textAnchor="middle" fontSize="10.5" fontWeight="bold" fill="#0F172A" fontFamily="system-ui, sans-serif">
+                      Time (hours)
+                    </text>
+                    <text
+                      transform={`translate(16 ${plotTop + plotH / 2}) rotate(-90)`}
+                      textAnchor="middle"
+                      fontSize="10.5"
+                      fontWeight="bold"
+                      fill="#0F172A"
+                      fontFamily="system-ui, sans-serif"
+                    >
+                      Cumulative Drug Release (%)
+                    </text>
+                  </svg>
+                </div>
+
+                {/* Interactive Legend with best-fit model & R² */}
+                <div className="flex flex-wrap gap-2 text-[10.5px] font-mono">
+                  {kineticRows.map(({ variant: v, color, dash, fit }) => (
+                    <span
+                      key={v.id}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border"
+                      style={{
+                        backgroundColor: v.id === activeVariant.id ? '#F0F9FF' : '#F8FAFC',
+                        borderColor: v.id === activeVariant.id ? color : '#CBD5E1',
+                        color: '#0F172A',
+                      }}
+                    >
+                      <svg width="22" height="10" className="shrink-0">
+                        <rect x="0" y="0" width="22" height="10" fill="transparent" />
+                        <line x1="0" y1="5" x2="22" y2="5" stroke={color} strokeWidth="2.4" strokeDasharray={dash} />
+                      </svg>
+                      <strong>{v.id}</strong> ({CARRIER_META[v.carrier].short}) · {fit.bestModel} R²={fit.bestR2.toFixed(3)}
                     </span>
+                  ))}
+                </div>
+
+                {overlapPairs.length > 0 && (
+                  <div
+                    className="text-[10.5px] rounded-md border px-2.5 py-1.5"
+                    style={{ backgroundColor: '#FFFBEB', borderColor: '#F59E0B', color: '#78350F' }}
+                  >
+                    <strong>Note on overlapping curves:</strong> {overlapPairs.join(', ')} share nearly identical simulated release profiles (same carrier matrix &amp; similar drug-loading). Dashed lines and distinct markers are overlaid so both curves remain visible.
+                  </div>
+                )}
+              </div>
+
+              {/* Variant Comparison Table + Plain-English Winner Summary */}
+              <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+                <h3 className="text-sm font-bold flex items-center gap-1.5" style={{ color: '#0F172A' }}>
+                  <Layers className="w-4 h-4 text-sky-600" /> Side-by-Side Variant Comparison
+                </h3>
+                <div className="overflow-x-auto border border-slate-300 rounded">
+                  <table className="w-full text-[11px] font-mono">
+                    <thead style={{ backgroundColor: '#1E293B', color: '#FFFFFF' }}>
+                      <tr>
+                        <th className="px-2 py-1.5 text-left">ID</th>
+                        <th className="px-2 py-1.5 text-left">Carrier</th>
+                        <th className="px-1.5 py-1.5 text-right">Size</th>
+                        <th className="px-1.5 py-1.5 text-right">PDI</th>
+                        <th className="px-1.5 py-1.5 text-right">EE%</th>
+                        <th className="px-1.5 py-1.5 text-right">DL%</th>
+                        <th className="px-1.5 py-1.5 text-right">Risk</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {assessment.variants.map((v) => (
+                        <tr
+                          key={v.id}
+                          className="border-t border-slate-200"
+                          style={{
+                            backgroundColor: v.id === activeVariant.id ? '#E0F2FE' : '#FFFFFF',
+                            color: '#0F172A',
+                            fontWeight: v.id === activeVariant.id ? 600 : 400,
+                          }}
+                        >
+                          <td className="px-2 py-1">{v.id}</td>
+                          <td className="px-2 py-1">{CARRIER_META[v.carrier].short}</td>
+                          <td className="px-1.5 py-1 text-right">{v.wetLabSizeNm ?? v.predictedSizeNm}{v.wetLabSizeNm != null ? '*' : ''}</td>
+                          <td className="px-1.5 py-1 text-right">{v.wetLabPdi ?? v.predictedPdi}{v.wetLabPdi != null ? '*' : ''}</td>
+                          <td className="px-1.5 py-1 text-right">{v.wetLabEePct ?? v.predictedEePct}%{v.wetLabEePct != null ? '*' : ''}</td>
+                          <td className="px-1.5 py-1 text-right">{v.predictedDlPct}%</td>
+                          <td className="px-1.5 py-1 text-right">{v.riskScore}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {(() => {
+                  const bestRisk = [...assessment.variants].sort((a, b) => a.riskScore - b.riskScore)[0];
+                  const bestEe = [...assessment.variants].sort((a, b) => (b.wetLabEePct ?? b.predictedEePct) - (a.wetLabEePct ?? a.predictedEePct))[0];
+                  const smallest = [...assessment.variants].sort((a, b) => (a.wetLabSizeNm ?? a.predictedSizeNm) - (b.wetLabSizeNm ?? b.predictedSizeNm))[0];
+                  return (
+                    <div
+                      className="text-[11px] rounded-lg border px-3 py-2 leading-relaxed"
+                      style={{ backgroundColor: '#F8FAFC', color: '#0F172A', borderColor: '#CBD5E1' }}
+                    >
+                      <strong>Comparison Conclusion:</strong>{' '}
+                      Lowest formulation risk is <strong>{bestRisk.id} ({bestRisk.riskScore}/100)</strong>, highest entrapment efficiency is <strong>{bestEe.id} ({bestEe.wetLabEePct ?? bestEe.predictedEePct}%)</strong>, and smallest particle size is <strong>{smallest.id} ({smallest.wetLabSizeNm ?? smallest.predictedSizeNm} nm)</strong>.
+                      {assessment.variants.some((v) => v.wetLabEePct != null || v.wetLabSizeNm != null || v.wetLabPdi != null) && ' Values marked * are verified wet-lab measurements.'}
+                    </div>
                   );
-                })}
+                })()}
               </div>
             </div>
 
-            {/* Variant Comparison Table + Plain-English Winner Summary */}
-            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <h3 className="text-sm font-bold flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-sky-600" /> Side-by-Side Variant Comparison
-              </h3>
+            {/* FULL-WIDTH: Automatic OLS Release Kinetics Regression (R²) & Mechanism Interpretation */}
+            <div className="lg:col-span-12 m7-white-box rounded-xl border border-slate-300 p-4 space-y-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold flex items-center gap-1.5" style={{ color: '#0F172A' }}>
+                    <Calculator className="w-4 h-4 text-sky-600" /> Release Kinetics Regression (R²) &amp; Mechanism Interpretation
+                  </h3>
+                  <p className="text-[11px]" style={{ color: '#475569' }}>
+                    Ordinary least-squares (OLS) fits computed automatically across Zero-Order, First-Order, Higuchi, and Korsmeyer–Peppas (initial ≤ 60% release window)
+                  </p>
+                </div>
+                <span
+                  className="text-[10px] font-mono px-2.5 py-1 rounded border"
+                  style={{ backgroundColor: '#F1F5F9', borderColor: '#CBD5E1', color: '#0F172A' }}
+                >
+                  n ≤ 0.45: Fickian · 0.45–0.89: Anomalous · ~0.89: Case-II · &gt;0.94: Super Case-II
+                </span>
+              </div>
+
               <div className="overflow-x-auto border border-slate-300 rounded">
                 <table className="w-full text-[11px] font-mono">
-                  <thead className="bg-slate-800 text-white">
+                  <thead style={{ backgroundColor: '#1E293B', color: '#FFFFFF' }}>
                     <tr>
-                      <th className="px-2 py-1.5 text-left">ID</th>
-                      <th className="px-2 py-1.5 text-left">Carrier</th>
-                      <th className="px-1.5 py-1.5 text-right">Size</th>
-                      <th className="px-1.5 py-1.5 text-right">PDI</th>
-                      <th className="px-1.5 py-1.5 text-right">EE%</th>
-                      <th className="px-1.5 py-1.5 text-right">DL%</th>
-                      <th className="px-1.5 py-1.5 text-right">Risk</th>
+                      <th className="px-2.5 py-2 text-left">Variant</th>
+                      <th className="px-2 py-2 text-left">Carrier</th>
+                      <th className="px-2 py-2 text-right">Zero-Order R² (K₀)</th>
+                      <th className="px-2 py-2 text-right">First-Order R² (K₁)</th>
+                      <th className="px-2 py-2 text-right">Higuchi R² (K_H)</th>
+                      <th className="px-2 py-2 text-right">Korsmeyer–Peppas R² (n)</th>
+                      <th className="px-2.5 py-2 text-left">Best-Fit Model</th>
+                      <th className="px-2.5 py-2 text-left">Release Mechanism</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {assessment.variants.map((v) => (
-                      <tr key={v.id} className={`border-t border-slate-200 ${v.id === activeVariant.id ? 'bg-sky-50 font-semibold' : ''}`}>
-                        <td className="px-2 py-1">{v.id}</td>
-                        <td className="px-2 py-1">{CARRIER_META[v.carrier].short}</td>
-                        <td className="px-1.5 py-1 text-right">{v.wetLabSizeNm ?? v.predictedSizeNm}{v.wetLabSizeNm != null ? '*' : ''}</td>
-                        <td className="px-1.5 py-1 text-right">{v.wetLabPdi ?? v.predictedPdi}{v.wetLabPdi != null ? '*' : ''}</td>
-                        <td className="px-1.5 py-1 text-right">{v.wetLabEePct ?? v.predictedEePct}%{v.wetLabEePct != null ? '*' : ''}</td>
-                        <td className="px-1.5 py-1 text-right">{v.predictedDlPct}%</td>
-                        <td className="px-1.5 py-1 text-right">{v.riskScore}</td>
+                    {kineticRows.map(({ variant: v, color, fit }) => (
+                      <tr
+                        key={v.id}
+                        className="border-t border-slate-200"
+                        style={{
+                          backgroundColor: v.id === activeVariant.id ? '#E0F2FE' : '#FFFFFF',
+                          color: '#0F172A',
+                        }}
+                      >
+                        <td className="px-2.5 py-1.5 font-bold whitespace-nowrap">
+                          <span className="inline-block w-2.5 h-2.5 rounded-full mr-1.5 align-middle" style={{ backgroundColor: color }} />
+                          {v.id}
+                        </td>
+                        <td className="px-2 py-1.5 whitespace-nowrap">{CARRIER_META[v.carrier].short}</td>
+                        <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                          <span style={{ fontWeight: fit.bestModel === 'Zero-Order' ? 700 : 400 }}>{fit.zeroOrderR2.toFixed(4)}</span>{' '}
+                          <span style={{ color: '#64748B' }}>({fit.zeroOrderK.toFixed(2)})</span>
+                        </td>
+                        <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                          <span style={{ fontWeight: fit.bestModel === 'First-Order' ? 700 : 400 }}>{fit.firstOrderR2.toFixed(4)}</span>{' '}
+                          <span style={{ color: '#64748B' }}>({fit.firstOrderK.toFixed(3)})</span>
+                        </td>
+                        <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                          <span style={{ fontWeight: fit.bestModel === 'Higuchi' ? 700 : 400 }}>{fit.higuchiR2.toFixed(4)}</span>{' '}
+                          <span style={{ color: '#64748B' }}>({fit.higuchiK.toFixed(2)})</span>
+                        </td>
+                        <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                          <span style={{ fontWeight: fit.bestModel === 'Korsmeyer–Peppas' ? 700 : 400 }}>{fit.peppasR2.toFixed(4)}</span>{' '}
+                          <span style={{ color: '#64748B' }}>(n={fit.peppasN.toFixed(2)})</span>
+                        </td>
+                        <td className="px-2.5 py-1.5 whitespace-nowrap">
+                          <span
+                            className="px-2 py-0.5 rounded font-semibold"
+                            style={{ backgroundColor: '#DCFCE7', color: '#166534' }}
+                          >
+                            {fit.bestModel} ({fit.bestR2.toFixed(3)})
+                          </span>
+                        </td>
+                        <td className="px-2.5 py-1.5">{fit.mechanism}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              {(() => {
-                const bestRisk = [...assessment.variants].sort((a, b) => a.riskScore - b.riskScore)[0];
-                const bestEe = [...assessment.variants].sort((a, b) => (b.wetLabEePct ?? b.predictedEePct) - (a.wetLabEePct ?? a.predictedEePct))[0];
-                const smallest = [...assessment.variants].sort((a, b) => (a.wetLabSizeNm ?? a.predictedSizeNm) - (b.wetLabSizeNm ?? b.predictedSizeNm))[0];
-                return (
-                  <div className="text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 leading-relaxed" style={{ color: '#0F172A' }}>
-                    <strong>Comparison Conclusion:</strong>{' '}
-                    Lowest formulation risk is <strong>{bestRisk.id} ({bestRisk.riskScore}/100)</strong>, highest entrapment efficiency is <strong>{bestEe.id} ({bestEe.wetLabEePct ?? bestEe.predictedEePct}%)</strong>, and smallest particle size is <strong>{smallest.id} ({smallest.wetLabSizeNm ?? smallest.predictedSizeNm} nm)</strong>.
-                    {assessment.variants.some((v) => v.wetLabEePct != null || v.wetLabSizeNm != null || v.wetLabPdi != null) && ' Values marked * are verified wet-lab measurements.'}
-                  </div>
-                );
-              })()}
+
+              <div
+                className="text-[11px] rounded-lg border px-3.5 py-2.5 leading-relaxed space-y-1.5"
+                style={{ backgroundColor: '#F8FAFC', color: '#0F172A', borderColor: '#CBD5E1' }}
+              >
+                <div className="font-bold" style={{ color: '#0F172A' }}>
+                  Release Kinetics Interpretation (Plain English)
+                </div>
+                {kineticRows.map(({ variant: v, fit }) => (
+                  <p key={v.id} style={{ color: '#0F172A' }}>
+                    <strong>{v.id} ({CARRIER_META[v.carrier].short}):</strong> Best described by <strong>{fit.bestModel}</strong> kinetics (<strong>R² = {fit.bestR2.toFixed(4)}</strong>), indicating <strong>{fit.mechanism.toLowerCase()}</strong> (Korsmeyer–Peppas exponent <strong>n = {fit.peppasN.toFixed(3)}</strong>).{' '}
+                    {fit.peppasN <= 0.45
+                      ? 'Drug exits mainly by passive concentration-gradient diffusion through the carrier matrix.'
+                      : fit.peppasN < 0.89
+                        ? 'Release is governed jointly by matrix diffusion and gradual carrier erosion/relaxation.'
+                        : 'Release is dominated by carrier swelling, polymer relaxation, or erosion, producing near-constant delivery.'}
+                  </p>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB 5: FORMULA & CQA EVALUATION CALCULATOR */}
       {tab === 'formulas' && (
