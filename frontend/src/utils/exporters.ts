@@ -17,6 +17,12 @@ import {
   runPredictiveUvVis,
   runWetLabCalibration,
 } from '../modules/m09-uvvis/uvvisEngine';
+import {
+  analyzeMeasuredPeaks,
+  calculateQnmr,
+  getNmrSolvent,
+  runPredictiveNmr,
+} from '../modules/m10-nmr/nmrEngine';
 
 export function downloadBlob(content: string | Blob, filename: string, mimeType: string) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
@@ -1945,6 +1951,28 @@ function buildAcademicExperimentHTML(
         : calStd.length >= 2
           ? `<p>Ordinary least-squares (OLS) spectrophotometric calibration produced the regression equation <code>A = ${fit.slope.toFixed(5)}C ${fit.intercept >= 0 ? '+' : '-'} ${Math.abs(fit.intercept).toFixed(5)}</code> with a coefficient of determination of <strong>R&sup2; = ${fit.r2.toFixed(5)}</strong> (Adjusted R&sup2; = ${fit.adjR2.toFixed(5)}), satisfying the ICH Q2(R1) linearity gate (${fit.r2 >= 0.995 ? 'PASS &ge; 0.995' : 'REVIEW &lt; 0.995'}). The calculated Limit of Detection (LOD) and Limit of Quantification (LOQ) were <strong>${fit.lod.toFixed(3)}</strong> and <strong>${fit.loq.toFixed(3)}</strong> concentration units, respectively.</p>`
           : `<p>Calibration standards have not yet been entered for this experiment.</p>`
+    }
+    ${
+      ledger.module10_assessment
+        ? (() => {
+            const m10 = ledger.module10_assessment!;
+            const pred = runPredictiveNmr(m10.predictive);
+            const solv = getNmrSolvent(m10.wetlabSolventId);
+            const filtered = m10.measuredPeaks.filter((p) => p.nucleus === m10.wetlabNucleus);
+            const assigned = analyzeMeasuredPeaks(filtered, m10.wetlabSolventId);
+            const qres = calculateQnmr(m10.qnmr);
+            const rows = assigned
+              .map(
+                (p) =>
+                  `<tr><td style="text-align:right;"><strong>${p.deltaPpm.toFixed(2)}</strong></td><td style="text-align:right;">${p.integration.toFixed(2)}</td><td><strong>${esc(p.flag)}</strong></td><td>${esc(p.probableAssignment)}</td></tr>`
+              )
+              .join('');
+            return `<div class="m2-subhead">4B. Module 10 &mdash; &sup1;H / &sup1;&sup3;C NMR &amp; qNMR Purity Analysis</div>
+              <p><strong>Predictive Triage [ESTIMATED / SIMULATED]:</strong> Chemical-shift estimation for <em>${esc(m10.predictive.sampleName)}</em> (${esc(pred.method)}) in ${esc(getNmrSolvent(m10.predictive.solventId).label)} identified <strong>${pred.peaks1H.length}</strong> &sup1;H and <strong>${pred.peaks13C.length}</strong> &sup1;&sup3;C candidate resonance(s). ${esc(pred.uncertaintyNote)}</p>
+              <p><strong>Wet-Lab Analysis [MEASURED / ANALYZED]:</strong> ${assigned.length} measured ${esc(m10.wetlabNucleus)} peak(s) in <strong>${esc(solv.label)}</strong> were screened against Fulmer et al. (2010) residual solvent, H<sub>2</sub>O/HOD, and grease reference shifts. ${qres.valid ? `USP &lang;761&rang; qNMR internal-standard assay yielded a purity of <strong>${qres.purityPct.toFixed(2)}% w/w</strong> (${qres.mgAnalyteFound.toFixed(3)} mg active per ${m10.qnmr.analyteMassMg.toFixed(3)} mg sample; molar ratio n<sub>x</sub>/n<sub>s</sub> = ${qres.molarRatio.toFixed(4)}; status: <strong>${esc(qres.status)}</strong>).` : ''}</p>
+              ${rows ? `<table><thead><tr><th>&delta; (ppm)</th><th>Integration</th><th>Flag</th><th>Probable Assignment</th></tr></thead><tbody>${rows}</tbody></table>` : ''}`;
+          })()
+        : ''
     }
     ${
       pStats.count > 0

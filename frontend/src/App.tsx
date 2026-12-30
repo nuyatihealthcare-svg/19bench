@@ -28,8 +28,8 @@ import { Module6CompatibilityWorkbench } from './modules/m06-compatibility/Modul
 import { Module7DoeWorkbench } from './modules/m07-doe/Module7DoeWorkbench';
 import { Module8NanoWorkbench } from './modules/m08-nano/Module8NanoWorkbench';
 import { Module9UvVisWorkbench } from './modules/m09-uvvis/Module9UvVisWorkbench';
+import { Module10NmrWorkbench } from './modules/m10-nmr/Module10NmrWorkbench';
 import {
-  Module10Diagnostics,
   Module11Ftir,
   Module12Dsc,
   Module13ParticleSize,
@@ -327,7 +327,7 @@ export function App() {
         );
       case 8: return <Module8NanoWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 9: return <Module9UvVisWorkbench ledger={ledger} updateLedger={updateLedger} />;
-      case 10: return <Module10Diagnostics ledger={ledger} updateLedger={updateLedger} />;
+      case 10: return <Module10NmrWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 11: return <Module11Ftir ledger={ledger} updateLedger={updateLedger} />;
       case 12: return <Module12Dsc ledger={ledger} updateLedger={updateLedger} />;
       case 13: return <Module13ParticleSize ledger={ledger} updateLedger={updateLedger} />;

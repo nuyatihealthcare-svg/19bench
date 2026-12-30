@@ -94,12 +94,12 @@ export const MODULES_META: ModuleMeta[] = [
   },
   {
     id: 10,
-    shortTitle: 'R² & Diagnostics',
-    title: '10. R-Square & Regression Diagnostics',
+    shortTitle: 'NMR & qNMR',
+    title: '10. ¹H / ¹³C NMR & qNMR Engine',
     phase: 'Analytical',
-    formulaTitle: 'Adjusted R² & Standardized Residuals',
-    formulaLatex: 'R^2_{adj} = 1 - \\frac{(1-R^2)(n-1)}{n-p-1}, \\quad z_i = \\frac{e_i}{s_e}',
-    guideline: 'Evaluate linearity (R² ≥ 0.995 pass gate), inspect residual plots for heteroscedasticity, and flag outliers with |z| > threshold.',
+    formulaTitle: 'Chemical Shift & USP ⟨761⟩ qNMR Purity',
+    formulaLatex: '\\delta = \\frac{\\nu - \\nu_{TMS}}{\\nu_0} \\times 10^6, \\quad P_x = \\frac{I_x}{I_s}\\frac{N_s}{N_x}\\frac{M_x}{M_s}\\frac{m_s}{m_x} P_s',
+    guideline: 'Triage ¹H/¹³C shifts from name/SMILES/M2 ligand, flag Fulmer residual solvent & water peaks in wet-lab peak lists, and compute qNMR purity.',
     computeBadge: 'Deterministic',
   },
   {

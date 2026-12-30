@@ -539,6 +539,7 @@ export interface ExperimentLedger {
   m9: CalibrationPoint[];
   module9_assessment?: import('./module9').Module9Assessment;
   m10: { outlierThresholdZ: number; notes: string };
+  module10_assessment?: import('./module10').Module10Assessment;
   m11: { fileName: string; points: SpectrumPoint[]; minProminence: number };
   m12: { fileName: string; points: SpectrumPoint[]; sampleMassMg: number };
   m13: ParticleSizeData;
