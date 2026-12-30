@@ -1447,7 +1447,7 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
       {tab === 'formulas' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0C131A] border border-slate-800 rounded-xl px-4 py-2.5 text-xs">
-            <span className="text-slate-300">
+            <span className="text-slate-200">
               Interactive Nanotechnology Formula Calculators — pull live values from your active formulation variant to skip manual re-typing.
             </span>
             <button
@@ -1467,7 +1467,8 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                 setCWRec(Number((((activeVariant.apiMassMg + carrierMass) * activeVariant.predictedYieldPct) / 100).toFixed(1)));
                 setCF2Ref(activeVariant.releaseProfile.map((p) => p.pct).join(','));
               }}
-              className="px-3 py-1.5 rounded-lg bg-[#F5A623] hover:bg-amber-400 text-black font-semibold text-xs flex items-center gap-1.5 shrink-0"
+              className="px-3 py-1.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer"
+              style={{ backgroundColor: '#F5A623', color: '#000000' }}
             >
               <RefreshCw className="w-3.5 h-3.5" /> Load from {activeVariant.id} ({CARRIER_META[activeVariant.carrier].short})
             </button>
@@ -1475,80 +1476,181 @@ export const Module8NanoWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {/* 1. Particle / PDI / SSA / A:V */}
-            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <h3 className="text-xs font-bold uppercase text-sky-800">PDI, SSA &amp; A/V Ratio</h3>
-              <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono">
-                <label>SD (nm)<input type="number" value={cSd} onChange={(e) => setCSd(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
-                <label>Mean (nm)<input type="number" value={cMean} onChange={(e) => setCMean(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
-                <label>ρ (g/cm³)<input type="number" step="0.1" value={cRho} onChange={(e) => setCRho(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div>
+                <h3 className="text-xs font-bold uppercase text-sky-800">1. PDI, Specific Surface Area (SSA) &amp; A/V Ratio</h3>
+                <p className="text-[10.5px] text-slate-600 mt-0.5 leading-snug">
+                  Measures particle size uniformity (from DLS) and available surface area for faster dissolution.
+                </p>
               </div>
-              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2 space-y-0.5">
-                <div>PDI = (σ/d)² = <strong>{fPdi.toFixed(4)}</strong></div>
-                <div>SSA = 6/(ρ·d) = <strong>{fSsa.toFixed(2)} m²/g</strong></div>
-                <div>A/V = 3/r = <strong>{fAv.toFixed(4)} nm⁻¹</strong></div>
+              <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">SD, σ (nm)</span>
+                  <input type="number" value={cSd} onChange={(e) => setCSd(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">DLS peak std. dev.</span>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">Mean, d (nm)</span>
+                  <input type="number" value={cMean} onChange={(e) => setCMean(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">Z-avg diameter</span>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">Density, ρ</span>
+                  <input type="number" step="0.1" value={cRho} onChange={(e) => setCRho(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">g/cm³ (lipid ≈ 1.0)</span>
+                </label>
+              </div>
+              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2.5 space-y-1">
+                <div>PDI = (σ/d)² = <strong>{fPdi.toFixed(4)}</strong> <span className="text-[10px] font-sans text-slate-600">{fPdi < 0.3 ? '· ✓ narrow (<0.30)' : '· ⚠ broad (>0.30)'}</span></div>
+                <div>SSA = 6/(ρ·d_µm) = <strong>{fSsa.toFixed(2)} m²/g</strong></div>
+                <div>A/V = 3/r = <strong>{fAv.toFixed(4)} nm⁻¹</strong> <span className="text-[10px] font-sans text-slate-500">(r = d/2)</span></div>
+              </div>
+              <div className="text-[10px] text-slate-600 bg-sky-50 border border-sky-200 rounded px-2.5 py-1.5 leading-snug">
+                <strong>What to enter:</strong> Take <strong>Mean (d)</strong> and <strong>SD (σ)</strong> from your DLS Z-average report. Typical true density <strong>ρ</strong>: SLN/NLC ≈ <code>0.95–1.1</code>, PLGA ≈ <code>1.25–1.34</code>, nanocrystals ≈ <code>1.2–1.5</code> g/cm³.
               </div>
             </div>
 
             {/* 2. EE%, DL%, Yield% */}
-            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <h3 className="text-xs font-bold uppercase text-emerald-800">%EE, %DL &amp; %Yield</h3>
-              <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono">
-                <label>W_total (mg)<input type="number" value={cWTotal} onChange={(e) => setCWTotal(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
-                <label>W_free (mg)<input type="number" value={cWFree} onChange={(e) => setCWFree(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
-                <label>W_carrier (mg)<input type="number" value={cWCarrier} onChange={(e) => setCWCarrier(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
-                <label>W_recov (mg)<input type="number" value={cWRec} onChange={(e) => setCWRec(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div>
+                <h3 className="text-xs font-bold uppercase text-emerald-800">2. %EE, %DL &amp; Process %Yield</h3>
+                <p className="text-[10.5px] text-slate-600 mt-0.5 leading-snug">
+                  Quantifies how much API was successfully trapped inside the carrier and recovered after processing.
+                </p>
               </div>
-              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2 space-y-0.5">
-                <div>%EE = <strong>{fEe.toFixed(2)}%</strong></div>
-                <div>%DL = <strong>{fDl.toFixed(2)}%</strong></div>
-                <div>%Yield = <strong>{fYield.toFixed(2)}%</strong></div>
+              <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">W_total (mg)</span>
+                  <input type="number" value={cWTotal} onChange={(e) => setCWTotal(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">Total API weighed into batch</span>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">W_free (mg)</span>
+                  <input type="number" value={cWFree} onChange={(e) => setCWFree(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">Unentrapped API (supernatant)</span>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">W_carrier (mg)</span>
+                  <input type="number" value={cWCarrier} onChange={(e) => setCWCarrier(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">Total lipid / polymer mass</span>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">W_recov (mg)</span>
+                  <input type="number" value={cWRec} onChange={(e) => setCWRec(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">Final dried/collected mass</span>
+                </label>
+              </div>
+              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2.5 space-y-1">
+                <div>%EE = (W_tot−W_free)/W_tot×100 = <strong>{fEe.toFixed(2)}%</strong></div>
+                <div>%DL = W_ent/(W_car+W_ent)×100 = <strong>{fDl.toFixed(2)}%</strong></div>
+                <div>%Yield = W_rec/(W_tot+W_car)×100 = <strong>{fYield.toFixed(2)}%</strong></div>
+              </div>
+              <div className="text-[10px] text-slate-600 bg-emerald-50 border border-emerald-200 rounded px-2.5 py-1.5 leading-snug">
+                <strong>What to enter:</strong> Measure <strong>W_free</strong> by HPLC/UV after ultrafiltration or centrifugation (run blank membrane controls!). Typical target: <strong>%EE ≥ 70%</strong>, <strong>%DL 5–15%</strong>, <strong>%Yield ≥ 80%</strong>.
               </div>
             </div>
 
             {/* 3. Davies HLB & Osmolarity */}
-            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <h3 className="text-xs font-bold uppercase text-amber-800">Davies HLB &amp; Osmolarity</h3>
-              <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono">
-                <label>Σ Hydro.<input type="number" step="0.1" value={cHlbHyd} onChange={(e) => setCHlbHyd(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
-                <label>Σ Lipo.<input type="number" step="0.1" value={cHlbLip} onChange={(e) => setCHlbLip(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
-                <label>Conc (g/L)<input type="number" value={cConc} onChange={(e) => setCConc(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" /></label>
-                <label>MW / ν<div className="flex gap-1"><input type="number" value={cMw} onChange={(e) => setCMw(Number(e.target.value))} className="w-2/3 border border-slate-300 rounded px-1 py-1" /><input type="number" value={cIons} onChange={(e) => setCIons(Number(e.target.value))} className="w-1/3 border border-slate-300 rounded px-1 py-1" /></div></label>
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div>
+                <h3 className="text-xs font-bold uppercase text-amber-800">3. Davies HLB &amp; Osmolarity</h3>
+                <p className="text-[10.5px] text-slate-600 mt-0.5 leading-snug">
+                  Predicts surfactant emulsion behavior (W/O vs O/W) and isotonicity for IV / ocular / nasal dosing.
+                </p>
               </div>
-              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2 space-y-0.5">
-                <div>Davies HLB = <strong>{fHlb.toFixed(2)}</strong></div>
-                <div>Osmolarity ≈ <strong>{fOsm.toFixed(1)} mOsm/L</strong></div>
+              <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">Σ Hydrophilic</span>
+                  <input type="number" step="0.1" value={cHlbHyd} onChange={(e) => setCHlbHyd(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">Sum of polar group #s</span>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">Σ Lipophilic</span>
+                  <input type="number" step="0.1" value={cHlbLip} onChange={(e) => setCHlbLip(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">Sum of –CH₂/–CH₃ #s</span>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">Conc (g/L)</span>
+                  <input type="number" value={cConc} onChange={(e) => setCConc(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1.5 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">Saline = 9 g/L NaCl</span>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">MW / Ions (ν)</span>
+                  <div className="flex gap-1"><input type="number" value={cMw} onChange={(e) => setCMw(Number(e.target.value))} className="w-2/3 border border-slate-300 rounded px-1 py-1" /><input type="number" value={cIons} onChange={(e) => setCIons(Number(e.target.value))} className="w-1/3 border border-slate-300 rounded px-1 py-1" /></div>
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">NaCl: 58.44, ν = 2</span>
+                </label>
+              </div>
+              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2.5 space-y-1">
+                <div>HLB = 7 + ΣH − ΣL = <strong>{fHlb.toFixed(2)}</strong> <span className="text-[10px] font-sans text-slate-600">{fHlb >= 8 && fHlb <= 16 ? '(O/W)' : fHlb < 7 ? '(W/O)' : '(solubilizer)'}</span></div>
+                <div>Osm ≈ (C/MW)·ν·1000 = <strong>{fOsm.toFixed(1)} mOsm/L</strong></div>
+              </div>
+              <div className="text-[10px] text-slate-600 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 leading-snug">
+                <strong>Guide:</strong> Davies group values: <code>–OH = +1.9</code>, <code>–O– = +1.3</code>, <code>–CH₂– = 0.475</code>. <strong>Isotonic</strong> blood/tear window is <strong>270–310 mOsm/L</strong> (non-electrolytes like mannitol use <code>ν = 1</code>).
               </div>
             </div>
 
             {/* 4. Similarity Factor f2 + Release Kinetics Reference */}
-            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2 md:col-span-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <h3 className="text-xs font-bold uppercase text-indigo-800">Release Similarity Factor (f₂) &amp; Kinetic Models</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
-                <label>Reference R_t (%)<input value={cF2Ref} onChange={(e) => setCF2Ref(e.target.value)} className="w-full border border-slate-300 rounded px-2 py-1" /></label>
-                <label>Test T_t (%)<input value={cF2Test} onChange={(e) => setCF2Test(e.target.value)} className="w-full border border-slate-300 rounded px-2 py-1" /></label>
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5 md:col-span-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div>
+                <h3 className="text-xs font-bold uppercase text-indigo-800">4. Release Similarity Factor (f₂) &amp; Kinetic Models</h3>
+                <p className="text-[10.5px] text-slate-600 mt-0.5 leading-snug">
+                  Compares two cumulative drug release curves (% dissolved at identical time points) — used by FDA/EMA to judge batch equivalence.
+                </p>
               </div>
-              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2">
-                f₂ = <strong>{f2Val.toFixed(2)}</strong> · {f2Val >= 50 ? '✅ Similar release profiles (f₂ ≥ 50)' : '⚠️ Dissimilar profiles (f₂ < 50)'}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px] font-mono">
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">Reference Curve R_t (% released)</span>
+                  <input value={cF2Ref} onChange={(e) => setCF2Ref(e.target.value)} className="w-full border border-slate-300 rounded px-2 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block">Comma-separated % values (e.g., 0,18,35,52,68,82,92)</span>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">Test Curve T_t (% released)</span>
+                  <input value={cF2Test} onChange={(e) => setCF2Test(e.target.value)} className="w-full border border-slate-300 rounded px-2 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block">Same # of time points as Reference (match order)</span>
+                </label>
+              </div>
+              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2.5">
+                f₂ = 50·log₁₀[100 / √(1 + Σ(Rₜ−Tₜ)² / n)] = <strong>{f2Val.toFixed(2)}</strong> · {f2Val >= 50 ? '✅ Similar release profiles (f₂ ≥ 50)' : '⚠️ Dissimilar profiles (f₂ < 50)'}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px] font-mono">
-                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>Zero-Order</strong><div className="text-slate-600">Qₜ = Q₀ + K₀t</div></div>
-                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>First-Order</strong><div className="text-slate-600">ln Qₜ = ln Q₀ + K₁t</div></div>
-                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>Higuchi</strong><div className="text-slate-600">Qₜ = K_H · √t</div></div>
-                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>Korsmeyer–Peppas</strong><div className="text-slate-600">Mₜ/M∞ = K · tⁿ</div></div>
+                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>Zero-Order</strong><div className="text-slate-600">Qₜ = Q₀ + K₀t</div><div className="text-[9px] font-sans text-slate-500">Constant rate release</div></div>
+                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>First-Order</strong><div className="text-slate-600">ln Qₜ = ln Q₀ + K₁t</div><div className="text-[9px] font-sans text-slate-500">Conc.-dependent</div></div>
+                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>Higuchi</strong><div className="text-slate-600">Qₜ = K_H · √t</div><div className="text-[9px] font-sans text-slate-500">Matrix diffusion</div></div>
+                <div className="bg-slate-50 border border-slate-200 rounded p-1.5"><strong>Korsmeyer–Peppas</strong><div className="text-slate-600">Mₜ/M∞ = K · tⁿ</div><div className="text-[9px] font-sans text-slate-500">Use first ≤60% release</div></div>
               </div>
             </div>
 
             {/* 5. Arrhenius & Shelf Life t90 */}
-            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <h3 className="text-xs font-bold uppercase text-rose-800">Arrhenius k &amp; Shelf Life t₉₀</h3>
-              <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono">
-                <label>A (day⁻¹)<input type="number" value={cArrA} onChange={(e) => setCArrA(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1 py-1" /></label>
-                <label>Eₐ (kJ)<input type="number" value={cArrEa} onChange={(e) => setCArrEa(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1 py-1" /></label>
-                <label>T (°C)<input type="number" value={cArrT} onChange={(e) => setCArrT(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1 py-1" /></label>
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div>
+                <h3 className="text-xs font-bold uppercase text-rose-800">5. Arrhenius k &amp; Shelf Life (t₉₀)</h3>
+                <p className="text-[10.5px] text-slate-600 mt-0.5 leading-snug">
+                  Predicts degradation rate constant and time until 90% potency remains at a storage temperature.
+                </p>
               </div>
-              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2 space-y-0.5">
-                <div>k = <strong>{fArrK.toExponential(3)} day⁻¹</strong></div>
+              <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">A (day⁻¹)</span>
+                  <input type="number" value={cArrA} onChange={(e) => setCArrA(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">Pre-exp. factor</span>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">Eₐ (kJ/mol)</span>
+                  <input type="number" value={cArrEa} onChange={(e) => setCArrEa(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">Typical 50–90</span>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="font-semibold block">T (°C)</span>
+                  <input type="number" value={cArrT} onChange={(e) => setCArrT(Number(e.target.value))} className="w-full border border-slate-300 rounded px-1 py-1" />
+                  <span className="text-[9.5px] font-sans text-slate-500 block leading-tight">25°C / 40°C / 4°C</span>
+                </label>
+              </div>
+              <div className="text-xs font-mono bg-slate-50 border border-slate-200 rounded p-2.5 space-y-1">
+                <div>k = A·e^(−Eₐ/RT) = <strong>{fArrK.toExponential(3)} day⁻¹</strong></div>
                 <div>t₉₀ = 0.105/k = <strong>{fT90 > 1e5 ? fT90.toExponential(2) : fT90.toFixed(1)} days</strong></div>
+              </div>
+              <div className="text-[10px] text-slate-600 bg-rose-50 border border-rose-200 rounded px-2.5 py-1.5 leading-snug">
+                <strong>What to enter:</strong> Fit <strong>A</strong> and <strong>Eₐ</strong> from accelerated stability (e.g., 40 °C / 50 °C / 60 °C assay loss), then plug in <strong>T = 25 °C</strong> (room) or <strong>4 °C</strong> (fridge) to project <strong>t₉₀</strong>.
               </div>
             </div>
           </div>
