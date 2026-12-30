@@ -81,13 +81,25 @@ export const NMR_SOLVENTS: NmrSolventSpec[] = [
 
 const TRACE_SOLVENTS_1H: Array<{ name: string; ppm: number; tol: number }> = [
   { name: 'Silicone grease (PDMS)', ppm: 0.07, tol: 0.04 },
-  { name: 'Hydrocarbon grease (CH₂)', ppm: 1.26, tol: 0.04 },
   { name: 'Hydrocarbon grease (CH₃)', ppm: 0.86, tol: 0.04 },
+  { name: 'n-Hexane (CH₃ / CH₂)', ppm: 0.88, tol: 0.04 },
+  { name: 'Hydrocarbon grease (CH₂)', ppm: 1.26, tol: 0.04 },
+  { name: 'Diethyl ether (CH₃)', ppm: 1.21, tol: 0.04 },
+  { name: 'THF (β-CH₂)', ppm: 1.85, tol: 0.04 },
   { name: 'Ethyl acetate (CH₃CO)', ppm: 2.05, tol: 0.04 },
   { name: 'Acetone (trace)', ppm: 2.17, tol: 0.04 },
-  { name: 'Dichloromethane (DCM)', ppm: 5.30, tol: 0.04 },
-  { name: 'Ethanol (CH₂)', ppm: 3.72, tol: 0.05 },
+  { name: 'Toluene (CH₃)', ppm: 2.36, tol: 0.04 },
+  { name: 'DMSO (trace)', ppm: 2.62, tol: 0.04 },
+  { name: 'DMF (N-CH₃)', ppm: 2.88, tol: 0.04 },
+  { name: 'DMF (N-CH₃)', ppm: 2.96, tol: 0.04 },
   { name: 'Methanol (CH₃)', ppm: 3.49, tol: 0.04 },
+  { name: 'Diethyl ether (CH₂)', ppm: 3.48, tol: 0.04 },
+  { name: 'THF (α-CH₂)', ppm: 3.76, tol: 0.04 },
+  { name: 'Ethanol (CH₂)', ppm: 3.72, tol: 0.05 },
+  { name: 'Ethyl acetate (CH₂)', ppm: 4.12, tol: 0.04 },
+  { name: 'Dichloromethane (DCM)', ppm: 5.30, tol: 0.04 },
+  { name: 'Toluene (Ar-H)', ppm: 7.20, tol: 0.04 },
+  { name: 'DMF (CHO)', ppm: 8.02, tol: 0.04 },
 ];
 
 interface RefNmrEntry {
@@ -191,6 +203,156 @@ const REFERENCE_NMR: RefNmrEntry[] = [
       { nucleus: '13C', deltaPpm: 121.2, relIntensity: 2, multiplicity: 'd', assignment: 'Ar C-2,6', region: 'Aromatic' },
       { nucleus: '13C', deltaPpm: 115.4, relIntensity: 2, multiplicity: 'd', assignment: 'Ar C-3,5', region: 'Aromatic' },
       { nucleus: '13C', deltaPpm: 24.1, relIntensity: 1, multiplicity: 'q', assignment: 'Acetyl CH₃', region: 'Aliphatic' },
+    ],
+  },
+  {
+    key: 'ibuprofen',
+    label: 'Ibuprofen',
+    matches: ['ibuprofen', 'CC(C)Cc1ccc(C(C)C(=O)O)cc1'],
+    peaks1H: [
+      { nucleus: '1H', deltaPpm: 12.2, relIntensity: 1, multiplicity: 's (br)', protonCount: 1, assignment: '-COOH carboxylic acid', region: 'Carboxylic acid' },
+      { nucleus: '1H', deltaPpm: 7.21, relIntensity: 2, multiplicity: 'd (J≈8.0 Hz)', protonCount: 2, assignment: 'Ar-H (meta to iBu)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 7.09, relIntensity: 2, multiplicity: 'd (J≈8.0 Hz)', protonCount: 2, assignment: 'Ar-H (ortho to iBu)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 3.68, relIntensity: 1, multiplicity: 'q (J≈7.1 Hz)', protonCount: 1, assignment: 'α-CH (CH-COOH)', region: 'α-Carbonyl' },
+      { nucleus: '1H', deltaPpm: 2.44, relIntensity: 2, multiplicity: 'd (J≈7.2 Hz)', protonCount: 2, assignment: 'Benzylic -CH₂-', region: 'Benzylic' },
+      { nucleus: '1H', deltaPpm: 1.84, relIntensity: 1, multiplicity: 'm', protonCount: 1, assignment: 'iBu -CH(CH₃)₂', region: 'Aliphatic' },
+      { nucleus: '1H', deltaPpm: 1.48, relIntensity: 3, multiplicity: 'd (J≈7.1 Hz)', protonCount: 3, assignment: 'α-CH₃', region: 'Aliphatic' },
+      { nucleus: '1H', deltaPpm: 0.89, relIntensity: 6, multiplicity: 'd (J≈6.6 Hz)', protonCount: 6, assignment: 'iBu -CH(CH₃)₂', region: 'Aliphatic' },
+    ],
+    peaks13C: [
+      { nucleus: '13C', deltaPpm: 175.6, relIntensity: 1, multiplicity: 's', assignment: '-COOH', region: 'Carbonyl' },
+      { nucleus: '13C', deltaPpm: 140.5, relIntensity: 1, multiplicity: 's', assignment: 'Ar C-4 (iBu)', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 137.8, relIntensity: 1, multiplicity: 's', assignment: 'Ar C-1', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 129.3, relIntensity: 2, multiplicity: 'd', assignment: 'Ar CH', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 127.3, relIntensity: 2, multiplicity: 'd', assignment: 'Ar CH', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 45.0, relIntensity: 2, multiplicity: 'd/t', assignment: 'α-CH & benzylic CH₂', region: 'Aliphatic' },
+      { nucleus: '13C', deltaPpm: 30.1, relIntensity: 1, multiplicity: 'd', assignment: 'iBu CH', region: 'Aliphatic' },
+      { nucleus: '13C', deltaPpm: 22.3, relIntensity: 2, multiplicity: 'q', assignment: 'iBu (CH₃)₂', region: 'Aliphatic' },
+      { nucleus: '13C', deltaPpm: 18.5, relIntensity: 1, multiplicity: 'q', assignment: 'α-CH₃', region: 'Aliphatic' },
+    ],
+  },
+  {
+    key: 'quercetin',
+    label: 'Quercetin',
+    matches: ['quercetin', 'O=c1c(O)c(-c2ccc(O)c(O)c2)oc2cc(O)cc(O)c12'],
+    peaks1H: [
+      { nucleus: '1H', deltaPpm: 12.49, relIntensity: 1, multiplicity: 's', protonCount: 1, assignment: '5-OH (chelated to C=O)', region: 'Chelated OH' },
+      { nucleus: '1H', deltaPpm: 10.78, relIntensity: 1, multiplicity: 's (br)', protonCount: 1, assignment: '7-OH phenolic', region: 'Phenolic OH' },
+      { nucleus: '1H', deltaPpm: 9.59, relIntensity: 1, multiplicity: 's (br)', protonCount: 1, assignment: '3-OH / 4\'-OH', region: 'Phenolic OH' },
+      { nucleus: '1H', deltaPpm: 9.35, relIntensity: 1, multiplicity: 's (br)', protonCount: 1, assignment: '3\'-OH catechol', region: 'Phenolic OH' },
+      { nucleus: '1H', deltaPpm: 7.67, relIntensity: 1, multiplicity: 'd (J≈2.2 Hz)', protonCount: 1, assignment: 'H-2\' (B-ring)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 7.53, relIntensity: 1, multiplicity: 'dd', protonCount: 1, assignment: 'H-6\' (B-ring)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 6.88, relIntensity: 1, multiplicity: 'd (J≈8.5 Hz)', protonCount: 1, assignment: 'H-5\' (B-ring)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 6.40, relIntensity: 1, multiplicity: 'd (J≈2.0 Hz)', protonCount: 1, assignment: 'H-8 (A-ring)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 6.18, relIntensity: 1, multiplicity: 'd (J≈2.0 Hz)', protonCount: 1, assignment: 'H-6 (A-ring)', region: 'Aromatic' },
+    ],
+    peaks13C: [
+      { nucleus: '13C', deltaPpm: 175.8, relIntensity: 1, multiplicity: 's', assignment: 'C-4 carbonyl', region: 'Carbonyl' },
+      { nucleus: '13C', deltaPpm: 163.9, relIntensity: 1, multiplicity: 's', assignment: 'C-7 (A-ring)', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 160.7, relIntensity: 1, multiplicity: 's', assignment: 'C-5 (A-ring)', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 156.1, relIntensity: 1, multiplicity: 's', assignment: 'C-9', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 147.7, relIntensity: 1, multiplicity: 's', assignment: 'C-4\'', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 146.8, relIntensity: 1, multiplicity: 's', assignment: 'C-2', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 145.0, relIntensity: 1, multiplicity: 's', assignment: 'C-3\'', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 135.7, relIntensity: 1, multiplicity: 's', assignment: 'C-3', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 121.9, relIntensity: 1, multiplicity: 's', assignment: 'C-1\'', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 115.6, relIntensity: 2, multiplicity: 'd', assignment: 'C-2\' / C-5\'', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 103.0, relIntensity: 1, multiplicity: 's', assignment: 'C-10', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 98.2, relIntensity: 1, multiplicity: 'd', assignment: 'C-6', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 93.3, relIntensity: 1, multiplicity: 'd', assignment: 'C-8', region: 'Aromatic' },
+    ],
+  },
+  {
+    key: 'resveratrol',
+    label: 'Resveratrol',
+    matches: ['resveratrol', 'Oc1ccc(/C=C/c2cc(O)cc(O)c2)cc1'],
+    peaks1H: [
+      { nucleus: '1H', deltaPpm: 9.52, relIntensity: 1, multiplicity: 's (br)', protonCount: 1, assignment: '4\'-OH phenolic', region: 'Phenolic OH' },
+      { nucleus: '1H', deltaPpm: 9.18, relIntensity: 2, multiplicity: 's (br)', protonCount: 2, assignment: '3,5-OH phenolic (×2)', region: 'Phenolic OH' },
+      { nucleus: '1H', deltaPpm: 7.38, relIntensity: 2, multiplicity: 'd (J≈8.5 Hz)', protonCount: 2, assignment: 'H-2\',6\' (B-ring)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 6.91, relIntensity: 1, multiplicity: 'd (J≈16.3 Hz)', protonCount: 1, assignment: 'trans-Alkene CH', region: 'Vinylic' },
+      { nucleus: '1H', deltaPpm: 6.80, relIntensity: 1, multiplicity: 'd (J≈16.3 Hz)', protonCount: 1, assignment: 'trans-Alkene CH', region: 'Vinylic' },
+      { nucleus: '1H', deltaPpm: 6.74, relIntensity: 2, multiplicity: 'd (J≈8.5 Hz)', protonCount: 2, assignment: 'H-3\',5\' (B-ring)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 6.37, relIntensity: 2, multiplicity: 'd (J≈2.1 Hz)', protonCount: 2, assignment: 'H-2,6 (A-ring)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 6.10, relIntensity: 1, multiplicity: 't (J≈2.1 Hz)', protonCount: 1, assignment: 'H-4 (A-ring)', region: 'Aromatic' },
+    ],
+    peaks13C: [
+      { nucleus: '13C', deltaPpm: 158.6, relIntensity: 2, multiplicity: 's', assignment: 'C-3,5 (OH)', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 157.3, relIntensity: 1, multiplicity: 's', assignment: 'C-4\' (OH)', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 139.4, relIntensity: 1, multiplicity: 's', assignment: 'C-1', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 127.9, relIntensity: 3, multiplicity: 'd', assignment: 'C-2\',6\' & α-CH', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 125.7, relIntensity: 1, multiplicity: 'd', assignment: 'β-CH alkene', region: 'Olefinic' },
+      { nucleus: '13C', deltaPpm: 115.6, relIntensity: 2, multiplicity: 'd', assignment: 'C-3\',5\'', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 104.4, relIntensity: 2, multiplicity: 'd', assignment: 'C-2,6', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 101.9, relIntensity: 1, multiplicity: 'd', assignment: 'C-4', region: 'Aromatic' },
+    ],
+  },
+  {
+    key: 'metformin',
+    label: 'Metformin',
+    matches: ['metformin', 'CN(C)C(=N)NC(=N)N'],
+    peaks1H: [
+      { nucleus: '1H', deltaPpm: 7.15, relIntensity: 4, multiplicity: 's (br)', protonCount: 4, assignment: 'Biguanide -NH/-NH₂', region: 'Amine / NH' },
+      { nucleus: '1H', deltaPpm: 2.95, relIntensity: 6, multiplicity: 's', protonCount: 6, assignment: 'N(CH₃)₂ dimethyl', region: 'N-Methyl' },
+    ],
+    peaks13C: [
+      { nucleus: '13C', deltaPpm: 159.4, relIntensity: 1, multiplicity: 's', assignment: 'C=NH guanidine', region: 'Guanidine' },
+      { nucleus: '13C', deltaPpm: 158.3, relIntensity: 1, multiplicity: 's', assignment: 'C=NH guanidine', region: 'Guanidine' },
+      { nucleus: '13C', deltaPpm: 37.8, relIntensity: 2, multiplicity: 'q', assignment: 'N(CH₃)₂', region: 'Aliphatic N' },
+    ],
+  },
+  {
+    key: 'diclofenac',
+    label: 'Diclofenac',
+    matches: ['diclofenac', 'O=C(O)Cc1ccccc1Nc1c(Cl)cccc1Cl'],
+    peaks1H: [
+      { nucleus: '1H', deltaPpm: 12.6, relIntensity: 1, multiplicity: 's (br)', protonCount: 1, assignment: '-COOH', region: 'Carboxylic acid' },
+      { nucleus: '1H', deltaPpm: 7.51, relIntensity: 2, multiplicity: 'd (J≈8.1 Hz)', protonCount: 2, assignment: 'Ar-H (meta to Cl)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 7.18, relIntensity: 2, multiplicity: 'm', protonCount: 2, assignment: 'Ar-H (phenylacetic)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 7.05, relIntensity: 1, multiplicity: 't', protonCount: 1, assignment: 'Ar-H (para to N)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 6.84, relIntensity: 1, multiplicity: 't', protonCount: 1, assignment: 'Ar-H', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 6.26, relIntensity: 1, multiplicity: 'd', protonCount: 1, assignment: 'Ar-H (ortho to NH)', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 3.70, relIntensity: 2, multiplicity: 's', protonCount: 2, assignment: 'Ar-CH₂-COOH', region: 'Benzylic' },
+    ],
+    peaks13C: [
+      { nucleus: '13C', deltaPpm: 173.4, relIntensity: 1, multiplicity: 's', assignment: '-COOH', region: 'Carbonyl' },
+      { nucleus: '13C', deltaPpm: 142.8, relIntensity: 1, multiplicity: 's', assignment: 'Ar C-NH', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 137.4, relIntensity: 1, multiplicity: 's', assignment: 'Ar C-NH (Cl₂)', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 130.9, relIntensity: 2, multiplicity: 's', assignment: 'Ar C-Cl (×2)', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 129.1, relIntensity: 2, multiplicity: 'd', assignment: 'Ar CH', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 127.6, relIntensity: 2, multiplicity: 'd', assignment: 'Ar CH', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 116.2, relIntensity: 1, multiplicity: 'd', assignment: 'Ar CH (ortho-NH)', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 37.8, relIntensity: 1, multiplicity: 't', assignment: 'Ar-CH₂-COOH', region: 'Aliphatic' },
+    ],
+  },
+  {
+    key: 'berberine',
+    label: 'Berberine',
+    matches: ['berberine'],
+    peaks1H: [
+      { nucleus: '1H', deltaPpm: 9.90, relIntensity: 1, multiplicity: 's', protonCount: 1, assignment: 'H-8 (iminium)', region: 'Heteroaromatic' },
+      { nucleus: '1H', deltaPpm: 8.95, relIntensity: 1, multiplicity: 's', protonCount: 1, assignment: 'H-13', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 8.20, relIntensity: 1, multiplicity: 'd (J≈9.1 Hz)', protonCount: 1, assignment: 'H-11', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 8.01, relIntensity: 1, multiplicity: 'd (J≈9.1 Hz)', protonCount: 1, assignment: 'H-12', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 7.80, relIntensity: 1, multiplicity: 's', protonCount: 1, assignment: 'H-1', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 7.09, relIntensity: 1, multiplicity: 's', protonCount: 1, assignment: 'H-4', region: 'Aromatic' },
+      { nucleus: '1H', deltaPpm: 6.18, relIntensity: 2, multiplicity: 's', protonCount: 2, assignment: '-OCH₂O- methylenedioxy', region: 'O-CH₂-O' },
+      { nucleus: '1H', deltaPpm: 4.94, relIntensity: 2, multiplicity: 't', protonCount: 2, assignment: 'H-6 (CH₂-N⁺)', region: 'N-Aliphatic' },
+      { nucleus: '1H', deltaPpm: 4.09, relIntensity: 3, multiplicity: 's', protonCount: 3, assignment: '9-OCH₃', region: 'Methoxy' },
+      { nucleus: '1H', deltaPpm: 4.07, relIntensity: 3, multiplicity: 's', protonCount: 3, assignment: '10-OCH₃', region: 'Methoxy' },
+      { nucleus: '1H', deltaPpm: 3.21, relIntensity: 2, multiplicity: 't', protonCount: 2, assignment: 'H-5 (Ar-CH₂)', region: 'Benzylic' },
+    ],
+    peaks13C: [
+      { nucleus: '13C', deltaPpm: 150.4, relIntensity: 1, multiplicity: 's', assignment: 'C-10 (OMe)', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 149.8, relIntensity: 1, multiplicity: 's', assignment: 'C-3', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 147.7, relIntensity: 1, multiplicity: 's', assignment: 'C-2', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 145.5, relIntensity: 1, multiplicity: 'd', assignment: 'C-8 (iminium)', region: 'Heteroaromatic' },
+      { nucleus: '13C', deltaPpm: 143.6, relIntensity: 1, multiplicity: 's', assignment: 'C-9 (OMe)', region: 'Aromatic' },
+      { nucleus: '13C', deltaPpm: 102.1, relIntensity: 1, multiplicity: 't', assignment: '-OCH₂O-', region: 'O-CH₂-O' },
+      { nucleus: '13C', deltaPpm: 62.0, relIntensity: 1, multiplicity: 'q', assignment: '9-OCH₃', region: 'Aliphatic O' },
+      { nucleus: '13C', deltaPpm: 57.1, relIntensity: 1, multiplicity: 'q', assignment: '10-OCH₃', region: 'Aliphatic O' },
+      { nucleus: '13C', deltaPpm: 55.2, relIntensity: 1, multiplicity: 't', assignment: 'C-6 (N⁺-CH₂)', region: 'Aliphatic N' },
+      { nucleus: '13C', deltaPpm: 26.4, relIntensity: 1, multiplicity: 't', assignment: 'C-5 (Ar-CH₂)', region: 'Aliphatic' },
     ],
   },
 ];
@@ -548,3 +710,179 @@ export function createInitialModule10Assessment(ledger?: ExperimentLedger): Modu
     updatedAt: new Date().toISOString(),
   };
 }
+
+export interface NmrComparisonResult {
+  verdict: 'CONSISTENT' | 'PARTIAL_MATCH' | 'LOW_MATCH' | 'NO_DATA';
+  matchPct: number;
+  matchedCount: number;
+  expectedCount: number;
+  exchangedSkippedCount: number;
+  matchedPairs: Array<{ predPpm: number; measPpm: number; diffPpm: number; assignment: string }>;
+  missingPeaks: Array<{ predPpm: number; assignment: string }>;
+  extraAnalytePeaks: Array<{ measPpm: number; id: string; assignment: string }>;
+  plainEnglishSummary: string;
+}
+
+/**
+ * Automatically compares predicted resonances against measured ANALYTE peaks
+ * (ignoring solvent, water, grease, and exchangeable -OH/-NH/-COOH in CD3OD/D2O).
+ */
+export function comparePredictedVsMeasured(
+  predicted: NmrPredictedPeak[],
+  assigned: NmrAssignedPeak[],
+  nucleus: NmrNucleus,
+  solventId: string,
+  method: NmrPredictiveResult['method']
+): NmrComparisonResult {
+  const analyteMeas = assigned.filter((a) => a.flag === 'ANALYTE' && a.nucleus === nucleus);
+  if (predicted.length === 0 || analyteMeas.length === 0) {
+    return {
+      verdict: 'NO_DATA',
+      matchPct: 0,
+      matchedCount: 0,
+      expectedCount: predicted.length,
+      exchangedSkippedCount: 0,
+      matchedPairs: [],
+      missingPeaks: [],
+      extraAnalytePeaks: [],
+      plainEnglishSummary:
+        analyteMeas.length === 0
+          ? 'No analyte peaks entered yet. Paste or upload your peak list to compare against the predicted structure.'
+          : 'No predicted signals available for this nucleus.',
+    };
+  }
+
+  const isProtic = solventId === 'cd3od' || solventId === 'd2o';
+  const tol = nucleus === '1H' ? (method === 'REFERENCE_ANCHOR' ? 0.25 : 0.65) : method === 'REFERENCE_ANCHOR' ? 2.5 : 8.0;
+
+  let exchangedSkippedCount = 0;
+  const testablePred = predicted.filter((p) => {
+    const isExch = nucleus === '1H' && /\b(-OH|-NH|COOH|NH₂|enolic|phenolic|amine|amide)\b/i.test(p.assignment);
+    if (isProtic && isExch) {
+      exchangedSkippedCount++;
+      return false;
+    }
+    return true;
+  });
+
+  const usedMeas = new Set<string>();
+  const matchedPairs: NmrComparisonResult['matchedPairs'] = [];
+  const missingPeaks: NmrComparisonResult['missingPeaks'] = [];
+
+  for (const pp of testablePred) {
+    let best: NmrAssignedPeak | null = null;
+    let bestDiff = Infinity;
+    for (const mp of analyteMeas) {
+      const diff = Math.abs(mp.deltaPpm - pp.deltaPpm);
+      if (diff <= tol && diff < bestDiff) {
+        bestDiff = diff;
+        best = mp;
+      }
+    }
+    if (best) {
+      usedMeas.add(best.id);
+      matchedPairs.push({
+        predPpm: pp.deltaPpm,
+        measPpm: best.deltaPpm,
+        diffPpm: Number((best.deltaPpm - pp.deltaPpm).toFixed(2)),
+        assignment: pp.assignment,
+      });
+    } else {
+      missingPeaks.push({ predPpm: pp.deltaPpm, assignment: pp.assignment });
+    }
+  }
+
+  const extraAnalytePeaks = analyteMeas
+    .filter((m) => !usedMeas.has(m.id))
+    .map((m) => ({ measPpm: m.deltaPpm, id: m.id, assignment: m.probableAssignment }));
+
+  const expectedCount = testablePred.length || 1;
+  const matchPct = Math.round((matchedPairs.length / expectedCount) * 100);
+  const verdict: NmrComparisonResult['verdict'] =
+    matchPct >= 75 && extraAnalytePeaks.length <= 2
+      ? 'CONSISTENT'
+      : matchPct >= 45
+        ? 'PARTIAL_MATCH'
+        : 'LOW_MATCH';
+
+  let plainEnglishSummary = '';
+  if (verdict === 'CONSISTENT') {
+    plainEnglishSummary = `Your measured ${nucleus} peaks match ${matchedPairs.length} of ${testablePred.length} expected signal(s) (${matchPct}%). The spectrum is CONSISTENT with this structure${extraAnalytePeaks.length ? `; inspect ${extraAnalytePeaks.length} minor extra peak(s) for possible trace impurities` : ''}.`;
+  } else if (verdict === 'PARTIAL_MATCH') {
+    plainEnglishSummary = `${matchedPairs.length} of ${testablePred.length} expected signal(s) matched (${matchPct}%). This is a PARTIAL MATCH — check whether solvent choice, broad overlapping signals, or impurities explain the ${missingPeaks.length} missing / ${extraAnalytePeaks.length} extra peak(s).`;
+  } else {
+    plainEnglishSummary = `Only ${matchedPairs.length} of ${testablePred.length} expected signal(s) matched (${matchPct}%). Low agreement — verify you entered the correct nucleus (${nucleus}), solvent, and sample identity.`;
+  }
+  if (exchangedSkippedCount > 0) {
+    plainEnglishSummary += ` (${exchangedSkippedCount} exchangeable -OH/-NH/-COOH peak(s) were ignored due to H/D exchange in ${getNmrSolvent(solventId).formula}.)`;
+  }
+
+  return {
+    verdict,
+    matchPct,
+    matchedCount: matchedPairs.length,
+    expectedCount: testablePred.length,
+    exchangedSkippedCount,
+    matchedPairs,
+    missingPeaks,
+    extraAnalytePeaks,
+    plainEnglishSummary,
+  };
+}
+
+/**
+ * Generates a realistic Lorentzian NMR trace with basic multiplet splitting (d, t, q)
+ * for publication-grade visualization in SVG & Result PDF.
+ */
+export function buildLorentzianSpectrum(
+  peaks: Array<{ ppm: number; intensity: number; multiplicity?: string; jHz?: number }>,
+  nucleus: NmrNucleus,
+  maxPpm: number,
+  numPoints = 420
+): Array<{ ppm: number; y: number }> {
+  const safeMax = Math.max(nucleus === '1H' ? 10 : 180, maxPpm);
+  const fwhm = nucleus === '1H' ? 0.055 : 1.05;
+  const half = fwhm / 2;
+  const half2 = half * half;
+
+  // Expand simple multiplets into component lines (assuming 400 MHz spectrometer for J -> ppm)
+  const subLines: Array<{ ppm: number; amp: number }> = [];
+  for (const pk of peaks) {
+    const mult = (pk.multiplicity || 's').toLowerCase().trim();
+    const jPpm = pk.jHz && pk.jHz > 0 ? pk.jHz / 400 : nucleus === '1H' ? 0.025 : 0;
+    const base = Math.max(0.05, pk.intensity || 1);
+    if (nucleus === '1H' && mult.startsWith('d') && !mult.startsWith('dd')) {
+      subLines.push({ ppm: pk.ppm - jPpm / 2, amp: base * 0.55 }, { ppm: pk.ppm + jPpm / 2, amp: base * 0.55 });
+    } else if (nucleus === '1H' && mult.startsWith('t')) {
+      subLines.push(
+        { ppm: pk.ppm - jPpm, amp: base * 0.3 },
+        { ppm: pk.ppm, amp: base * 0.6 },
+        { ppm: pk.ppm + jPpm, amp: base * 0.3 }
+      );
+    } else if (nucleus === '1H' && mult.startsWith('q')) {
+      subLines.push(
+        { ppm: pk.ppm - jPpm * 1.5, amp: base * 0.16 },
+        { ppm: pk.ppm - jPpm * 0.5, amp: base * 0.48 },
+        { ppm: pk.ppm + jPpm * 0.5, amp: base * 0.48 },
+        { ppm: pk.ppm + jPpm * 1.5, amp: base * 0.16 }
+      );
+    } else {
+      subLines.push({ ppm: pk.ppm, amp: base });
+    }
+  }
+
+  const pts: Array<{ ppm: number; y: number }> = [];
+  let maxY = 1e-6;
+  for (let i = 0; i <= numPoints; i++) {
+    const ppm = (i / numPoints) * safeMax;
+    let sum = 0;
+    for (const sl of subLines) {
+      const d = ppm - sl.ppm;
+      sum += (sl.amp * half2) / (d * d + half2);
+    }
+    if (sum > maxY) maxY = sum;
+    pts.push({ ppm, y: sum });
+  }
+  return pts.map((p) => ({ ppm: p.ppm, y: p.y / maxY }));
+}
+

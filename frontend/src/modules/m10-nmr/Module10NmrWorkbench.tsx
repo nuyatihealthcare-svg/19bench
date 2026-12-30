@@ -10,6 +10,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { ExperimentLedger } from '../../types/experiment';
 import type {
@@ -20,7 +21,9 @@ import type {
 } from '../../types/module10';
 import {
   analyzeMeasuredPeaks,
+  buildLorentzianSpectrum,
   calculateQnmr,
+  comparePredictedVsMeasured,
   createInitialModule10Assessment,
   getNmrSolvent,
   NMR_SOLVENTS,
@@ -77,16 +80,18 @@ function renderNmrStickSvg(
   svgId: string,
   title: string,
   nucleus: NmrNucleus,
-  peaks: Array<{ ppm: number; intensity: number; color: string; label: string }>,
+  peaks: Array<{ ppm: number; intensity: number; color: string; label: string; multiplicity?: string; jHz?: number }>,
   solventMarkers: Array<{ ppm: number; note: string }>,
   tagText: string,
   tagColor: string
 ) {
-  const pL = 36;
+  const pL = 34;
   const pT = 28;
-  const pW = 438;
-  const pH = 180;
+  const pW = 442;
+  const pH = 184;
   const pB = pT + pH;
+  const baseY = pB - 14;
+  const peakTopRoom = pH - 42;
   const maxPpm = nucleus === '1H' ? Math.max(12, Math.ceil(Math.max(...peaks.map((p) => p.ppm), 11) + 0.5)) : 220;
   const minPpm = 0;
   const maxInt = Math.max(1, ...peaks.map((p) => p.intensity));
@@ -96,9 +101,15 @@ function renderNmrStickSvg(
   const ticks: number[] = [];
   for (let t = 0; t <= maxPpm; t += step) ticks.push(t);
 
+  const trace = buildLorentzianSpectrum(peaks, nucleus, maxPpm, 420);
+  const tracePath = trace
+    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${xFor(pt.ppm).toFixed(1)} ${(baseY - pt.y * peakTopRoom).toFixed(1)}`)
+    .join(' ');
+  const traceColor = tagColor === '#059669' ? '#047857' : '#B45309';
+
   return (
-    <svg id={svgId} viewBox="0 0 492 256" className="w-full h-auto block rounded border border-slate-200" style={{ backgroundColor: '#FFFFFF' }}>
-      <rect x="0" y="0" width="492" height="256" fill="#FFFFFF" />
+    <svg id={svgId} viewBox="0 0 492 260" className="w-full h-auto block rounded border border-slate-200" style={{ backgroundColor: '#FFFFFF' }}>
+      <rect x="0" y="0" width="492" height="260" fill="#FFFFFF" />
       <text x="255" y="17" textAnchor="middle" fontSize="10.5" fontWeight="bold" fill="#0F172A" fontFamily="system-ui, sans-serif">
         {title}
       </text>
@@ -110,7 +121,7 @@ function renderNmrStickSvg(
         return (
           <g key={`sol-${idx}`}>
             <line x1={xx} y1={pT} x2={xx} y2={pB} stroke="#FCA5A5" strokeWidth="2.5" strokeDasharray="3,2" />
-            <text x={xx} y={pT + 10} textAnchor="middle" fontSize="7" fill="#B91C1C" fontFamily="ui-monospace, monospace">
+            <text x={xx} y={pT + 10} textAnchor="middle" fontSize="6.8" fill="#B91C1C" fontFamily="ui-monospace, monospace">
               solv
             </text>
           </g>
@@ -118,21 +129,30 @@ function renderNmrStickSvg(
       })}
 
       {/* Baseline */}
-      <line x1={pL} y1={pB - 14} x2={pL + pW} y2={pB - 14} stroke="#0F172A" strokeWidth="1" />
+      <line x1={pL} y1={baseY} x2={pL + pW} y2={baseY} stroke="#CBD5E1" strokeWidth="0.9" />
 
-      {/* Signal sticks */}
+      {/* Realistic Lorentzian NMR trace */}
+      <path d={tracePath} fill="none" stroke={traceColor} strokeWidth="1.55" strokeLinejoin="round" />
+
+      {/* Color-coded peak marker pins & δ labels */}
       {peaks.map((pk, idx) => {
         const xx = xFor(pk.ppm);
-        const h = Math.max(12, (pk.intensity / maxInt) * (pH - 36));
-        const yy = pB - 14 - h;
+        const h = Math.max(10, (pk.intensity / maxInt) * peakTopRoom);
+        const yy = baseY - h;
+        const showLabel = peaks.length <= 12 || pk.intensity >= maxInt * 0.45;
         return (
           <g key={idx}>
-            <line x1={xx} y1={pB - 14} x2={xx} y2={yy} stroke={pk.color} strokeWidth={2.2}>
+            <line x1={xx} y1={baseY} x2={xx} y2={yy} stroke={pk.color} strokeWidth="1" opacity="0.45">
               <title>{pk.label} ({pk.ppm.toFixed(2)} ppm)</title>
             </line>
-            <circle cx={xx} cy={yy} r="2.1" fill={pk.color}>
+            <circle cx={xx} cy={yy} r="2.2" fill={pk.color} stroke="#FFFFFF" strokeWidth="0.6">
               <title>{pk.label} ({pk.ppm.toFixed(2)} ppm)</title>
             </circle>
+            {showLabel && (
+              <text x={xx} y={Math.max(pT + 18, yy - 5)} textAnchor="middle" fontSize="6.5" fill="#334155" fontFamily="ui-monospace, monospace">
+                {pk.ppm.toFixed(1)}
+              </text>
+            )}
           </g>
         );
       })}
@@ -147,11 +167,11 @@ function renderNmrStickSvg(
         </g>
       ))}
 
-      <text x={pL + pW - 6} y={pT + 12} textAnchor="end" fontSize="7.8" fontWeight="bold" fill={tagColor} fontFamily="ui-monospace, monospace">
-        {tagText}
+      <text x={pL + pW - 6} y={pT + 12} textAnchor="end" fontSize="7.6" fontWeight="bold" fill={tagColor} fontFamily="ui-monospace, monospace">
+        {tagText} · LORENTZIAN
       </text>
-      <text x={pL + pW / 2} y="242" textAnchor="middle" fontSize="10" fontWeight="bold" fill="#0F172A" fontFamily="system-ui, sans-serif">
-        Chemical Shift δ (ppm) — Downfield ← → Upfield (TMS)
+      <text x={pL + pW / 2} y="246" textAnchor="middle" fontSize="10" fontWeight="bold" fill="#0F172A" fontFamily="system-ui, sans-serif">
+        Chemical Shift δ (ppm) — Downfield (deshielded) ← → Upfield (TMS)
       </text>
     </svg>
   );
@@ -205,6 +225,17 @@ export const Module10NmrWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
     [wetPeaksFiltered, assessment.wetlabSolventId]
   );
   const qnmrRes = useMemo(() => calculateQnmr(assessment.qnmr), [assessment.qnmr]);
+  const comparison = useMemo(
+    () =>
+      comparePredictedVsMeasured(
+        assessment.wetlabNucleus === '1H' ? pred.peaks1H : pred.peaks13C,
+        assignedPeaks,
+        assessment.wetlabNucleus,
+        assessment.wetlabSolventId,
+        pred.method
+      ),
+    [pred, assignedPeaks, assessment.wetlabNucleus, assessment.wetlabSolventId]
+  );
 
   const m2Mols = ledger.module2_molecules || [];
   const inputMode: NmrInputMode = assessment.predictive.inputMode ?? 'name';
@@ -626,9 +657,41 @@ export const Module10NmrWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold mb-1" style={{ color: '#334155' }}>
-                    Paste Peak List (δ ppm, integration, J Hz, mult)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-semibold" style={{ color: '#334155' }}>
+                      Paste or Upload Peak List (δ, integ, J, mult)
+                    </label>
+                    <label
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 text-[10px] font-mono font-semibold cursor-pointer"
+                      style={{ backgroundColor: '#F1F5F9', color: '#0F172A' }}
+                    >
+                      <Upload className="w-3 h-3" /> CSV/TXT
+                      <input
+                        type="file"
+                        accept=".csv,.txt,.tsv"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            const parsed = parseNmrPeakListText(String(reader.result || ''), assessment.wetlabNucleus);
+                            if (parsed.length > 0) {
+                              commit({
+                                ...assessment,
+                                measuredPeaks: [
+                                  ...assessment.measuredPeaks.filter((p) => p.nucleus !== assessment.wetlabNucleus),
+                                  ...parsed,
+                                ],
+                              });
+                            }
+                          };
+                          reader.readAsText(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
                   <textarea
                     rows={3}
                     className="w-full px-2 py-1.5 rounded border border-slate-300 text-[11px] font-mono"
@@ -770,6 +833,8 @@ export const Module10NmrWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                     intensity: p.integration || 1,
                     color: p.flag === 'ANALYTE' ? '#059669' : p.flag === 'SOLVENT' ? '#DC2626' : '#0284C7',
                     label: `${p.id}: ${p.probableAssignment}`,
+                    multiplicity: p.multiplicity,
+                    jHz: p.jHz,
                   })),
                   assessment.wetlabNucleus === '1H'
                     ? [...wetSolvent.residual1H.map((r) => ({ ppm: r.ppm, note: r.note })), { ppm: wetSolvent.h2o1H, note: 'H₂O' }]
@@ -777,6 +842,42 @@ export const Module10NmrWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                   'MEASURED / ANALYZED',
                   '#059669'
                 )}
+
+                {/* Automatic Plain-English Structure Verification Verdict */}
+                {(() => {
+                  const badge =
+                    comparison.verdict === 'CONSISTENT'
+                      ? { bg: '#DCFCE7', text: '#166534', border: '#86EFAC', label: `CONSISTENT (${comparison.matchPct}%)` }
+                      : comparison.verdict === 'PARTIAL_MATCH'
+                        ? { bg: '#FEF3C7', text: '#92400E', border: '#FCD34D', label: `PARTIAL MATCH (${comparison.matchPct}%)` }
+                        : comparison.verdict === 'LOW_MATCH'
+                          ? { bg: '#FEE2E2', text: '#991B1B', border: '#FCA5A5', label: `LOW MATCH (${comparison.matchPct}%)` }
+                          : { bg: '#F1F5F9', text: '#334155', border: '#CBD5E1', label: 'AWAITING PEAKS' };
+                  return (
+                    <div
+                      className="rounded-lg border px-3 py-2.5 text-[11px] leading-relaxed space-y-1"
+                      style={{ backgroundColor: '#F8FAFC', borderColor: badge.border, color: '#0F172A' }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong>Structure Check vs. Predicted ({assessment.predictive.sampleName}):</strong>
+                        <span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold" style={{ backgroundColor: badge.bg, color: badge.text }}>
+                          {badge.label}
+                        </span>
+                      </div>
+                      <p style={{ color: '#1E293B' }}>{comparison.plainEnglishSummary}</p>
+                      {comparison.missingPeaks.length > 0 && (
+                        <div className="text-[10.5px]" style={{ color: '#92400E' }}>
+                          <strong>Missing expected:</strong> {comparison.missingPeaks.slice(0, 5).map((m) => `${m.predPpm.toFixed(1)} ppm (${m.assignment})`).join(', ')}
+                        </div>
+                      )}
+                      {comparison.extraAnalytePeaks.length > 0 && (
+                        <div className="text-[10.5px]" style={{ color: '#0369A1' }}>
+                          <strong>Extra analyte peaks:</strong> {comparison.extraAnalytePeaks.slice(0, 5).map((e) => `${e.measPpm.toFixed(2)} ppm`).join(', ')}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div data-m10-info="peaks_table" className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
@@ -899,6 +1000,29 @@ export const Module10NmrWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          {/* Beginner's 1-Minute NMR Reading Guide */}
+          <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+            <h3 className="text-sm font-bold" style={{ color: '#0F172A' }}>
+              Beginner’s 1-Minute ¹H NMR Chemical-Shift Cheat Sheet (No Prior Expertise Needed)
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-[11px]">
+              {[
+                { range: '0.0 – 2.0 ppm', label: 'Aliphatic / Greasy Chains', desc: 'Simple -CH₃ and -CH₂- carbons (alkanes, fatty chains, ibuprofen methyls). 0.0 ppm = TMS reference.' },
+                { range: '2.0 – 3.2 ppm', label: 'Next to C=O, N, or Rings', desc: 'Acetyl methyls (aspirin, paracetamol), N-methyls (caffeine, metformin), benzylic CH₂.' },
+                { range: '3.2 – 4.5 ppm', label: 'Next to Oxygen (-O-)', desc: 'Methoxy groups (-OCH₃ in curcumin), sugars, alcohols, ethers. Note: H₂O in DMSO-d₆ sits at 3.33 ppm.' },
+                { range: '4.5 – 6.5 ppm', label: 'Alkenes (=CH-) & Enols', desc: 'Double-bond protons, sugar anomeric H, or DCM impurity (5.30 ppm). Note: H₂O in D₂O sits at 4.79 ppm.' },
+                { range: '6.5 – 8.5 ppm', label: 'Aromatic Rings (Benzene)', desc: 'Almost every aromatic drug shows crisp doublets/triplets here. Watch CDCl₃ solvent at 7.26 ppm.' },
+                { range: '9.0 – 16.5 ppm', label: 'OH, NH, CHO & COOH', desc: 'Phenolic OH, amide NH, aldehydes (9.5–10), acids (11–13), and H-bonded enols (up to 16 ppm).' },
+              ].map((b) => (
+                <div key={b.range} className="rounded-lg border border-slate-200 p-2.5" style={{ backgroundColor: '#F8FAFC', color: '#0F172A' }}>
+                  <div className="font-mono font-bold text-[11px]" style={{ color: '#0369A1' }}>{b.range}</div>
+                  <div className="font-bold mt-0.5">{b.label}</div>
+                  <p className="text-[10.5px] mt-0.5 leading-snug" style={{ color: '#475569' }}>{b.desc}</p>
+                </div>
+              ))}
             </div>
           </div>
         </div>

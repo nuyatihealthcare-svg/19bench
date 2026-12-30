@@ -19,7 +19,9 @@ import {
 } from '../modules/m09-uvvis/uvvisEngine';
 import {
   analyzeMeasuredPeaks,
+  buildLorentzianSpectrum,
   calculateQnmr,
+  comparePredictedVsMeasured,
   getNmrSolvent,
   runPredictiveNmr,
 } from '../modules/m10-nmr/nmrEngine';
@@ -1961,6 +1963,34 @@ function buildAcademicExperimentHTML(
             const filtered = m10.measuredPeaks.filter((p) => p.nucleus === m10.wetlabNucleus);
             const assigned = analyzeMeasuredPeaks(filtered, m10.wetlabSolventId);
             const qres = calculateQnmr(m10.qnmr);
+            const cmp = comparePredictedVsMeasured(
+              m10.wetlabNucleus === '1H' ? pred.peaks1H : pred.peaks13C,
+              assigned,
+              m10.wetlabNucleus,
+              m10.wetlabSolventId,
+              pred.method
+            );
+            const maxPpm = m10.wetlabNucleus === '1H' ? Math.max(12, Math.ceil(Math.max(...assigned.map((p) => p.deltaPpm), 11) + 0.5)) : 220;
+            const trace = buildLorentzianSpectrum(
+              assigned.map((p) => ({ ppm: p.deltaPpm, intensity: p.integration || 1, multiplicity: p.multiplicity, jHz: p.jHz })),
+              m10.wetlabNucleus,
+              maxPpm,
+              320
+            );
+            const npL = 28, npT = 22, npW = 434, npH = 148, npB = npT + npH, nBase = npB - 12;
+            const nx = (ppm: number) => npL + ((maxPpm - Math.min(maxPpm, Math.max(0, ppm))) / maxPpm) * npW;
+            const nPath = trace.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${nx(pt.ppm).toFixed(1)} ${(nBase - pt.y * (npH - 34)).toFixed(1)}`).join(' ');
+            const nmrSvg = assigned.length
+              ? `<svg viewBox="0 0 480 202" style="width:100%;max-width:640px;height:auto;border:1px solid #cbd5e1;border-radius:6px;background:#fff;margin:8px 0;">
+                  <rect x="0" y="0" width="480" height="202" fill="#FFFFFF"/>
+                  <text x="245" y="15" text-anchor="middle" font-size="10" font-weight="bold" fill="#0F172A">Measured ${esc(m10.wetlabNucleus)} NMR Lorentzian Trace (${esc(solv.formula)})</text>
+                  <rect x="${npL}" y="${npT}" width="${npW}" height="${npH}" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.1"/>
+                  <line x1="${npL}" y1="${nBase}" x2="${npL + npW}" y2="${nBase}" stroke="#CBD5E1" stroke-width="0.9"/>
+                  <path d="${nPath}" fill="none" stroke="#047857" stroke-width="1.5"/>
+                  ${Array.from({ length: 6 }, (_, i) => Math.round((maxPpm * i) / 5)).map((t) => `<text x="${nx(t).toFixed(1)}" y="${npB + 12}" text-anchor="middle" font-size="8.2" fill="#0F172A">${t}</text>`).join('')}
+                  <text x="${npL + npW / 2}" y="194" text-anchor="middle" font-size="9" font-weight="bold" fill="#0F172A">Chemical Shift &delta; (ppm) &mdash; Downfield &larr; &rarr; Upfield</text>
+                </svg>`
+              : '';
             const rows = assigned
               .map(
                 (p) =>
@@ -1969,7 +1999,8 @@ function buildAcademicExperimentHTML(
               .join('');
             return `<div class="m2-subhead">4B. Module 10 &mdash; &sup1;H / &sup1;&sup3;C NMR &amp; qNMR Purity Analysis</div>
               <p><strong>Predictive Triage [ESTIMATED / SIMULATED]:</strong> Chemical-shift estimation for <em>${esc(m10.predictive.sampleName)}</em> (${esc(pred.method)}) in ${esc(getNmrSolvent(m10.predictive.solventId).label)} identified <strong>${pred.peaks1H.length}</strong> &sup1;H and <strong>${pred.peaks13C.length}</strong> &sup1;&sup3;C candidate resonance(s). ${esc(pred.uncertaintyNote)}</p>
-              <p><strong>Wet-Lab Analysis [MEASURED / ANALYZED]:</strong> ${assigned.length} measured ${esc(m10.wetlabNucleus)} peak(s) in <strong>${esc(solv.label)}</strong> were screened against Fulmer et al. (2010) residual solvent, H<sub>2</sub>O/HOD, and grease reference shifts. ${qres.valid ? `USP &lang;761&rang; qNMR internal-standard assay yielded a purity of <strong>${qres.purityPct.toFixed(2)}% w/w</strong> (${qres.mgAnalyteFound.toFixed(3)} mg active per ${m10.qnmr.analyteMassMg.toFixed(3)} mg sample; molar ratio n<sub>x</sub>/n<sub>s</sub> = ${qres.molarRatio.toFixed(4)}; status: <strong>${esc(qres.status)}</strong>).` : ''}</p>
+              <p><strong>Wet-Lab Analysis [MEASURED / ANALYZED]:</strong> ${assigned.length} measured ${esc(m10.wetlabNucleus)} peak(s) in <strong>${esc(solv.label)}</strong> were screened against Fulmer et al. (2010) residual solvent, H<sub>2</sub>O/HOD, and grease reference shifts. <strong>Structure Check:</strong> ${esc(cmp.plainEnglishSummary)} ${qres.valid ? `USP &lang;761&rang; qNMR internal-standard assay yielded a purity of <strong>${qres.purityPct.toFixed(2)}% w/w</strong> (${qres.mgAnalyteFound.toFixed(3)} mg active per ${m10.qnmr.analyteMassMg.toFixed(3)} mg sample; molar ratio n<sub>x</sub>/n<sub>s</sub> = ${qres.molarRatio.toFixed(4)}; status: <strong>${esc(qres.status)}</strong>).` : ''}</p>
+              ${nmrSvg}
               ${rows ? `<table><thead><tr><th>&delta; (ppm)</th><th>Integration</th><th>Flag</th><th>Probable Assignment</th></tr></thead><tbody>${rows}</tbody></table>` : ''}`;
           })()
         : ''
