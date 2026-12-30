@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
   Download,
   FlaskConical,
@@ -26,6 +27,7 @@ import {
   runWetLabCalibration,
   UVVIS_SOLVENTS,
 } from './uvvisEngine';
+import { M9InfoHoverLayer } from './M9InfoHover';
 import { fetchApiFromPubChem } from '../m08-nano/NanoApiLookup';
 import { createInitialModule8Assessment } from '../m08-nano/nanoEngine';
 
@@ -233,8 +235,63 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
         ? { bg: '#FEF3C7', text: '#92400E', label: 'ACCEPTABLE (R² ≥ 0.995)' }
         : { bg: '#FEE2E2', text: '#991B1B', label: 'FAIL (R² < 0.995)' };
 
+  const downloadResidualsCsv = () => {
+    const header = [
+      'Standard_ID',
+      `Concentration_${assessment.calibration.concUnit}`,
+      'Raw_Absorbance_AU',
+      'Blank_Absorbance_AU',
+      'Net_Absorbance_AU',
+      'Predicted_Absorbance_AU',
+      'Residual_AU',
+      'z_Residual',
+      'Outlier_Status',
+    ];
+    const rows = cal.residuals.map((r) => [
+      r.id,
+      r.conc.toFixed(4),
+      r.rawAbs.toFixed(5),
+      assessment.calibration.blankAbsorbance.toFixed(5),
+      r.netAbs.toFixed(5),
+      r.predicted.toFixed(5),
+      r.residual.toFixed(6),
+      r.zResidual.toFixed(3),
+      Math.abs(r.zResidual) > 2.5 ? 'OUTLIER_FLAGGED' : 'OK',
+    ]);
+    const meta = [
+      [],
+      ['SUMMARY_TAG', 'CALIBRATED'],
+      ['Sample_Label', `"${(assessment.calibration.sampleLabel || '').replace(/"/g, '""')}"`],
+      ['Wavelength_nm', assessment.calibration.wavelengthNm],
+      ['Pathlength_cm', assessment.calibration.pathlengthCm],
+      ['Dilution_Factor', assessment.calibration.dilutionFactor],
+      ['Slope_m', cal.slope],
+      ['Intercept_c', cal.intercept],
+      ['R_squared', cal.r2],
+      ['Adj_R_squared', cal.adjR2],
+      ['Sy_AU', cal.seY],
+      ['True_Epsilon_L_mol_cm', cal.trueEpsilon],
+      ['True_A1pct_1cm', cal.trueA1Pct1Cm],
+      [`LOD_${assessment.calibration.concUnit}`, cal.lod],
+      [`LOQ_${assessment.calibration.concUnit}`, cal.loq],
+      ['Net_Sample_A_AU', cal.netAbsorbance],
+      [`Raw_Conc_${assessment.calibration.concUnit}`, cal.rawConc],
+      [`DF_Adjusted_Conc_${assessment.calibration.concUnit}`, cal.dfAdjustedConc],
+      ['Linearity_Status', cal.linearityStatus],
+    ];
+    const csv = [header, ...rows, ...meta].map((line) => line.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `M9_Calibration_Residuals_${assessment.calibration.wavelengthNm}nm.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-4">
+      <M9InfoHoverLayer enabled={true} />
       {/* Module Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0C131A] border border-slate-800 rounded-xl px-4 py-3">
         <div className="flex items-center gap-3">
@@ -246,13 +303,14 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
               UV-Vis Spectrophotometry &amp; Beer–Lambert Calibration
             </h2>
             <p className="text-[11px] text-slate-400">
-              Strict separation between predictive chromophore triage and wet-lab calibrated quantification
+              Strict separation between predictive chromophore triage and wet-lab calibrated quantification · Hover any box for formulas &amp; tips
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            data-m9-info="sec1_tab"
             onClick={() => setSection('predictive')}
             className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border transition-colors"
             style={
@@ -265,6 +323,7 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
           </button>
           <button
             type="button"
+            data-m9-info="sec2_tab"
             onClick={() => setSection('calibration')}
             className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border transition-colors"
             style={
@@ -274,6 +333,19 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
             }
           >
             2. Wet-Lab Calibration
+          </button>
+          <button
+            type="button"
+            data-m9-info="sec3_tab"
+            onClick={() => setSection('guide')}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border transition-colors inline-flex items-center gap-1"
+            style={
+              assessment.activeSection === 'guide'
+                ? { backgroundColor: '#38BDF8', color: '#0F172A', borderColor: '#38BDF8' }
+                : { backgroundColor: '#0F172A', color: '#CBD5E1', borderColor: '#334155' }
+            }
+          >
+            <BookOpen className="w-3.5 h-3.5" /> 3. Formula &amp; Guideline
           </button>
         </div>
       </div>
@@ -622,14 +694,15 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
             <div className="lg:col-span-7 space-y-4">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
-                  { label: 'Est. λmax', val: `${pred.estimatedLambdaMaxNm} nm`, sub: pred.phShiftNm !== 0 ? `pH shift ${pred.phShiftNm > 0 ? '+' : ''}${pred.phShiftNm} nm` : `Cutoff ${pred.solventCutoffNm} nm` },
-                  { label: 'Est. ε', val: `${pred.estimatedEpsilon.toLocaleString()}`, sub: 'L·mol⁻¹·cm⁻¹' },
-                  { label: 'Est. A¹%₁cm', val: `${pred.estimatedA1Pct1Cm}`, sub: '100 mL·g⁻¹·cm⁻¹' },
-                  { label: 'Est. A_est', val: `${pred.estimatedAbsorbance.toFixed(4)}`, sub: 'ESTIMATED AU' },
+                  { info: 'kpi_lambda', label: 'Est. λmax', val: `${pred.estimatedLambdaMaxNm} nm`, sub: pred.phShiftNm !== 0 ? `pH shift ${pred.phShiftNm > 0 ? '+' : ''}${pred.phShiftNm} nm` : `Cutoff ${pred.solventCutoffNm} nm` },
+                  { info: 'kpi_eps_est', label: 'Est. ε', val: `${pred.estimatedEpsilon.toLocaleString()}`, sub: 'L·mol⁻¹·cm⁻¹' },
+                  { info: 'kpi_a1_est', label: 'Est. A¹%₁cm', val: `${pred.estimatedA1Pct1Cm}`, sub: '100 mL·g⁻¹·cm⁻¹' },
+                  { info: 'kpi_a_est', label: 'Est. A_est', val: `${pred.estimatedAbsorbance.toFixed(4)}`, sub: 'ESTIMATED AU' },
                 ].map((k) => (
                   <div
                     key={k.label}
-                    className="m7-white-box rounded-xl border border-slate-300 p-3"
+                    data-m9-info={k.info}
+                    className="m7-white-box rounded-xl border border-slate-300 p-3 cursor-help"
                     style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
                   >
                     <div className="text-[10px] font-mono uppercase" style={{ color: '#64748B' }}>{k.label}</div>
@@ -640,7 +713,7 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
               </div>
 
               {/* Simulated UV-Vis Spectrum SVG */}
-              <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div data-m9-info="pred_spectrum" className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold flex items-center gap-1.5" style={{ color: '#0F172A' }}>
@@ -781,15 +854,16 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
           {/* KPI Summary Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[
-              { label: 'R² (Linearity)', val: cal.r2.toFixed(5), sub: `Adj R² ${cal.adjR2.toFixed(5)}` },
-              { label: 'True ε', val: cal.trueEpsilon.toLocaleString(), sub: 'L·mol⁻¹·cm⁻¹' },
-              { label: 'True A¹%₁cm', val: cal.trueA1Pct1Cm.toFixed(1), sub: '100 mL·g⁻¹·cm⁻¹' },
-              { label: 'LOD / LOQ', val: `${cal.lod.toFixed(2)} / ${cal.loq.toFixed(2)}`, sub: `${assessment.calibration.concUnit} (ICH Q2)` },
-              { label: 'DF-Adjusted Conc', val: `${cal.dfAdjustedConc.toFixed(3)}`, sub: `${assessment.calibration.concUnit} (DF ${assessment.calibration.dilutionFactor}×)` },
+              { info: 'kpi_r2', label: 'R² (Linearity)', val: cal.r2.toFixed(5), sub: `Adj R² ${cal.adjR2.toFixed(5)}` },
+              { info: 'kpi_eps_true', label: 'True ε', val: cal.trueEpsilon.toLocaleString(), sub: 'L·mol⁻¹·cm⁻¹' },
+              { info: 'kpi_a1_true', label: 'True A¹%₁cm', val: cal.trueA1Pct1Cm.toFixed(1), sub: '100 mL·g⁻¹·cm⁻¹' },
+              { info: 'kpi_lod_loq', label: 'LOD / LOQ', val: `${cal.lod.toFixed(2)} / ${cal.loq.toFixed(2)}`, sub: `${assessment.calibration.concUnit} (ICH Q2)` },
+              { info: 'kpi_df_conc', label: 'DF-Adjusted Conc', val: `${cal.dfAdjustedConc.toFixed(3)}`, sub: `${assessment.calibration.concUnit} (DF ${assessment.calibration.dilutionFactor}×)` },
             ].map((k) => (
               <div
                 key={k.label}
-                className="m7-white-box rounded-xl border border-slate-300 p-3"
+                data-m9-info={k.info}
+                className="m7-white-box rounded-xl border border-slate-300 p-3 cursor-help"
                 style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
               >
                 <div className="text-[10px] font-mono uppercase" style={{ color: '#64748B' }}>{k.label}</div>
@@ -1003,7 +1077,7 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
 
             {/* Right: Publication-Grade Standard Curve + Conclusion */}
             <div className="lg:col-span-7 space-y-4">
-              <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div data-m9-info="cal_curve_svg" className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold flex items-center gap-1.5" style={{ color: '#0F172A' }}>
@@ -1120,10 +1194,24 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
             </div>
 
             {/* FULL-WIDTH: Residual Diagnostics Table */}
-            <div className="lg:col-span-12 m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-              <h3 className="text-sm font-bold" style={{ color: '#0F172A' }}>
-                Calibration Residuals &amp; Outlier Diagnostics (Sy = {cal.seY.toFixed(5)} AU)
-              </h3>
+            <div
+              data-m9-info="residuals_table"
+              className="lg:col-span-12 m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5"
+              style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold" style={{ color: '#0F172A' }}>
+                  Calibration Residuals &amp; Outlier Diagnostics (Sy = {cal.seY.toFixed(5)} AU)
+                </h3>
+                <button
+                  type="button"
+                  onClick={downloadResidualsCsv}
+                  className="px-2.5 py-1 rounded text-[10.5px] font-mono font-semibold flex items-center gap-1.5 cursor-pointer"
+                  style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}
+                >
+                  <Download className="w-3.5 h-3.5" /> Download Table (CSV)
+                </button>
+              </div>
               <div className="overflow-x-auto border border-slate-300 rounded">
                 <table className="w-full text-[11px] font-mono">
                   <thead style={{ backgroundColor: '#1E293B', color: '#FFFFFF' }}>
@@ -1164,6 +1252,133 @@ export const Module9UvVisWorkbench: React.FC<Props> = ({ ledger, updateLedger })
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 3: FORMULA, WORKFLOW & ICH Q2(R1) GUIDELINE */}
+      {assessment.activeSection === 'guide' && (
+        <div className="space-y-4">
+          {/* Step-by-Step Workflow Cards */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold" style={{ color: '#0F172A' }}>
+                  Workflow A — Section 1: Predictive / Triage
+                </h3>
+                <span className="text-[9.5px] font-mono font-bold px-2 py-0.5 rounded" style={{ backgroundColor: '#FEF3C7', color: '#92400E' }}>
+                  ESTIMATED / SIMULATED
+                </span>
+              </div>
+              <ol className="list-decimal list-inside space-y-1.5 text-[11.5px] leading-relaxed" style={{ color: '#1E293B' }}>
+                <li><strong>Choose Input Mode:</strong> Select <em>By Name</em> (known APIs), <em>By SMILES (Novel)</em> (NCEs / modified analogs with automatic offline MW &amp; formula), or <em>From M2</em> (saved ligands).</li>
+                <li><strong>Select Medium &amp; Conditions:</strong> Pick your exact solvent (verify UV cutoff ≥ 12–15 nm below λmax), buffer pH, concentration unit, and cuvette pathlength (<em>b</em> = 1.0 cm standard quartz).</li>
+                <li><strong>Check Operating Window:</strong> Target estimated <strong>A_est between 0.20 and 0.80 AU</strong>. If &gt; 1.50 AU, dilute sample before going to the bench to prevent stray-light saturation.</li>
+                <li><strong>Forward to Wet-Lab:</strong> Click <em>Send λmax &amp; MW to Section 2</em> to pre-populate your experimental setup. Never cite Section 1 values as final assay results.</li>
+              </ol>
+            </div>
+
+            <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold" style={{ color: '#0F172A' }}>
+                  Workflow B — Section 2: Wet-Lab Calibration
+                </h3>
+                <span className="text-[9.5px] font-mono font-bold px-2 py-0.5 rounded" style={{ backgroundColor: '#DCFCE7', color: '#166534' }}>
+                  CALIBRATED
+                </span>
+              </div>
+              <ol className="list-decimal list-inside space-y-1.5 text-[11.5px] leading-relaxed" style={{ color: '#1E293B' }}>
+                <li><strong>Run Matched Blank:</strong> Zero the instrument with the exact solvent/buffer used for standards and record <em>A_blank</em>.</li>
+                <li><strong>Measure ≥ 5 Standards:</strong> Prepare serial dilutions spanning 80–120% of your target assay concentration (ICH Q2(R1)) and enter raw absorbance readings.</li>
+                <li><strong>Verify Linearity &amp; Residuals:</strong> Confirm <strong>R² ≥ 0.999</strong> (assay) or ≥ 0.995 (screening) and inspect standardized residuals (<em>|z| &gt; 2.5</em> flags potential outliers).</li>
+                <li><strong>Measure Unknown &amp; Apply DF:</strong> Enter raw sample absorbance (<em>A</em>) and Dilution Factor (<em>DF</em>). Confirm <em>C_raw</em> falls inside the standard range and ≥ LOQ, then read <em>DF-Adjusted Stock Conc</em>.</li>
+                <li><strong>Archive &amp; Export:</strong> Download the residual diagnostics CSV table, export graph PNGs, and generate your complete academic Result PDF.</li>
+              </ol>
+            </div>
+          </div>
+
+          {/* Core Analytical Equations Table */}
+          <div className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+            <h3 className="text-sm font-bold" style={{ color: '#0F172A' }}>
+              Core Beer–Lambert &amp; ICH Q2(R1) Validation Equations
+            </h3>
+            <div className="overflow-x-auto border border-slate-300 rounded">
+              <table className="w-full text-[11px]">
+                <thead style={{ backgroundColor: '#1E293B', color: '#FFFFFF' }}>
+                  <tr>
+                    <th className="px-2.5 py-2 text-left">Parameter</th>
+                    <th className="px-2.5 py-2 text-left">Formula</th>
+                    <th className="px-2.5 py-2 text-left">Units &amp; Interpretation</th>
+                    <th className="px-2.5 py-2 text-left">Acceptance Guideline</th>
+                  </tr>
+                </thead>
+                <tbody className="font-mono text-[10.5px]">
+                  {[
+                    ['Beer–Lambert Law', 'A = ε · b · c', 'A: AU | ε: L·mol⁻¹·cm⁻¹ | b: cm | c: mol/L', 'Linear region: 0.20–0.80 AU optimal'],
+                    ['Blank Correction', 'A_net = A − A_blank', 'Removes solvent/cuvette background', 'Use identical buffer & matched quartz cell'],
+                    ['Specific Absorbance', 'A¹%₁cm = (m / b) × factor', 'factor = 10,000 (µg/mL) or 10 (mg/mL)', 'Monograph constant at specified λ & solvent'],
+                    ['Molar Absorptivity (ε)', 'ε = (A¹%₁cm × MW) / 10', 'L·mol⁻¹·cm⁻¹', 'Compare true ε vs. literature anchor'],
+                    ['OLS Calibration', 'ŷ = m · C + c', 'm: slope (sensitivity) | c: intercept', 'Small intercept; random residual scatter'],
+                    ['Determination (R²)', 'R² = 1 − (SS_res / SS_tot)', 'Fraction of variance explained (0–1)', '≥ 0.999 ICH Q2 assay | ≥ 0.995 screening'],
+                    ['ICH Q2(R1) LOD', 'LOD = 3.3 × (Sy / |m|)', 'Same unit as concentration axis', 'Minimum reliably detectable conc.'],
+                    ['ICH Q2(R1) LOQ', 'LOQ = 10 × (Sy / |m|)', 'Same unit as concentration axis', 'Unknown C_raw must be ≥ LOQ'],
+                    ['Dilution Adjustment', 'C_stock = [(A_net − c) / m] × DF', 'Original undiluted sample conc.', 'Verify C_raw lies inside calibrated range'],
+                    ['Std. Residual (z)', 'z_i = (A_net,i − ŷ_i) / Sy', 'Dimensionless deviation from line', '|z| > 2.5 flags potential outlier standard'],
+                  ].map((row) => (
+                    <tr key={row[0]} className="border-t border-slate-200" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+                      <td className="px-2.5 py-1.5 font-sans font-semibold">{row[0]}</td>
+                      <td className="px-2.5 py-1.5" style={{ color: '#0369A1' }}>{row[1]}</td>
+                      <td className="px-2.5 py-1.5 font-sans">{row[2]}</td>
+                      <td className="px-2.5 py-1.5 font-sans" style={{ color: '#047857' }}>{row[3]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Solvent UV Cutoff Reference + Practical Pitfalls */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <h3 className="text-sm font-bold" style={{ color: '#0F172A' }}>
+                Solvent UV Cutoff Reference Guide
+              </h3>
+              <div className="overflow-x-auto border border-slate-300 rounded">
+                <table className="w-full text-[11px]">
+                  <thead style={{ backgroundColor: '#1E293B', color: '#FFFFFF' }}>
+                    <tr>
+                      <th className="px-2.5 py-1.5 text-left">Solvent</th>
+                      <th className="px-2 py-1.5 text-right">UV Cutoff</th>
+                      <th className="px-2 py-1.5 text-right">Polarity</th>
+                      <th className="px-2.5 py-1.5 text-left">Practical Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {UVVIS_SOLVENTS.map((s) => (
+                      <tr key={s.id} className="border-t border-slate-200" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+                        <td className="px-2.5 py-1 font-semibold">{s.label}</td>
+                        <td className="px-2 py-1 text-right font-mono">{s.uvCutoffNm} nm</td>
+                        <td className="px-2 py-1 text-right font-mono">{s.polarityIndex.toFixed(1)}</td>
+                        <td className="px-2.5 py-1" style={{ color: '#475569' }}>{s.note}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 m7-white-box rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <h3 className="text-sm font-bold" style={{ color: '#0F172A' }}>
+                Key Wet-Lab Pitfalls to Avoid
+              </h3>
+              <ul className="list-disc list-inside space-y-1.5 text-[11px] leading-relaxed" style={{ color: '#1E293B' }}>
+                <li><strong>Plastic/glass cuvettes below 340 nm:</strong> Absorb UV strongly and corrupt blank subtraction — use quartz cells.</li>
+                <li><strong>Extrapolation outside standards:</strong> Never trust DF-adjusted concentrations when <em>C_raw</em> sits above your highest or below your lowest standard.</li>
+                <li><strong>Excipient/lipid turbidity:</strong> Nanoparticle scattering inflates UV-Vis absorbance artificially — centrifuge, filter, or use a matched blank formulation.</li>
+                <li><strong>Solvent evaporation:</strong> Volatile solvents (MeOH, ACN, CHCl₃) concentrate samples over time — cap cuvettes tightly during reading.</li>
+                <li><strong>Deleting outliers blindly:</strong> Investigate pipetting, bubbles, or scratches first; document every exclusion in Module 19 Notes.</li>
+              </ul>
             </div>
           </div>
         </div>

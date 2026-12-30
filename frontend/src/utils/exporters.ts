@@ -12,6 +12,11 @@ import {
   getRouteMeta,
 } from '../modules/m04-toxicity/toxicityEngine';
 import { compareAllMethodsForSample } from '../modules/m05-solubility/solubilityEngine';
+import {
+  getSolventSpec,
+  runPredictiveUvVis,
+  runWetLabCalibration,
+} from '../modules/m09-uvvis/uvvisEngine';
 
 export function downloadBlob(content: string | Blob, filename: string, mimeType: string) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
@@ -1870,9 +1875,76 @@ function buildAcademicExperimentHTML(
 
     <h3>4. Analytical &amp; Solid-State Characterization</h3>
     ${
-      calStd.length >= 2
-        ? `<p>Ordinary least-squares (OLS) spectrophotometric calibration produced the regression equation <code>A = ${fit.slope.toFixed(5)}C ${fit.intercept >= 0 ? '+' : '-'} ${Math.abs(fit.intercept).toFixed(5)}</code> with a coefficient of determination of <strong>R&sup2; = ${fit.r2.toFixed(5)}</strong> (Adjusted R&sup2; = ${fit.adjR2.toFixed(5)}), satisfying the ICH Q2(R1) linearity gate (${fit.r2 >= 0.995 ? 'PASS &ge; 0.995' : 'REVIEW &lt; 0.995'}). The calculated Limit of Detection (LOD) and Limit of Quantification (LOQ) were <strong>${fit.lod.toFixed(3)}</strong> and <strong>${fit.loq.toFixed(3)}</strong> concentration units, respectively.</p>`
-        : `<p>Calibration standards have not yet been entered for this experiment.</p>`
+      ledger.module9_assessment
+        ? (() => {
+            const m9 = ledger.module9_assessment!;
+            const pred = runPredictiveUvVis(m9.predictive);
+            const cal = runWetLabCalibration(m9.calibration);
+            const solv = getSolventSpec(m9.predictive.solventId);
+
+            // Inline SVG 1: Simulated UV-Vis Spectrum (200–700 nm)
+            const spL = 52, spT = 26, spW = 408, spH = 160, spB = spT + spH;
+            const maxPredY = Math.max(1.2, Math.ceil((Math.max(...pred.spectrum.map((p) => p.absorbance), 0.9) * 1.1) * 5) / 5);
+            const spX = (nm: number) => spL + ((nm - 200) / 500) * spW;
+            const spY = (a: number) => spB - (Math.min(maxPredY, Math.max(0, a)) / maxPredY) * spH;
+            const spPath = pred.spectrum.map((p, i) => `${i === 0 ? 'M' : 'L'} ${spX(p.nm).toFixed(1)} ${spY(p.absorbance).toFixed(1)}`).join(' ');
+            const predSvg = `<svg viewBox="0 0 480 222" style="width:100%;max-width:640px;height:auto;border:1px solid #cbd5e1;border-radius:6px;background:#fff;margin:8px 0;">
+              <rect x="0" y="0" width="480" height="222" fill="#FFFFFF"/>
+              <text x="256" y="16" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0F172A">${esc(m9.predictive.sampleName)} — Simulated UV-Vis Spectrum (ESTIMATED / SIMULATED)</text>
+              <rect x="${spL}" y="${spY(Math.min(0.8, maxPredY)).toFixed(1)}" width="${spW}" height="${Math.max(0, spY(0.2) - spY(Math.min(0.8, maxPredY))).toFixed(1)}" fill="#DCFCE7" opacity="0.55"/>
+              <line x1="${spX(Math.max(200, pred.solventCutoffNm)).toFixed(1)}" y1="${spT}" x2="${spX(Math.max(200, pred.solventCutoffNm)).toFixed(1)}" y2="${spB}" stroke="#DC2626" stroke-width="1" stroke-dasharray="4,3"/>
+              <rect x="${spL}" y="${spT}" width="${spW}" height="${spH}" fill="none" stroke="#0F172A" stroke-width="1.1"/>
+              ${[0, 0.25, 0.5, 0.75, 1].map((f) => { const v = maxPredY * f; return `<text x="${spL - 6}" y="${(spY(v) + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#0F172A">${v.toFixed(2)}</text>`; }).join('')}
+              ${[200, 300, 400, 500, 600, 700].map((nm) => `<text x="${spX(nm).toFixed(1)}" y="${spB + 13}" text-anchor="middle" font-size="8.5" fill="#0F172A">${nm}</text>`).join('')}
+              <path d="${spPath}" fill="none" stroke="#D97706" stroke-width="2.1"/>
+              <circle cx="${spX(pred.estimatedLambdaMaxNm).toFixed(1)}" cy="${spY(pred.estimatedAbsorbance).toFixed(1)}" r="3.6" fill="#D97706" stroke="#fff" stroke-width="1.1"/>
+              <text x="${spL + spW - 6}" y="${spB - 6}" text-anchor="end" font-size="7.5" font-weight="bold" fill="#B45309">ESTIMATED / SIMULATED</text>
+              <text x="${spL + spW / 2}" y="212" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#0F172A">Wavelength (nm)</text>
+              <text transform="translate(14 ${spT + spH / 2}) rotate(-90)" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#0F172A">Est. Absorbance (AU)</text>
+            </svg>`;
+
+            // Inline SVG 2: Wet-Lab Beer-Lambert Calibration Curve
+            const cpL = 54, cpT = 26, cpW = 406, cpH = 166, cpB = cpT + cpH;
+            const cXs = [...cal.residuals.map((r) => r.conc), cal.rawConc].filter((v) => Number.isFinite(v) && v >= 0);
+            const cYs = [...cal.residuals.map((r) => r.netAbs), cal.netAbsorbance].filter((v) => Number.isFinite(v) && v >= 0);
+            const maxCX = Math.max(1, (cXs.length ? Math.max(...cXs) : 12) * 1.1);
+            const maxCY = Math.max(0.2, (cYs.length ? Math.max(...cYs) : 1.0) * 1.12);
+            const cxF = (x: number) => cpL + (Math.max(0, Math.min(maxCX, x)) / maxCX) * cpW;
+            const cyF = (y: number) => cpB - (Math.max(0, Math.min(maxCY, y)) / maxCY) * cpH;
+            const calSvg = `<svg viewBox="0 0 480 228" style="width:100%;max-width:640px;height:auto;border:1px solid #cbd5e1;border-radius:6px;background:#fff;margin:8px 0;">
+              <rect x="0" y="0" width="480" height="228" fill="#FFFFFF"/>
+              <text x="257" y="16" text-anchor="middle" font-size="10.2" font-weight="bold" fill="#0F172A">y = ${cal.slope.toFixed(5)}x ${cal.intercept >= 0 ? '+' : '−'} ${Math.abs(cal.intercept).toFixed(5)} | R² = ${cal.r2.toFixed(5)} (CALIBRATED)</text>
+              <rect x="${cpL}" y="${cpT}" width="${cpW}" height="${cpH}" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.1"/>
+              ${[0, 0.25, 0.5, 0.75, 1].map((f) => { const yv = maxCY * f; const xv = maxCX * f; return `<text x="${cpL - 6}" y="${(cyF(yv) + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#0F172A">${yv.toFixed(2)}</text><text x="${cxF(xv).toFixed(1)}" y="${cpB + 13}" text-anchor="middle" font-size="8.5" fill="#0F172A">${xv.toFixed(1)}</text>`; }).join('')}
+              <line x1="${cxF(0).toFixed(1)}" y1="${cyF(cal.intercept).toFixed(1)}" x2="${cxF(maxCX).toFixed(1)}" y2="${cyF(cal.intercept + cal.slope * maxCX).toFixed(1)}" stroke="#0F172A" stroke-width="1.7"/>
+              ${cal.rawConc >= 0 && cal.netAbsorbance >= 0 ? `<line x1="${cpL}" y1="${cyF(cal.netAbsorbance).toFixed(1)}" x2="${cxF(cal.rawConc).toFixed(1)}" y2="${cyF(cal.netAbsorbance).toFixed(1)}" stroke="#059669" stroke-width="1.1" stroke-dasharray="4,3"/><line x1="${cxF(cal.rawConc).toFixed(1)}" y1="${cyF(cal.netAbsorbance).toFixed(1)}" x2="${cxF(cal.rawConc).toFixed(1)}" y2="${cpB}" stroke="#059669" stroke-width="1.1" stroke-dasharray="4,3"/><polygon points="${cxF(cal.rawConc).toFixed(1)},${(cyF(cal.netAbsorbance) - 5).toFixed(1)} ${(cxF(cal.rawConc) + 5).toFixed(1)},${cyF(cal.netAbsorbance).toFixed(1)} ${cxF(cal.rawConc).toFixed(1)},${(cyF(cal.netAbsorbance) + 5).toFixed(1)} ${(cxF(cal.rawConc) - 5).toFixed(1)},${cyF(cal.netAbsorbance).toFixed(1)}" fill="#10B981" stroke="#064E3B" stroke-width="1.1"/>` : ''}
+              ${cal.residuals.map((r) => `<circle cx="${cxF(r.conc).toFixed(1)}" cy="${cyF(r.netAbs).toFixed(1)}" r="3.6" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.8"/>`).join('')}
+              <text x="${cpL + cpW - 6}" y="${cpB - 6}" text-anchor="end" font-size="7.5" font-weight="bold" fill="#059669">CALIBRATED</text>
+              <text x="${cpL + cpW / 2}" y="218" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#0F172A">Concentration (${esc(m9.calibration.concUnit)})</text>
+              <text transform="translate(14 ${cpT + cpH / 2}) rotate(-90)" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#0F172A">Blank-Corrected Absorbance (AU)</text>
+            </svg>`;
+
+            const residRowsHtml = cal.residuals
+              .map((r) => {
+                const flagged = Math.abs(r.zResidual) > 2.5;
+                return `<tr><td><strong>${esc(r.id)}</strong></td><td style="text-align:right;">${r.conc.toFixed(2)}</td><td style="text-align:right;">${r.rawAbs.toFixed(4)}</td><td style="text-align:right;">${r.netAbs.toFixed(4)}</td><td style="text-align:right;">${r.predicted.toFixed(4)}</td><td style="text-align:right;">${r.residual >= 0 ? '+' : ''}${r.residual.toFixed(5)}</td><td style="text-align:right;">${r.zResidual >= 0 ? '+' : ''}${r.zResidual.toFixed(2)}</td><td><strong>${flagged ? 'OUTLIER?' : 'OK'}</strong></td></tr>`;
+              })
+              .join('');
+
+            return `<div class="m2-subhead">4A. Module 9 &mdash; UV-Vis Spectrophotometry &amp; Beer&ndash;Lambert Calibration</div>
+              <p><strong>Section 1 &mdash; Predictive / Pre-Benchwork Triage [ESTIMATED / SIMULATED]:</strong> Chromophore-based pre-experimental triage was conducted for <em>${esc(m9.predictive.sampleName)}</em> (MW = ${m9.predictive.mw.toFixed(2)} g/mol${m9.predictive.molecularFormula ? `; formula ${esc(m9.predictive.molecularFormula)}` : ''}) in <strong>${esc(solv.label)}</strong> (UV cutoff: ${solv.uvCutoffNm} nm; pH ${m9.predictive.ph.toFixed(1)}; optical pathlength <em>b</em> = ${m9.predictive.pathlengthCm} cm) at a nominal concentration of ${m9.predictive.concentration} ${esc(m9.predictive.concUnit)}. Using <em>${esc(pred.method)}</em>, the predicted absorption maximum was <strong>&lambda;<sub>max</sub> &approx; ${pred.estimatedLambdaMaxNm} nm</strong> with an estimated molar absorptivity of <strong>&epsilon; &approx; ${pred.estimatedEpsilon.toLocaleString()} L&middot;mol<sup>&minus;1</sup>&middot;cm<sup>&minus;1</sup></strong> (A<sup>1%</sup><sub>1cm</sub> &approx; ${pred.estimatedA1Pct1Cm}), yielding an approximate absorbance of <strong>A<sub>est</sub> &approx; ${pred.estimatedAbsorbance.toFixed(4)} AU</strong> (<em>${esc(pred.beerLambertWindow)}</em>). <em>Note: Predictive values serve solely for experimental triage and do not substitute for wet-lab calibration standards.</em></p>
+              <p><code>canonical_smiles: ${esc(m9.predictive.canonicalSmiles)}</code></p>
+              ${predSvg}
+              <p><strong>Section 2 &mdash; Quantitative Wet-Lab Calibration [CALIBRATED]:</strong> Experimental quantification of <em>${esc(m9.calibration.sampleLabel)}</em> at <strong>&lambda; = ${m9.calibration.wavelengthNm} nm</strong> (<em>b</em> = ${m9.calibration.pathlengthCm} cm; blank A<sub>blank</sub> = ${m9.calibration.blankAbsorbance.toFixed(4)} AU; dilution factor DF = ${m9.calibration.dilutionFactor}&times;) was evaluated via ordinary least-squares (OLS) regression across <strong>n = ${cal.residuals.length}</strong> calibration standards. The resulting linear model, <code>A<sub>net</sub> = ${cal.slope.toFixed(6)}&middot;C ${cal.intercept >= 0 ? '+' : '&minus;'} ${Math.abs(cal.intercept).toFixed(6)}</code>, demonstrated a coefficient of determination of <strong>R&sup2; = ${cal.r2.toFixed(5)}</strong> (Adjusted R&sup2; = ${cal.adjR2.toFixed(5)}; S<sub>y</sub> = ${cal.seY.toFixed(5)} AU), yielding an assessment of <strong>${esc(cal.linearityStatus)}</strong> against ICH Q2(R1) linearity criteria. Derived intrinsic optical constants were <strong>&epsilon;<sub>true</sub> = ${cal.trueEpsilon.toLocaleString()} L&middot;mol<sup>&minus;1</sup>&middot;cm<sup>&minus;1</sup></strong> and <strong>A<sup>1%</sup><sub>1cm</sub> = ${cal.trueA1Pct1Cm.toFixed(2)}</strong>. Per ICH Q2(R1) (3.3&middot;S<sub>y</sub>/m and 10&middot;S<sub>y</sub>/m), the Limit of Detection (LOD) and Limit of Quantification (LOQ) were <strong>${cal.lod.toFixed(4)}</strong> and <strong>${cal.loq.toFixed(4)} ${esc(m9.calibration.concUnit)}</strong>, respectively. From the blank-corrected sample reading (A<sub>net</sub> = <strong>${cal.netAbsorbance.toFixed(5)} AU</strong>), the interpolated in-cuvette concentration was <strong>${cal.rawConc.toFixed(4)} ${esc(m9.calibration.concUnit)}</strong>, corresponding to a dilution-adjusted stock concentration of <strong>${cal.dfAdjustedConc.toFixed(4)} ${esc(m9.calibration.concUnit)}</strong> (${esc(cal.rangeNote)}).</p>
+              ${calSvg}
+              <table>
+                <thead><tr><th>Standard</th><th>Conc (${esc(m9.calibration.concUnit)})</th><th>Raw A (AU)</th><th>Net A (AU)</th><th>Predicted &ycirc;</th><th>Residual (e)</th><th>z-Residual</th><th>Status</th></tr></thead>
+                <tbody>${residRowsHtml}</tbody>
+              </table>`;
+          })()
+        : calStd.length >= 2
+          ? `<p>Ordinary least-squares (OLS) spectrophotometric calibration produced the regression equation <code>A = ${fit.slope.toFixed(5)}C ${fit.intercept >= 0 ? '+' : '-'} ${Math.abs(fit.intercept).toFixed(5)}</code> with a coefficient of determination of <strong>R&sup2; = ${fit.r2.toFixed(5)}</strong> (Adjusted R&sup2; = ${fit.adjR2.toFixed(5)}), satisfying the ICH Q2(R1) linearity gate (${fit.r2 >= 0.995 ? 'PASS &ge; 0.995' : 'REVIEW &lt; 0.995'}). The calculated Limit of Detection (LOD) and Limit of Quantification (LOQ) were <strong>${fit.lod.toFixed(3)}</strong> and <strong>${fit.loq.toFixed(3)}</strong> concentration units, respectively.</p>`
+          : `<p>Calibration standards have not yet been entered for this experiment.</p>`
     }
     ${
       pStats.count > 0

@@ -1,4 +1,4 @@
-export type UvVisSection = 'predictive' | 'calibration';
+export type UvVisSection = 'predictive' | 'calibration' | 'guide';
 
 export type UvVisConcUnit = 'ug/mL' | 'mg/mL' | 'uM' | 'mM';
 
