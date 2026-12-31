@@ -620,7 +620,7 @@ export function runModule13Pipeline(
     });
   }
 
-  if (couplings.stokesD50UmS < -0.01 || couplings.stokesD90UmS < -0.05) {
+  if (couplings.stokesD50UmS < 0 || couplings.stokesD90UmS < 0) {
     reconciliation.push({
       code: 'CREAMING_RISK',
       severity: 'INFO',
