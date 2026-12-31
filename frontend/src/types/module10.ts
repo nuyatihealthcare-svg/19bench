@@ -80,6 +80,7 @@ export interface NmrQnmrInput {
 export interface NmrQnmrResult {
   valid: boolean;
   purityPct: number;
+  uncertaintyPct?: number;
   mgAnalyteFound: number;
   molarRatio: number;
   status: 'PASS_ASSAY' | 'HIGH_RECOVERY' | 'LOW_PURITY' | 'INVALID_INPUT';
@@ -93,6 +94,7 @@ export interface Module10Assessment {
   predictive: NmrPredictiveInput;
   wetlabSolventId: string;
   wetlabNucleus: NmrNucleus;
+  fieldMhz?: 300 | 400 | 500 | 600;
   measuredPeaks: NmrMeasuredPeak[];
   qnmr: NmrQnmrInput;
   updatedAt: string;

@@ -83,7 +83,8 @@ function renderNmrStickSvg(
   peaks: Array<{ ppm: number; intensity: number; color: string; label: string; multiplicity?: string; jHz?: number }>,
   solventMarkers: Array<{ ppm: number; note: string }>,
   tagText: string,
-  tagColor: string
+  tagColor: string,
+  fieldMhz = 400
 ) {
   const pL = 34;
   const pT = 28;
@@ -101,7 +102,7 @@ function renderNmrStickSvg(
   const ticks: number[] = [];
   for (let t = 0; t <= maxPpm; t += step) ticks.push(t);
 
-  const trace = buildLorentzianSpectrum(peaks, nucleus, maxPpm, 420);
+  const trace = buildLorentzianSpectrum(peaks, nucleus, maxPpm, 420, fieldMhz);
   const tracePath = trace
     .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${xFor(pt.ppm).toFixed(1)} ${(baseY - pt.y * peakTopRoom).toFixed(1)}`)
     .join(' ');
@@ -168,7 +169,7 @@ function renderNmrStickSvg(
       ))}
 
       <text x={pL + pW - 6} y={pT + 12} textAnchor="end" fontSize="7.6" fontWeight="bold" fill={tagColor} fontFamily="ui-monospace, monospace">
-        {tagText} · LORENTZIAN
+        {tagText} · {fieldMhz} MHz
       </text>
       <text x={pL + pW / 2} y="246" textAnchor="middle" fontSize="10" fontWeight="bold" fill="#0F172A" fontFamily="system-ui, sans-serif">
         Chemical Shift δ (ppm) — Downfield (deshielded) ← → Upfield (TMS)
@@ -642,18 +643,34 @@ export const Module10NmrWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-semibold mb-1" style={{ color: '#334155' }}>Solvent Used</label>
-                  <select
-                    className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs"
-                    style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
-                    value={assessment.wetlabSolventId}
-                    onChange={(e) => commit({ ...assessment, wetlabSolventId: e.target.value })}
-                  >
-                    {NMR_SOLVENTS.map((s) => (
-                      <option key={s.id} value={s.id}>{s.label}</option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="col-span-2">
+                    <label className="block text-[11px] font-semibold mb-1" style={{ color: '#334155' }}>Solvent Used</label>
+                    <select
+                      className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs"
+                      style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      value={assessment.wetlabSolventId}
+                      onChange={(e) => commit({ ...assessment, wetlabSolventId: e.target.value })}
+                    >
+                      {NMR_SOLVENTS.map((s) => (
+                        <option key={s.id} value={s.id}>{s.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1" style={{ color: '#334155' }}>Field (MHz)</label>
+                    <select
+                      className="w-full px-1.5 py-1.5 rounded border border-slate-300 text-xs font-mono"
+                      style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      value={assessment.fieldMhz ?? 400}
+                      onChange={(e) => commit({ ...assessment, fieldMhz: Number(e.target.value) as 300 | 400 | 500 | 600 })}
+                    >
+                      <option value={300}>300</option>
+                      <option value={400}>400</option>
+                      <option value={500}>500</option>
+                      <option value={600}>600</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div>
@@ -840,7 +857,8 @@ export const Module10NmrWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                     ? [...wetSolvent.residual1H.map((r) => ({ ppm: r.ppm, note: r.note })), { ppm: wetSolvent.h2o1H, note: 'H₂O' }]
                     : wetSolvent.residual13C.map((r) => ({ ppm: r.ppm, note: r.note })),
                   'MEASURED / ANALYZED',
-                  '#059669'
+                  '#059669',
+                  assessment.fieldMhz ?? 400
                 )}
 
                 {/* Automatic Plain-English Structure Verification Verdict */}

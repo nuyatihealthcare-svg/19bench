@@ -568,6 +568,34 @@ export function analyzeMeasuredPeaks(
             note: `${solvent.label} lock/reference multiplet.`,
           };
         }
+        const TRACE_SOLVENTS_13C: Array<{ name: string; ppm: number; tol: number; isGrease?: boolean }> = [
+          { name: 'Silicone grease (PDMS)', ppm: 1.0, tol: 0.4, isGrease: true },
+          { name: 'Hydrocarbon grease (CH₂)', ppm: 29.7, tol: 0.4, isGrease: true },
+          { name: 'Dichloromethane (DCM)', ppm: 53.5, tol: 0.6 },
+          { name: 'Methanol (trace)', ppm: 50.4, tol: 0.5 },
+          { name: 'Ethanol (CH₂)', ppm: 58.3, tol: 0.5 },
+          { name: 'Ethanol (CH₃)', ppm: 18.4, tol: 0.5 },
+          { name: 'Ethyl acetate (C=O)', ppm: 171.4, tol: 0.6 },
+          { name: 'Ethyl acetate (CH₂)', ppm: 60.5, tol: 0.5 },
+          { name: 'Ethyl acetate (CH₃CO)', ppm: 21.0, tol: 0.5 },
+          { name: 'Ethyl acetate (CH₃)', ppm: 14.2, tol: 0.5 },
+          { name: 'Acetone (C=O)', ppm: 207.1, tol: 0.8 },
+          { name: 'Acetone (CH₃)', ppm: 30.9, tol: 0.5 },
+          { name: 'THF (α-CH₂)', ppm: 68.0, tol: 0.5 },
+          { name: 'THF (β-CH₂)', ppm: 25.6, tol: 0.5 },
+          { name: 'DMSO (trace)', ppm: 40.9, tol: 0.5 },
+          { name: 'Toluene (CH₃)', ppm: 21.5, tol: 0.4 },
+        ];
+        const trace13 = TRACE_SOLVENTS_13C.find((t) => Math.abs(p.deltaPpm - t.ppm) <= t.tol);
+        if (trace13) {
+          return {
+            ...p,
+            flag: trace13.isGrease ? ('GREASE' as const) : ('TRACE_SOLVENT' as const),
+            probableAssignment: trace13.name,
+            region: trace13.isGrease ? 'Impurity (Grease)' : 'Trace Solvent',
+            note: 'Fulmer et al. (2010) ¹³C impurity reference shift.',
+          };
+        }
         const cls = classify13CRegion(p.deltaPpm);
         return {
           ...p,
@@ -586,25 +614,35 @@ export function analyzeMeasuredPeaks(
  */
 export function calculateQnmr(inp: NmrQnmrInput): NmrQnmrResult {
   const warnings: string[] = [];
+  const isPos = (v: number) => typeof v === 'number' && Number.isFinite(v) && v > 0;
   if (
-    inp.analyteIntegral <= 0 ||
-    inp.analyteProtons <= 0 ||
-    inp.analyteMw <= 0 ||
-    inp.analyteMassMg <= 0 ||
-    inp.stdIntegral <= 0 ||
-    inp.stdProtons <= 0 ||
-    inp.stdMw <= 0 ||
-    inp.stdMassMg <= 0 ||
-    inp.stdPurityPct <= 0
+    !isPos(inp.analyteIntegral) ||
+    !isPos(inp.analyteProtons) ||
+    !isPos(inp.analyteMw) ||
+    !isPos(inp.analyteMassMg) ||
+    !isPos(inp.stdIntegral) ||
+    !isPos(inp.stdProtons) ||
+    !isPos(inp.stdMw) ||
+    !isPos(inp.stdMassMg) ||
+    !isPos(inp.stdPurityPct) ||
+    inp.stdPurityPct > 100
   ) {
     return {
       valid: false,
       purityPct: 0,
+      uncertaintyPct: 0,
       mgAnalyteFound: 0,
       molarRatio: 0,
       status: 'INVALID_INPUT',
-      interpretation: 'All qNMR integrals, proton counts, molecular weights, masses, and standard purity must be strictly > 0.',
-      warnings: ['Enter strictly positive numbers for all qNMR fields.'],
+      interpretation:
+        inp.stdPurityPct > 100
+          ? 'Internal standard certified purity (P_s) cannot exceed 100%.'
+          : 'All qNMR integrals, proton counts, molecular weights, masses, and standard purity must be finite numbers > 0.',
+      warnings: [
+        inp.stdPurityPct > 100
+          ? 'Enter a valid certified IS purity (0 < P_s ≤ 100%).'
+          : 'Enter strictly positive finite numbers for all qNMR fields.',
+      ],
     };
   }
 
@@ -617,8 +655,12 @@ export function calculateQnmr(inp: NmrQnmrInput): NmrQnmrResult {
     inp.stdPurityPct;
   const mgAnalyteFound = (purityPct / 100) * inp.analyteMassMg;
 
+  // Typical combined standard uncertainty (RSS: weighing 0.2% ea, integration 0.5% ea, IS cert 0.2%)
+  const relU = Math.sqrt(0.002 ** 2 + 0.002 ** 2 + 0.005 ** 2 + 0.005 ** 2 + 0.002 ** 2);
+  const uncertaintyPct = Number((purityPct * relU).toFixed(2));
+
   let status: NmrQnmrResult['status'] = 'PASS_ASSAY';
-  let interpretation = `Measured purity of ${inp.analyteLabel} is ${purityPct.toFixed(2)}% w/w (${mgAnalyteFound.toFixed(3)} mg active per ${inp.analyteMassMg.toFixed(3)} mg weighed sample).`;
+  let interpretation = `Measured purity of ${inp.analyteLabel} is ${purityPct.toFixed(2)}% ± ${uncertaintyPct.toFixed(2)}% w/w (${mgAnalyteFound.toFixed(3)} mg active per ${inp.analyteMassMg.toFixed(3)} mg weighed sample).`;
   if (purityPct > 102) {
     status = 'HIGH_RECOVERY';
     warnings.push('Purity > 102%: suspect overlapping impurity/solvent under analyte peak, wrong proton count N_x, or insufficient relaxation delay (D1 ≥ 5×T₁).');
@@ -632,6 +674,7 @@ export function calculateQnmr(inp: NmrQnmrInput): NmrQnmrResult {
   return {
     valid: true,
     purityPct: Number(purityPct.toFixed(2)),
+    uncertaintyPct,
     mgAnalyteFound: Number(mgAnalyteFound.toFixed(3)),
     molarRatio: Number(molarRatio.toFixed(4)),
     status,
@@ -641,15 +684,21 @@ export function calculateQnmr(inp: NmrQnmrInput): NmrQnmrResult {
 }
 
 export function parseNmrPeakListText(raw: string, nucleus: NmrNucleus): NmrMeasuredPeak[] {
-  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
   const out: NmrMeasuredPeak[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const parts = lines[i].split(/[,\t; ]+/).filter(Boolean);
-    const ppm = Number(parts[0]);
+    const line = lines[i];
+    // Preserve empty columns when delimited by comma, tab, or semicolon (e.g. "3.84, 6.05, , s")
+    const parts = /[,\t;]/.test(line)
+      ? line.split(/[,\t;]/).map((c) => c.trim())
+      : line.split(/\s+/).filter(Boolean);
+    const ppmStr = parts[0];
+    if (!ppmStr) continue;
+    const ppm = Number(ppmStr);
     if (!Number.isFinite(ppm)) continue;
-    const integ = parts.length >= 2 && Number.isFinite(Number(parts[1])) ? Number(parts[1]) : 1;
-    const jVal = parts.length >= 3 && Number.isFinite(Number(parts[2])) ? Number(parts[2]) : undefined;
-    const mult = parts.length >= 4 ? parts[3] : undefined;
+    const integ = parts.length >= 2 && parts[1] !== '' && Number.isFinite(Number(parts[1])) ? Number(parts[1]) : 1;
+    const jVal = parts.length >= 3 && parts[2] !== '' && Number.isFinite(Number(parts[2])) ? Number(parts[2]) : undefined;
+    const mult = parts.length >= 4 && parts[3] !== '' ? parts[3] : undefined;
     out.push({
       id: `${nucleus}-${out.length + 1}`,
       nucleus,
@@ -765,32 +814,38 @@ export function comparePredictedVsMeasured(
     return true;
   });
 
-  const usedMeas = new Set<string>();
-  const matchedPairs: NmrComparisonResult['matchedPairs'] = [];
-  const missingPeaks: NmrComparisonResult['missingPeaks'] = [];
-
-  for (const pp of testablePred) {
-    let best: NmrAssignedPeak | null = null;
-    let bestDiff = Infinity;
+  // Strict 1-to-1 optimal peak matching (sort all candidate pairs by smallest |Δppm| first)
+  const candidatePairs: Array<{ predIdx: number; meas: NmrAssignedPeak; diff: number }> = [];
+  testablePred.forEach((pp, predIdx) => {
     for (const mp of analyteMeas) {
       const diff = Math.abs(mp.deltaPpm - pp.deltaPpm);
-      if (diff <= tol && diff < bestDiff) {
-        bestDiff = diff;
-        best = mp;
+      if (diff <= tol) {
+        candidatePairs.push({ predIdx, meas: mp, diff });
       }
     }
-    if (best) {
-      usedMeas.add(best.id);
-      matchedPairs.push({
-        predPpm: pp.deltaPpm,
-        measPpm: best.deltaPpm,
-        diffPpm: Number((best.deltaPpm - pp.deltaPpm).toFixed(2)),
-        assignment: pp.assignment,
-      });
-    } else {
-      missingPeaks.push({ predPpm: pp.deltaPpm, assignment: pp.assignment });
-    }
+  });
+  candidatePairs.sort((a, b) => a.diff - b.diff);
+
+  const usedPred = new Set<number>();
+  const usedMeas = new Set<string>();
+  const matchedPairs: NmrComparisonResult['matchedPairs'] = [];
+
+  for (const cand of candidatePairs) {
+    if (usedPred.has(cand.predIdx) || usedMeas.has(cand.meas.id)) continue;
+    usedPred.add(cand.predIdx);
+    usedMeas.add(cand.meas.id);
+    const pp = testablePred[cand.predIdx];
+    matchedPairs.push({
+      predPpm: pp.deltaPpm,
+      measPpm: cand.meas.deltaPpm,
+      diffPpm: Number((cand.meas.deltaPpm - pp.deltaPpm).toFixed(2)),
+      assignment: pp.assignment,
+    });
   }
+
+  const missingPeaks: NmrComparisonResult['missingPeaks'] = testablePred
+    .filter((_, idx) => !usedPred.has(idx))
+    .map((pp) => ({ predPpm: pp.deltaPpm, assignment: pp.assignment }));
 
   const extraAnalytePeaks = analyteMeas
     .filter((m) => !usedMeas.has(m.id))
@@ -831,27 +886,36 @@ export function comparePredictedVsMeasured(
 }
 
 /**
- * Generates a realistic Lorentzian NMR trace with basic multiplet splitting (d, t, q)
- * for publication-grade visualization in SVG & Result PDF.
+ * Generates a realistic Lorentzian NMR trace with multiplet splitting (d, dd, t, q, quin, sept)
+ * scaled physically by spectrometer frequency (Δδ = J / ν₀).
  */
 export function buildLorentzianSpectrum(
   peaks: Array<{ ppm: number; intensity: number; multiplicity?: string; jHz?: number }>,
   nucleus: NmrNucleus,
   maxPpm: number,
-  numPoints = 420
+  numPoints = 420,
+  fieldMhz = 400
 ): Array<{ ppm: number; y: number }> {
+  const safeFreq = Math.max(60, Number.isFinite(fieldMhz) ? fieldMhz : 400);
   const safeMax = Math.max(nucleus === '1H' ? 10 : 180, maxPpm);
-  const fwhm = nucleus === '1H' ? 0.055 : 1.05;
+  const fwhm = nucleus === '1H' ? 0.05 * (400 / safeFreq) : 1.0 * (400 / safeFreq);
   const half = fwhm / 2;
   const half2 = half * half;
 
-  // Expand simple multiplets into component lines (assuming 400 MHz spectrometer for J -> ppm)
   const subLines: Array<{ ppm: number; amp: number }> = [];
   for (const pk of peaks) {
     const mult = (pk.multiplicity || 's').toLowerCase().trim();
-    const jPpm = pk.jHz && pk.jHz > 0 ? pk.jHz / 400 : nucleus === '1H' ? 0.025 : 0;
-    const base = Math.max(0.05, pk.intensity || 1);
-    if (nucleus === '1H' && mult.startsWith('d') && !mult.startsWith('dd')) {
+    const jPpm = pk.jHz && pk.jHz > 0 ? pk.jHz / safeFreq : nucleus === '1H' ? 7.0 / safeFreq : 0;
+    const base = Math.max(0.05, Number.isFinite(pk.intensity) ? pk.intensity : 1);
+    if (nucleus === '1H' && mult.startsWith('dd')) {
+      const j2 = 2.0 / safeFreq;
+      subLines.push(
+        { ppm: pk.ppm - jPpm / 2 - j2 / 2, amp: base * 0.28 },
+        { ppm: pk.ppm - jPpm / 2 + j2 / 2, amp: base * 0.28 },
+        { ppm: pk.ppm + jPpm / 2 - j2 / 2, amp: base * 0.28 },
+        { ppm: pk.ppm + jPpm / 2 + j2 / 2, amp: base * 0.28 }
+      );
+    } else if (nucleus === '1H' && mult.startsWith('d')) {
       subLines.push({ ppm: pk.ppm - jPpm / 2, amp: base * 0.55 }, { ppm: pk.ppm + jPpm / 2, amp: base * 0.55 });
     } else if (nucleus === '1H' && mult.startsWith('t')) {
       subLines.push(
@@ -859,6 +923,12 @@ export function buildLorentzianSpectrum(
         { ppm: pk.ppm, amp: base * 0.6 },
         { ppm: pk.ppm + jPpm, amp: base * 0.3 }
       );
+    } else if (nucleus === '1H' && mult.startsWith('quin')) {
+      const sp = jPpm * 0.5;
+      [1, 4, 6, 4, 1].forEach((wt, k) => subLines.push({ ppm: pk.ppm + (k - 2) * sp, amp: base * (wt / 10) }));
+    } else if (nucleus === '1H' && mult.startsWith('sept')) {
+      const sp = jPpm * 0.5;
+      [1, 6, 15, 20, 15, 6, 1].forEach((wt, k) => subLines.push({ ppm: pk.ppm + (k - 3) * sp, amp: base * (wt / 32) }));
     } else if (nucleus === '1H' && mult.startsWith('q')) {
       subLines.push(
         { ppm: pk.ppm - jPpm * 1.5, amp: base * 0.16 },
