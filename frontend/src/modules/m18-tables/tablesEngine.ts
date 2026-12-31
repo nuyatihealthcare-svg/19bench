@@ -489,7 +489,7 @@ export function createInitialModule18Assessment(ledger: ExperimentLedger): Modul
   return {
     version: 1,
     activeTab: 'builder',
-    uiTheme: 'paper',
+    uiTheme: 'dark',
     style: 'three_line',
     decimals: 'auto',
     showSummaryRow: true,

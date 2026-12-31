@@ -44,7 +44,7 @@ export function createInitialModule19Assessment(): Module19Assessment {
   return {
     version: 1,
     activeTab: 'snippets',
-    uiTheme: 'paper',
+    uiTheme: 'dark',
     pinnedNoteIds: [],
     vivaAnswers: {},
     proposalOverrides: {},

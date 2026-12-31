@@ -490,7 +490,7 @@ export const Module18TablesWorkbench: React.FC<Props> = ({ ledger, updateLedger 
               onChange={(e) => commit({ ...assessment, activeTable: { ...tbl, caption: e.target.value } })}
             />
 
-            <div className="overflow-x-auto">
+            <div className="m17-paper-surface overflow-x-auto p-3">
               <table className={`w-full text-left border-collapse ${tableClass}`}>
                 <thead>
                   <tr>

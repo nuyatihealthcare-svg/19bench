@@ -287,7 +287,7 @@ export const Module19DossierWorkbench: React.FC<Props> = ({ ledger, updateLedger
                   </button>
                 </div>
               </div>
-              <p className="text-xs leading-relaxed m17-subcard p-3 rounded-lg border">{s.body}</p>
+              <p className="text-xs leading-relaxed m17-paper-surface p-3.5 rounded-lg">{s.body}</p>
             </div>
           ))}
         </div>

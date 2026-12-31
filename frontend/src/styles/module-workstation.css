@@ -271,10 +271,68 @@
   background-color: transparent !important;
 }
 
-/* Module 17 scoped multi-theme system: Paper / Dark Lab / High-Contrast + SVG journal font freedom */
+/* Global dark recessed inputs (placed BEFORE scoped M17/M18/M19 theme overrides so Paper/Contrast win cleanly) */
+.bench-module-surface .ws-content-slot input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.bench-module-surface .ws-content-slot select,
+.bench-module-surface .ws-content-slot textarea,
+.bench-module-surface select.ws-select {
+  background-color: var(--mod-recessed-input) !important;
+  color: var(--mod-ink-primary) !important;
+  border-top: 1px solid var(--mod-bevel-dark) !important;
+  border-left: 1px solid var(--mod-bevel-dark) !important;
+  border-right: 1px solid #283644 !important;
+  border-bottom: 1px solid #283644 !important;
+  border-radius: 2px !important;
+  font-family: 'IBM Plex Mono', monospace !important;
+  font-size: 12px;
+  box-shadow: none !important;
+}
+
+/* Module 17-19 Hybrid Instrument Theme System: unified Dark Lab chrome + pure-white Paper data surfaces */
 .bench-module-surface .ws-content-slot [data-module="17"] svg,
 [data-module="17"] svg {
   font-family: inherit !important;
+}
+
+/* Always-crisp white Paper reading surface for dense tables, graphs, and manuscript prose */
+.bench-module-surface .ws-content-slot .m17-paper-surface,
+.m17-paper-surface {
+  background-color: #FFFFFF !important;
+  color: #0F172A !important;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 8px !important;
+}
+.bench-module-surface .ws-content-slot .m17-paper-surface h1,
+.bench-module-surface .ws-content-slot .m17-paper-surface h2,
+.bench-module-surface .ws-content-slot .m17-paper-surface h3,
+.bench-module-surface .ws-content-slot .m17-paper-surface p,
+.bench-module-surface .ws-content-slot .m17-paper-surface td,
+.bench-module-surface .ws-content-slot .m17-paper-surface th,
+.bench-module-surface .ws-content-slot .m17-paper-surface label,
+.bench-module-surface .ws-content-slot .m17-paper-surface code,
+.m17-paper-surface td,
+.m17-paper-surface th,
+.m17-paper-surface p {
+  color: #0F172A !important;
+}
+.bench-module-surface .ws-content-slot .m17-paper-surface thead th,
+.m17-paper-surface thead th {
+  background-color: #F1F5F9 !important;
+  color: #0F172A !important;
+  border-color: #CBD5E1 !important;
+}
+.bench-module-surface .ws-content-slot .m17-paper-surface tr.m17-subcard,
+.bench-module-surface .ws-content-slot .m17-paper-surface tbody tr.m17-subcard td,
+.m17-paper-surface tr.m17-subcard {
+  background-color: #F8FAFC !important;
+  color: #0F172A !important;
+}
+.bench-module-surface .ws-content-slot .m17-paper-surface input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.m17-paper-surface input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]) {
+  background-color: #FFFFFF !important;
+  color: #0F172A !important;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 4px !important;
 }
 
 .bench-module-surface .ws-content-slot [data-m17-theme="paper"] .m17-card,
@@ -308,9 +366,12 @@
   color: #0F172A !important;
   border-color: #CBD5E1 !important;
 }
-.bench-module-surface .ws-content-slot [data-m17-theme="paper"] input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
-.bench-module-surface .ws-content-slot [data-m17-theme="paper"] select,
-.bench-module-surface .ws-content-slot [data-m17-theme="paper"] textarea {
+.bench-module-surface .ws-content-slot [data-m17-theme="paper"] .m17-card input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.bench-module-surface .ws-content-slot [data-m17-theme="paper"] .m17-card select,
+.bench-module-surface .ws-content-slot [data-m17-theme="paper"] .m17-card textarea,
+[data-m17-theme="paper"] input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+[data-m17-theme="paper"] select,
+[data-m17-theme="paper"] textarea {
   background-color: #FFFFFF !important;
   color: #0F172A !important;
   border: 1px solid #CBD5E1 !important;
@@ -349,9 +410,12 @@
   color: #F8FAFC !important;
   border-color: #475569 !important;
 }
-.bench-module-surface .ws-content-slot [data-m17-theme="dark"] input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
-.bench-module-surface .ws-content-slot [data-m17-theme="dark"] select,
-.bench-module-surface .ws-content-slot [data-m17-theme="dark"] textarea {
+.bench-module-surface .ws-content-slot [data-m17-theme="dark"] .m17-card input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.bench-module-surface .ws-content-slot [data-m17-theme="dark"] .m17-card select,
+.bench-module-surface .ws-content-slot [data-m17-theme="dark"] .m17-card textarea,
+[data-m17-theme="dark"] input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+[data-m17-theme="dark"] select,
+[data-m17-theme="dark"] textarea {
   background-color: #020617 !important;
   color: #F8FAFC !important;
   border: 1px solid #475569 !important;
@@ -388,30 +452,17 @@
   color: #FFFFFF !important;
   border-color: #000000 !important;
 }
-.bench-module-surface .ws-content-slot [data-m17-theme="contrast"] input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
-.bench-module-surface .ws-content-slot [data-m17-theme="contrast"] select,
-.bench-module-surface .ws-content-slot [data-m17-theme="contrast"] textarea {
+.bench-module-surface .ws-content-slot [data-m17-theme="contrast"] .m17-card input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.bench-module-surface .ws-content-slot [data-m17-theme="contrast"] .m17-card select,
+.bench-module-surface .ws-content-slot [data-m17-theme="contrast"] .m17-card textarea,
+[data-m17-theme="contrast"] input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+[data-m17-theme="contrast"] select,
+[data-m17-theme="contrast"] textarea {
   background-color: #FFFFFF !important;
   color: #000000 !important;
   border: 1.5px solid #000000 !important;
   border-radius: 4px !important;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
-}
-
-.bench-module-surface .ws-content-slot input:not([type="range"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
-.bench-module-surface .ws-content-slot select,
-.bench-module-surface .ws-content-slot textarea,
-.bench-module-surface select.ws-select {
-  background-color: var(--mod-recessed-input) !important;
-  color: var(--mod-ink-primary) !important;
-  border-top: 1px solid var(--mod-bevel-dark) !important;
-  border-left: 1px solid var(--mod-bevel-dark) !important;
-  border-right: 1px solid #283644 !important;
-  border-bottom: 1px solid #283644 !important;
-  border-radius: 2px !important;
-  font-family: 'IBM Plex Mono', monospace !important;
-  font-size: 12px;
-  box-shadow: none !important;
 }
 
 .bench-module-surface .ws-content-slot input:focus,

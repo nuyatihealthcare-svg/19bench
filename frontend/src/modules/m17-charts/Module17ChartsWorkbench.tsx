@@ -136,7 +136,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
     [ledger]
   );
   const cfg = assessment.activeFigure;
-  const uiTheme: M17UiTheme = assessment.uiTheme || 'paper';
+  const uiTheme: M17UiTheme = assessment.uiTheme || 'dark';
   const aspectDims =
     cfg.aspectPreset === '4:3' ? { w: 720, h: 520 } : cfg.aspectPreset === '2:1' ? { w: 860, h: 430 } : { w: 760, h: 440 };
 
