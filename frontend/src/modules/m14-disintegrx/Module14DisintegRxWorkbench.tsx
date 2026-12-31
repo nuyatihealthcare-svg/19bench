@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowRight,
   Beaker,
   BookOpen,
   Download,
@@ -12,6 +13,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Search,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -36,6 +38,10 @@ import {
   suggestExcipientOffline,
 } from './disintegrxEngine';
 import { M14InfoHoverLayer } from './M14InfoHover';
+import { fetchApiFromPubChem } from '../m08-nano/NanoApiLookup';
+import { createInitialModule8Assessment } from '../m08-nano/nanoEngine';
+import { estimateMwFromSmiles } from '../m09-uvvis/uvvisEngine';
+import { createInitialModule15Assessment } from '../m15-bridge/bridgeEngine';
 
 interface Props {
   ledger: ExperimentLedger;
@@ -129,6 +135,12 @@ export const Module14DisintegRxWorkbench: React.FC<Props> = ({ ledger, updateLed
   const [addIngId, setAddIngId] = useState('ssg');
   const [sweepParam, setSweepParam] = useState<'porosity' | 'bondStrength' | 'disintegrant'>('porosity');
   const [suggestion, setSuggestion] = useState<{ ingredientId: string; rationale: string } | null>(null);
+  const [apiQuery, setApiQuery] = useState(ledger.molecule_name || 'Curcumin');
+  const [apiSmiles, setApiSmiles] = useState(ledger.m2?.smiles || '');
+  const [apiConc, setApiConc] = useState(25);
+  const [apiBusy, setApiBusy] = useState(false);
+  const [apiMsg, setApiMsg] = useState<string | null>(null);
+  const [sentM15Msg, setSentM15Msg] = useState<string | null>(null);
 
   // Virtual Apparatus Timer State
   const [running, setRunning] = useState(false);
@@ -187,6 +199,72 @@ export const Module14DisintegRxWorkbench: React.FC<Props> = ({ ledger, updateLed
   const progress = sim.predictedDT > 0 ? Math.min(1, elapsedSec / sim.predictedDT) : 0;
   const basketOffset = running ? Math.sin(elapsedSec * Math.PI) * 14 : 0;
   const mediaColor = BUFFER_COLORS[assessment.formulation.bufferType] || '#BAE6FD';
+
+  const addCustomApiOrSample = async (mode: 'name' | 'smiles') => {
+    const q = mode === 'name' ? apiQuery.trim() : apiSmiles.trim();
+    if (!q) return;
+    setApiBusy(true);
+    setApiMsg(null);
+    let resolvedName = apiQuery.trim() || 'Custom API';
+    let resolvedSmiles = apiSmiles.trim();
+    let resolvedMw = 0;
+    try {
+      const baseApi = createInitialModule8Assessment(ledger).api;
+      const res = await fetchApiFromPubChem(q, { ...baseApi, name: resolvedName, smiles: resolvedSmiles }, mode);
+      if (res.ok && res.patch) {
+        resolvedName = res.patch.name || resolvedName;
+        resolvedSmiles = res.patch.smiles || resolvedSmiles;
+        resolvedMw = res.patch.mw || 0;
+        setApiMsg(`Fetched ${resolvedName}${resolvedMw ? ` (MW ${resolvedMw.toFixed(1)})` : ''}.`);
+      } else {
+        setApiMsg('Added locally (no PubChem hit — offline SMILES mode).');
+      }
+    } catch {
+      const est = resolvedSmiles ? estimateMwFromSmiles(resolvedSmiles) : null;
+      if (est && est.mw > 0) resolvedMw = est.mw;
+      setApiMsg(`Added offline${resolvedMw ? ` (est. MW ${resolvedMw.toFixed(1)})` : ''}.`);
+    } finally {
+      setApiBusy(false);
+    }
+    const id = `api_${Date.now()}`;
+    updateForm({
+      ingredients: [
+        { ingredientId: id, concentration: Math.max(0.1, apiConc || 10), customName: resolvedName, smiles: resolvedSmiles, mw: resolvedMw || undefined, role: 'api' },
+        ...assessment.formulation.ingredients,
+      ],
+    });
+  };
+
+  const sendToModule15 = () => {
+    const apiEntry = assessment.formulation.ingredients.find((i) => i.role === 'api' || i.ingredientId.startsWith('api_'));
+    const coatLag =
+      assessment.formulation.dosageForm === 'enteric-coated'
+        ? Math.round((assessment.formulation.coatingThickness || 50) * 0.12)
+        : assessment.formulation.dosageForm === 'sugar-coated'
+        ? 8
+        : 0;
+    updateLedger((prev) => {
+      const m15Base = prev.module15_assessment ?? createInitialModule15Assessment(prev);
+      return {
+        ...prev,
+        module15_assessment: {
+          ...m15Base,
+          sampleName: apiEntry?.customName || assessment.formulation.name,
+          params: {
+            ...m15Base.params,
+            apiName: apiEntry?.customName || assessment.formulation.name,
+            canonicalSmiles: apiEntry?.smiles || m15Base.params.canonicalSmiles || '',
+            disintegrationTimeSec: sim.predictedDT,
+            coatingLagMin: coatLag,
+            particleD50Um: assessment.formulation.particleSize || 45,
+            coupledFromM14: true,
+          },
+          updatedAt: new Date().toISOString(),
+        },
+      };
+    });
+    setSentM15Msg(`Sent ${assessment.formulation.name} (DT=${sim.predictedDT}s) to Module 15 Bridge.`);
+  };
 
   const saveToHistory = () => {
     const item = {
@@ -352,6 +430,64 @@ export const Module14DisintegRxWorkbench: React.FC<Props> = ({ ledger, updateLed
               </label>
             </div>
 
+            <div className="rounded border px-2.5 py-1.5 text-[10.5px]" style={{ backgroundColor: '#F0F9FF', borderColor: '#BAE6FD', color: '#0C4A6E' }}>
+              <strong>{PHARMACOPOEIA_GUIDELINES[assessment.formulation.dosageForm].label} Tip:</strong>{' '}
+              {PHARMACOPOEIA_GUIDELINES[assessment.formulation.dosageForm].tip}
+            </div>
+
+            {/* Add API or Custom Sample by PubChem Name or SMILES */}
+            <div className="rounded-lg border border-slate-200 p-2.5 space-y-1.5" style={{ backgroundColor: '#FFF7ED' }}>
+              <div className="text-[10.5px] font-bold" style={{ color: '#9A3412' }}>
+                Add API / Active Sample (Search Name or Paste SMILES)
+              </div>
+              <div className="flex gap-1">
+                <input
+                  className="flex-1 min-w-0 px-2 py-1 rounded border border-slate-300 text-[11px]"
+                  style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                  placeholder="API name (e.g., Ibuprofen)"
+                  value={apiQuery}
+                  onChange={(e) => setApiQuery(e.target.value)}
+                />
+                <input
+                  type="number"
+                  step="0.5"
+                  className="w-14 px-1.5 py-1 rounded border border-slate-300 text-[11px] font-mono text-right"
+                  style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                  value={apiConc}
+                  onChange={(e) => setApiConc(Number(e.target.value) || 0)}
+                  title="Concentration (%)"
+                />
+                <button
+                  type="button"
+                  disabled={apiBusy}
+                  onClick={() => addCustomApiOrSample('name')}
+                  className="px-2 py-1 rounded text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                  style={{ backgroundColor: '#EA580C', color: '#FFFFFF' }}
+                >
+                  <Search className="w-3 h-3" /> {apiBusy ? '…' : 'Add'}
+                </button>
+              </div>
+              <div className="flex gap-1">
+                <input
+                  className="flex-1 min-w-0 px-2 py-1 rounded border border-slate-300 text-[10px] font-mono"
+                  style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                  placeholder="Or paste canonical SMILES…"
+                  value={apiSmiles}
+                  onChange={(e) => setApiSmiles(e.target.value)}
+                />
+                <button
+                  type="button"
+                  disabled={apiBusy}
+                  onClick={() => addCustomApiOrSample('smiles')}
+                  className="px-2 py-1 rounded border border-orange-300 text-[10px] font-bold cursor-pointer"
+                  style={{ backgroundColor: '#FFFFFF', color: '#C2410C' }}
+                >
+                  + SMILES
+                </button>
+              </div>
+              {apiMsg && <div className="text-[10px]" style={{ color: '#7C2D12' }}>{apiMsg}</div>}
+            </div>
+
             <div className="flex gap-1.5">
               <select
                 value={addIngId}
@@ -381,11 +517,14 @@ export const Module14DisintegRxWorkbench: React.FC<Props> = ({ ledger, updateLed
             <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
               {assessment.formulation.ingredients.map((item) => {
                 const ing = INGREDIENTS.find((i) => i.id === item.ingredientId);
+                const isApi = item.role === 'api' || item.ingredientId.startsWith('api_');
                 return (
-                  <div key={item.ingredientId} className="flex items-center gap-2 rounded border border-slate-200 px-2 py-1" style={{ backgroundColor: '#F8FAFC' }}>
+                  <div key={item.ingredientId} className="flex items-center gap-2 rounded border border-slate-200 px-2 py-1" style={{ backgroundColor: isApi ? '#FFF7ED' : '#F8FAFC' }}>
                     <div className="flex-1 min-w-0">
-                      <div className="text-[11px] font-semibold truncate">{ing?.name || item.ingredientId}</div>
-                      <div className="text-[9.5px] uppercase font-mono" style={{ color: '#64748B' }}>{ing?.category}</div>
+                      <div className="text-[11px] font-semibold truncate">{item.customName || ing?.name || item.ingredientId}</div>
+                      <div className="text-[9.5px] uppercase font-mono" style={{ color: isApi ? '#C2410C' : '#64748B' }}>
+                        {isApi ? `API${item.mw ? ` · MW ${item.mw.toFixed(1)}` : ''}` : ing?.category || item.role || 'custom'}
+                      </div>
                     </div>
                     <input
                       type="number"
@@ -498,14 +637,23 @@ export const Module14DisintegRxWorkbench: React.FC<Props> = ({ ledger, updateLed
                   </label>
                   <button
                     type="button"
+                    onClick={sendToModule15}
+                    className="ml-auto px-2.5 py-1.5 rounded text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    style={{ backgroundColor: '#0284C7', color: '#FFFFFF' }}
+                  >
+                    Send → M15 <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={saveToHistory}
-                    className="ml-auto px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    className="px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1 cursor-pointer"
                     style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}
                   >
                     <Save className="w-3.5 h-3.5" /> Save Run
                   </button>
                 </div>
               </div>
+              {sentM15Msg && <div className="text-[10.5px] font-semibold" style={{ color: '#0369A1' }}>{sentM15Msg}</div>}
             </div>
 
             <div className="rounded-xl border border-slate-300 p-4 space-y-1.5" style={{ backgroundColor: sim.uspPass ? '#F0FDF4' : '#FEF2F2', borderColor: sim.uspPass ? '#86EFAC' : '#FCA5A5', color: sim.uspPass ? '#166534' : '#991B1B' }}>

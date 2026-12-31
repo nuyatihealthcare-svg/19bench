@@ -29,11 +29,14 @@ export interface M16ModelFit {
   name: string;
   equation: string;
   r2: number;
+  adjR2: number;
   rmse: number;
+  aic: number;
   paramLabel: string;
   mechanism: string;
   nPoints: number;
   predicted: Array<{ timeMin: number; pct: number }>;
+  residuals: Array<{ timeMin: number; res: number }>;
   note?: string;
 }
 

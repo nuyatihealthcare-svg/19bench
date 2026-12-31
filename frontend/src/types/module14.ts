@@ -8,12 +8,14 @@ export type M14Gate =
   | 'ASSAY_REQUIRED';
 
 export type IngredientCategory =
+  | 'api'
   | 'diluent'
   | 'binder'
   | 'disintegrant'
   | 'glidant'
   | 'lubricant'
-  | 'polymer';
+  | 'polymer'
+  | 'custom';
 
 export interface Ingredient {
   id: string;
@@ -34,9 +36,18 @@ export type DosageForm =
   | 'film-coated'
   | 'enteric-coated'
   | 'sugar-coated'
-  | 'buccal'
+  | 'odt'
   | 'sublingual'
-  | 'odt';
+  | 'buccal'
+  | 'effervescent'
+  | 'dispersible'
+  | 'chewable'
+  | 'hard-capsule'
+  | 'softgel'
+  | 'er-matrix'
+  | 'lozenge'
+  | 'pellets'
+  | 'suppository';
 
 export type BufferType =
   | 'Water'
@@ -72,15 +83,24 @@ export const BUFFER_COLORS: Record<BufferType, string> = {
 
 export const PHARMACOPOEIA_GUIDELINES: Record<
   DosageForm,
-  { label: string; limit: number; media: string; temp: number }
+  { label: string; limit: number; media: string; temp: number; tip: string }
 > = {
-  uncoated: { label: 'Uncoated Tablet', limit: 15 * 60, media: 'Water', temp: 37 },
-  'film-coated': { label: 'Film-Coated Tablet', limit: 30 * 60, media: 'Water', temp: 37 },
-  'enteric-coated': { label: 'Enteric-Coated Tablet', limit: 60 * 60, media: '0.1N HCl → pH 6.8', temp: 37 },
-  'sugar-coated': { label: 'Sugar-Coated Tablet', limit: 60 * 60, media: 'Water', temp: 37 },
-  buccal: { label: 'Buccal Tablet', limit: 4 * 60 * 60, media: 'Water / Saliva', temp: 37 },
-  sublingual: { label: 'Sublingual Tablet', limit: 3 * 60, media: 'Water / Saliva', temp: 37 },
-  odt: { label: 'ODT (Orally Disintegrating)', limit: 30, media: 'Water', temp: 37 },
+  uncoated: { label: 'Uncoated Tablet', limit: 15 * 60, media: 'Water', temp: 37, tip: 'Include API + diluent (MCC/Lactose) + binder + 2–5% superdisintegrant + 0.5–1.5% lubricant.' },
+  'film-coated': { label: 'Film-Coated Tablet', limit: 30 * 60, media: 'Water', temp: 37, tip: 'Core formulation + HPMC/PVA film coat (typically 20–40 µm thickness).' },
+  'enteric-coated': { label: 'Enteric-Coated Tablet', limit: 60 * 60, media: '0.1N HCl → pH 6.8', temp: 37, tip: 'Use ≥ 45 µm Eudragit L / CAP coat to hold intact in 0.1N HCl acid stage.' },
+  'sugar-coated': { label: 'Sugar-Coated Tablet', limit: 60 * 60, media: 'Water', temp: 37, tip: 'Multi-layer sucrose/seal coat; account for higher lag time prior to core wetting.' },
+  odt: { label: 'ODT (Orally Disintegrating)', limit: 30, media: 'Water', temp: 37, tip: 'Pair mannitol/SMCC with 5–10% crospovidone and low compression force (high porosity).' },
+  sublingual: { label: 'Sublingual Tablet', limit: 3 * 60, media: 'Water / Saliva', temp: 37, tip: 'Rapid wicking with water-soluble diluent (mannitol/lactose) & minimal hydrophobic lubricant.' },
+  buccal: { label: 'Buccal Tablet', limit: 4 * 60 * 60, media: 'Water / Saliva', temp: 37, tip: 'Use mucoadhesive polymers (Carbopol 974P, HPMC K100, Guar/Xanthan) for prolonged residence.' },
+  effervescent: { label: 'Effervescent Tablet', limit: 5 * 60, media: 'Water (15–25 °C)', temp: 20, tip: 'Combine API with soluble diluent + organic acid/bicarbonate couple + water-soluble lubricant (PEG 6000/Na-benzoate).' },
+  dispersible: { label: 'Dispersible Tablet', limit: 3 * 60, media: 'Water (15–25 °C)', temp: 20, tip: 'Uniform dispersion within 3 min using crospovidone/CCS + low-viscosity diluent.' },
+  chewable: { label: 'Chewable Tablet', limit: 15 * 60, media: 'Water / Saliva', temp: 37, tip: 'High mannitol/sorbitol/isomalt base with low hardness and minimal swelling polymer.' },
+  'hard-capsule': { label: 'Hard Gelatin Capsule', limit: 30 * 60, media: 'Water / 0.1N HCl', temp: 37, tip: 'Powder blend: API + MCC/Lactose + glidant (Aerosil) + low-level lubricant + gelatin shell.' },
+  softgel: { label: 'Soft Gelatin Capsule', limit: 30 * 60, media: 'Water / 0.1N HCl', temp: 37, tip: 'Lipid/PEG-based liquid fill inside plasticized gelatin shell; watch shell cross-linking.' },
+  'er-matrix': { label: 'Extended-Release (ER) Matrix', limit: 12 * 60 * 60, media: 'pH 6.8 Buffer', temp: 37, tip: '20–40% hydrophilic polymer (HPMC K100, Xanthan, Carbopol) controls diffusion/erosion.' },
+  lozenge: { label: 'Lozenge / Troche', limit: 30 * 60, media: 'Saliva / Water', temp: 37, tip: 'Slow dissolution in oral cavity using isomalt/sorbitol/PEG/acacia base (no superdisintegrant).' },
+  pellets: { label: 'Multiparticulate Pellets / MUPS', limit: 15 * 60, media: 'Water / pH 6.8', temp: 37, tip: 'High surface-area MCC cores with optional functional polymer film coating.' },
+  suppository: { label: 'Suppository / Ovule', limit: 30 * 60, media: 'Water (37 °C)', temp: 37, tip: 'Lipophilic (softening) or PEG 6000 water-soluble base tested at 37 °C.' },
 };
 
 export const INGREDIENTS: Ingredient[] = [
@@ -140,7 +160,14 @@ export interface Formulation {
   name: string;
   dosageForm: DosageForm;
   bufferType: BufferType;
-  ingredients: Array<{ ingredientId: string; concentration: number }>;
+  ingredients: Array<{
+    ingredientId: string;
+    concentration: number;
+    customName?: string;
+    smiles?: string;
+    mw?: number;
+    role?: IngredientCategory;
+  }>;
   compressionForce: number; // kN
   averageWeight: number;    // mg
   diameter: number;         // mm

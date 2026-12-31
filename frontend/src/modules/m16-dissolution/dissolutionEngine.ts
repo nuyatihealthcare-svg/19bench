@@ -144,15 +144,37 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
 
   const models: M16ModelFit[] = [];
 
+  const buildModel = (
+    key: M16ModelFit['key'],
+    name: string,
+    equation: string,
+    rawR2: number,
+    nPoints: number,
+    paramLabel: string,
+    mechanism: string,
+    predicted: Array<{ timeMin: number; pct: number }>,
+    note?: string
+  ): M16ModelFit => {
+    const k = 2; // 2 fitted parameters per model
+    const r2 = Number(rawR2.toFixed(4));
+    const adjR2 = nPoints > k + 1 ? Number(Math.max(0, 1 - ((1 - rawR2) * (nPoints - 1)) / (nPoints - k - 1)).toFixed(4)) : r2;
+    const predVals = predicted.map((p) => p.pct);
+    const rmse = rmseOf(allActual, predVals);
+    const sse = allActual.reduce((s, v, i) => s + Math.pow(v - predVals[i], 2), 0);
+    const nAll = Math.max(1, allActual.length);
+    const aic = Number((nAll * Math.log(Math.max(1e-6, sse / nAll)) + 2 * k).toFixed(2));
+    const residuals = corrected.map((c, i) => ({
+      timeMin: c.timeMin,
+      res: Number((c.testCorrPct - predVals[i]).toFixed(2)),
+    }));
+    return { key, name, equation, r2, adjR2, rmse, aic, nPoints, paramLabel, mechanism, predicted, residuals, note };
+  };
+
   // 1. Zero-Order: Q = Q0 + K0*t
   {
     const f = ols(ts, qs);
     const pred = allTimes.map((t) => ({ timeMin: t, pct: Number(Math.max(0, Math.min(105, f.intercept + f.slope * t)).toFixed(2)) }));
-    models.push({
-      key: 'zero_order', name: 'Zero-Order', equation: 'Qₜ = Q₀ + K₀·t',
-      r2: Number(f.r2.toFixed(4)), rmse: rmseOf(allActual, pred.map((p) => p.pct)), nPoints: pos.length,
-      paramLabel: `K₀ = ${f.slope.toFixed(3)} %/min`, mechanism: 'Constant release rate independent of concentration.', predicted: pred,
-    });
+    models.push(buildModel('zero_order', 'Zero-Order', 'Qₜ = Q₀ + K₀·t', f.r2, pos.length, `K₀ = ${f.slope.toFixed(3)} %/min`, 'Constant release rate independent of concentration.', pred));
   }
 
   // 2. First-Order: ln(100 - Q) = ln(Q0) - K1*t
@@ -161,22 +183,14 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
     const f = ols(foPts.map((p) => p.timeMin), foPts.map((p) => Math.log(100 - p.testCorrPct)));
     const k1 = Math.max(0, -f.slope);
     const pred = allTimes.map((t) => ({ timeMin: t, pct: Number(Math.max(0, Math.min(100, 100 * (1 - Math.exp(-k1 * t)))).toFixed(2)) }));
-    models.push({
-      key: 'first_order', name: 'First-Order', equation: 'ln(100 − Qₜ) = ln(100) − K₁·t',
-      r2: Number(f.r2.toFixed(4)), rmse: rmseOf(allActual, pred.map((p) => p.pct)), nPoints: foPts.length,
-      paramLabel: `K₁ = ${k1.toFixed(4)} min⁻¹`, mechanism: 'Concentration-dependent exponential release.', predicted: pred,
-    });
+    models.push(buildModel('first_order', 'First-Order', 'ln(100 − Qₜ) = ln(100) − K₁·t', f.r2, foPts.length, `K₁ = ${k1.toFixed(4)} min⁻¹`, 'Concentration-dependent exponential release.', pred));
   }
 
   // 3. Higuchi: Q = KH * sqrt(t)
   {
     const f = ols(ts.map((t) => Math.sqrt(t)), qs);
     const pred = allTimes.map((t) => ({ timeMin: t, pct: Number(Math.max(0, Math.min(105, f.intercept + f.slope * Math.sqrt(t))).toFixed(2)) }));
-    models.push({
-      key: 'higuchi', name: 'Higuchi', equation: 'Qₜ = Kₕ · √t',
-      r2: Number(f.r2.toFixed(4)), rmse: rmseOf(allActual, pred.map((p) => p.pct)), nPoints: pos.length,
-      paramLabel: `Kₕ = ${f.slope.toFixed(3)} %·min⁻⁰·⁵`, mechanism: 'Fickian matrix diffusion from porous carrier.', predicted: pred,
-    });
+    models.push(buildModel('higuchi', 'Higuchi', 'Qₜ = Kₕ · √t', f.r2, pos.length, `Kₕ = ${f.slope.toFixed(3)} %·min⁻⁰·⁵`, 'Fickian matrix diffusion from porous carrier.', pred));
   }
 
   // 4. Korsmeyer-Peppas (STRICT Q <= 60% fitting window!)
@@ -187,13 +201,13 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
     const kKp = Math.exp(f.intercept) * 100;
     const pred = allTimes.map((t) => ({ timeMin: t, pct: Number((t <= 0 ? 0 : Math.max(0, Math.min(105, kKp * Math.pow(t, nExp)))).toFixed(2)) }));
     const mech = nExp < 0.45 ? 'Fickian diffusion (n < 0.45)' : nExp < 0.89 ? 'Anomalous / non-Fickian (0.45–0.89)' : 'Case-II / erosion transport (n ≥ 0.89)';
-    models.push({
-      key: 'korsmeyer_peppas', name: 'Korsmeyer–Peppas', equation: 'Mₜ/M∞ = K_KP · tⁿ (Q ≤ 60%)',
-      r2: Number(f.r2.toFixed(4)), rmse: rmseOf(allActual, pred.map((p) => p.pct)), nPoints: kpPts.length,
-      paramLabel: `n = ${nExp.toFixed(3)}, K = ${(kKp / 100).toFixed(3)}`, mechanism: mech,
-      note: kpPts.length < 3 ? 'Fewer than 3 points ≤ 60% — interpret exponent n cautiously.' : undefined,
-      predicted: pred,
-    });
+    models.push(
+      buildModel(
+        'korsmeyer_peppas', 'Korsmeyer–Peppas', 'Mₜ/M∞ = K_KP · tⁿ (Q ≤ 60%)', f.r2, kpPts.length,
+        `n = ${nExp.toFixed(3)}, K = ${(kKp / 100).toFixed(3)}`, mech, pred,
+        kpPts.length < 3 ? 'Fewer than 3 points ≤ 60% — interpret exponent n cautiously.' : undefined
+      )
+    );
   }
 
   // 5. Hixson-Crowell: 100^(1/3) - (100 - Q)^(1/3) = Khc * t
@@ -206,11 +220,7 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
       timeMin: t,
       pct: Number(Math.max(0, Math.min(100, 100 - Math.pow(Math.max(0, c100 - khc * t), 3))).toFixed(2)),
     }));
-    models.push({
-      key: 'hixson_crowell', name: 'Hixson–Crowell', equation: '100¹/³ − (100−Qₜ)¹/³ = K_HC·t',
-      r2: Number(f.r2.toFixed(4)), rmse: rmseOf(allActual, pred.map((p) => p.pct)), nPoints: hcPts.length,
-      paramLabel: `K_HC = ${khc.toFixed(4)}`, mechanism: 'Surface-area-diminishing cube-root erosion.', predicted: pred,
-    });
+    models.push(buildModel('hixson_crowell', 'Hixson–Crowell', '100¹/³ − (100−Qₜ)¹/³ = K_HC·t', f.r2, hcPts.length, `K_HC = ${khc.toFixed(4)}`, 'Surface-area-diminishing cube-root erosion.', pred));
   }
 
   // 6. Weibull: ln(-ln(1 - Q/100)) = β*ln(t) - ln(α)
@@ -223,13 +233,13 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
       timeMin: t,
       pct: Number((t <= 0 ? 0 : Math.max(0, Math.min(100, 100 * (1 - Math.exp(-Math.pow(t / Math.max(0.1, td), beta)))))).toFixed(2)),
     }));
-    models.push({
-      key: 'weibull', name: 'Weibull', equation: 'Qₜ = 100·[1 − exp(−(t/Td)^β)]',
-      r2: Number(f.r2.toFixed(4)), rmse: rmseOf(allActual, pred.map((p) => p.pct)), nPoints: wPts.length,
-      paramLabel: `β = ${beta.toFixed(3)}, Td = ${td.toFixed(1)} min`,
-      mechanism: beta < 0.75 ? 'Fickian-like diffusion (β < 0.75)' : beta <= 1.0 ? 'Combined diffusion/case-II' : 'Sigmoidal / lag-phase release (β > 1)',
-      predicted: pred,
-    });
+    models.push(
+      buildModel(
+        'weibull', 'Weibull', 'Qₜ = 100·[1 − exp(−(t/Td)^β)]', f.r2, wPts.length,
+        `β = ${beta.toFixed(3)}, Td = ${td.toFixed(1)} min`,
+        beta < 0.75 ? 'Fickian-like diffusion (β < 0.75)' : beta <= 1.0 ? 'Combined diffusion/case-II' : 'Sigmoidal / lag-phase release (β > 1)', pred
+      )
+    );
   }
 
   const bestModel = [...models].sort((x, y) => y.r2 - x.r2)[0] || null;

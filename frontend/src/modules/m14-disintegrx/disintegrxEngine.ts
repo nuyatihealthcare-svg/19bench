@@ -154,6 +154,24 @@ export function calculateDisintegrationMetrics(
       dtCalc = Math.min(dtCalc, 30);
     } else if (formulation.dosageForm === 'sublingual') {
       dtCalc = Math.min(dtCalc, 60);
+    } else if (formulation.dosageForm === 'effervescent') {
+      dtCalc = Math.min(dtCalc * 0.45, 240);
+    } else if (formulation.dosageForm === 'dispersible') {
+      dtCalc = Math.min(dtCalc * 0.55, 165);
+    } else if (formulation.dosageForm === 'chewable') {
+      dtCalc = Math.min(dtCalc * 0.85, 720);
+    } else if (formulation.dosageForm === 'hard-capsule') {
+      dtCalc = Math.max(120, dtCalc * 0.65 + 90); // Gelatin shell hydration + powder release
+    } else if (formulation.dosageForm === 'softgel') {
+      dtCalc = Math.max(180, dtCalc * 0.55 + 180); // Plasticized shell rupture
+    } else if (formulation.dosageForm === 'er-matrix') {
+      dtCalc = Math.max(3600, dtCalc * 6.5); // Sustained hydrophilic matrix erosion
+    } else if (formulation.dosageForm === 'lozenge') {
+      dtCalc = Math.max(600, dtCalc * 1.4); // Slow oral dissolution
+    } else if (formulation.dosageForm === 'pellets') {
+      dtCalc = Math.max(45, dtCalc * 0.55); // High surface area MUPS
+    } else if (formulation.dosageForm === 'suppository') {
+      dtCalc = Math.max(240, dtCalc * 0.9 + 180); // Melting/softening at 37 °C
     }
 
     if (!Number.isFinite(dtCalc)) {
