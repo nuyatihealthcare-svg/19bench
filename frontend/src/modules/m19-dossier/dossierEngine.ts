@@ -9,6 +9,9 @@ import type {
 import { calculateDisintegrationMetrics, createInitialModule14Assessment } from '../m14-disintegrx/disintegrxEngine';
 import { createInitialModule15Assessment, runM15BridgeSimulation } from '../m15-bridge/bridgeEngine';
 import { analyzeModule16Dissolution, createInitialModule16Assessment } from '../m16-dissolution/dissolutionEngine';
+import { createInitialModule17Assessment } from '../m17-charts/chartsEngine';
+import { buildM18TableFromLedger, computeM18Hash } from '../m18-tables/tablesEngine';
+import { dataUrlToUint8Array, renderM17FigureToPngDataUrl } from './chartRasterizer';
 
 /** Deterministic 64-bit dual FNV-1a Master Audit Hash for the full Experiment_ID snapshot. */
 export function computeM19MasterHash(ledger: ExperimentLedger, notes: QuoteNote[]): string {
@@ -273,15 +276,21 @@ export function buildDossierLatex(
   masterHash: string
 ): string {
   const esc = (v: string) => v.replace(/\\/g, '\\textbackslash{}').replace(/([%$&_#{}])/g, '\\$1');
+  const logoLine = assessment.brandingLogoDataUrl
+    ? `\\IfFileExists{logo.png}{\\begin{center}\\includegraphics[height=1.6cm]{logo.png}\\end{center}}{}`
+    : `% Upload branding logo in Module 19 and place as logo.png to display on cover`;
   return [
     '\\documentclass[11pt]{article}',
     '\\usepackage[margin=1in]{geometry}',
     '\\usepackage{booktabs}',
+    '\\usepackage{graphicx}',
     `\\title{${esc(`${ledger.molecule_name || 'Experiment'} — 19Bench Research Dossier (${ledger.experiment_id})`)}}`,
     `\\author{${esc(assessment.authorName || '19Bench Researcher')}${assessment.institution ? ` \\\\ ${esc(assessment.institution)}` : ''}}`,
     '\\date{\\today}',
     '\\begin{document}',
+    logoLine,
     '\\maketitle',
+    assessment.brandingTagline ? `\\begin{center}\\textit{${esc(assessment.brandingTagline)}}\\end{center}` : '',
     `\\noindent\\textbf{Master Audit Hash:} \\texttt{${esc(masterHash)}}`,
     '',
     ...snippets.flatMap((s) => [`\\section{${esc(s.title)}}`, esc(s.body), '']),
@@ -300,6 +309,15 @@ export function buildDossierWordHtml(
   const escH = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const readyCount = readiness.filter((r) => r.populated).length;
   const notes = ledger.m19 || [];
+  const brandHtml = assessment.brandingLogoDataUrl || assessment.brandingTagline
+    ? `<div style="display:flex;align-items:center;gap:14px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #CBD5E1;">
+        ${assessment.brandingLogoDataUrl ? `<img src="${assessment.brandingLogoDataUrl}" alt="Logo" style="max-height:56px;max-width:180px;object-fit:contain;" />` : ''}
+        <div>
+          ${assessment.institution ? `<div style="font-size:13px;font-weight:bold;color:#0F172A;">${escH(assessment.institution)}</div>` : ''}
+          ${assessment.brandingTagline ? `<div style="font-size:11px;color:#475569;font-style:italic;">${escH(assessment.brandingTagline)}</div>` : ''}
+        </div>
+      </div>`
+    : '';
 
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>${escH(ledger.experiment_id)} — 19Bench Final Dossier</title>
@@ -313,6 +331,7 @@ export function buildDossierWordHtml(
   th, td { border: 1px solid #CBD5E1; padding: 5px 8px; text-align: left; }
   th { background: #F1F5F9; }
 </style></head><body>
+${brandHtml}
 <h1>19Bench Final Research Dossier — ${escH(ledger.molecule_name || 'Experiment')}</h1>
 <div class="meta">
   <b>Experiment ID:</b> ${escH(ledger.experiment_id)} |
@@ -453,6 +472,15 @@ export function buildProposalWordHtml(
   masterHash: string
 ): string {
   const escH = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const brandHtml = assessment.brandingLogoDataUrl || assessment.brandingTagline
+    ? `<div style="display:flex;align-items:center;gap:14px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #CBD5E1;">
+        ${assessment.brandingLogoDataUrl ? `<img src="${assessment.brandingLogoDataUrl}" alt="Logo" style="max-height:52px;max-width:170px;object-fit:contain;" />` : ''}
+        <div>
+          ${assessment.institution ? `<div style="font-size:13px;font-weight:bold;color:#0F172A;">${escH(assessment.institution)}</div>` : ''}
+          ${assessment.brandingTagline ? `<div style="font-size:11px;color:#475569;font-style:italic;">${escH(assessment.brandingTagline)}</div>` : ''}
+        </div>
+      </div>`
+    : '';
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>${escH(ledger.experiment_id)} — Project Proposal Draft</title>
 <style>
@@ -462,6 +490,7 @@ export function buildProposalWordHtml(
   .meta { font-size: 11px; color: #475569; margin-bottom: 16px; }
   p { font-size: 12px; white-space: pre-wrap; margin: 6px 0 10px; }
 </style></head><body>
+${brandHtml}
 <h1>Project Proposal Draft — ${escH(ledger.molecule_name || 'Experiment')}</h1>
 <div class="meta">
   <b>Experiment ID:</b> ${escH(ledger.experiment_id)} |
@@ -474,16 +503,47 @@ ${sections.map((s) => `<h2>${escH(s.title)}</h2><p>${escH(assessment.proposalOve
 </body></html>`;
 }
 
-/** Lazy-loaded native PowerPoint (.pptx) deck exporter via pptxgenjs. */
-export async function exportDossierToPptx(
+/** Rasterize saved M17 figures (or active/default M17 figure) to crisp PNG data URLs. */
+async function collectM17ChartPngs(
+  ledger: ExperimentLedger
+): Promise<Array<{ id: string; label: string; hash: string; dataUrl: string }>> {
+  const m17 = ledger.module17_assessment ?? createInitialModule17Assessment(ledger);
+  const candidates =
+    m17.savedFigures && m17.savedFigures.length > 0
+      ? m17.savedFigures.slice(0, 4).map((f) => ({
+          id: f.figId,
+          label: f.label,
+          hash: f.provenanceHash,
+          config: f.config,
+        }))
+      : [
+          {
+            id: 'Fig-Live',
+            label: m17.activeFigure.title,
+            hash: 'm17-live',
+            config: m17.activeFigure,
+          },
+        ];
+
+  const out: Array<{ id: string; label: string; hash: string; dataUrl: string }> = [];
+  for (const c of candidates) {
+    const dataUrl = await renderM17FigureToPngDataUrl(c.config, ledger.experiment_id, c.hash, 2);
+    if (dataUrl) out.push({ id: c.id, label: c.label, hash: c.hash, dataUrl });
+  }
+  return out;
+}
+
+/** Build a native PowerPoint (.pptx) Blob with embedded logo branding and rasterized M17 chart images. */
+export async function buildDossierPptxBlob(
   ledger: ExperimentLedger,
   assessment: Module19Assessment,
   snippets: M19Snippet[],
   proposal: M19ProposalSection[],
   viva: M19VivaItem[],
   readiness: M19ModuleReadiness[],
-  masterHash: string
-): Promise<void> {
+  masterHash: string,
+  preRenderedCharts?: Array<{ id: string; label: string; hash: string; dataUrl: string }>
+): Promise<Blob> {
   const mod = await import('pptxgenjs');
   const PptxGenJS = mod.default;
   const pptx = new PptxGenJS();
@@ -491,6 +551,7 @@ export async function exportDossierToPptx(
   pptx.author = assessment.authorName || '19Bench Researcher';
   pptx.title = `${ledger.molecule_name || 'Experiment'} — 19Bench Dossier`;
 
+  const charts = preRenderedCharts ?? (await collectM17ChartPngs(ledger));
   const name = ledger.molecule_name?.trim() || 'Curcumin';
   const expId = ledger.experiment_id || 'EXP-LOCAL';
   const m14 = ledger.module14_assessment ?? createInitialModule14Assessment(ledger);
@@ -515,15 +576,30 @@ export async function exportDossierToPptx(
     });
   };
 
-  // Slide 1: Cover Slide
+  // Slide 1: Branded Cover Slide
   const s1 = pptx.addSlide();
   s1.background = { color: NAVY };
   s1.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 0.22, h: 7.5, fill: { color: SKY } });
+  if (assessment.brandingLogoDataUrl) {
+    try {
+      s1.addImage({
+        data: assessment.brandingLogoDataUrl,
+        x: 9.8,
+        y: 0.55,
+        w: 2.8,
+        h: 1.0,
+        sizing: { type: 'contain', w: 2.8, h: 1.0 },
+      });
+    } catch {
+      // Skip malformed logo gracefully
+    }
+  }
   s1.addText('19BENCH CAPSTONE RESEARCH DOSSIER', { x: 0.8, y: 1.5, w: 10, h: 0.4, fontSize: 13, bold: true, color: '38BDF8' });
   s1.addText(name, { x: 0.8, y: 2.05, w: 11.5, h: 1.0, fontSize: 44, bold: true, color: 'FFFFFF' });
-  s1.addText(`Formulation Optimization, Dissolution Bridge & Publication Package (${expId})`, {
-    x: 0.8, y: 3.15, w: 11.5, h: 0.6, fontSize: 18, color: 'CBD5E1',
-  });
+  s1.addText(
+    assessment.brandingTagline || `Formulation Optimization, Dissolution Bridge & Publication Package (${expId})`,
+    { x: 0.8, y: 3.15, w: 11.5, h: 0.6, fontSize: 18, color: 'CBD5E1' }
+  );
   s1.addText(
     `Author: ${assessment.authorName || '—'}   |   Institution: ${assessment.institution || '—'}\n` +
     `Target Journal: ${assessment.targetJournal || '—'}   |   Readiness: ${readyCount}/19 modules\n` +
@@ -592,21 +668,40 @@ export async function exportDossierToPptx(
   ];
   s5.addTable(rows5 as any, { x: 0.6, y: 1.45, w: 12.1, colW: [2.4, 1.3, 1.3, 1.3, 1.3, 4.5], border: { pt: 0.5, color: 'CBD5E1' }, fontSize: 11.5, rowH: 0.56 });
 
-  // Slide 6: Figures (M17) & Tables (M18) Manifest
+  // Slide 6+: Embedded Rasterized M17 Chart Images + Manifest
   const s6 = pptx.addSlide();
-  addHeader(s6, 'Publication Figures & Tables Manifest', 'Traceable M17 figures and M18 booktabs tables');
-  const figs = ledger.module17_assessment?.savedFigures || [];
-  const tbls = ledger.module18_assessment?.savedTables || [];
-  s6.addText(`Saved Figures (${figs.length})`, { x: 0.6, y: 1.35, w: 5.8, h: 0.35, fontSize: 14, bold: true, color: SKY });
-  s6.addText(
-    figs.length ? figs.map((f) => `• ${f.figId}: ${f.label} (${f.config.preset}, ${f.config.dpi} DPI, ${f.provenanceHash})`).join('\n') : 'No saved figures yet in Module 17.',
-    { x: 0.6, y: 1.8, w: 5.8, h: 4.5, fontSize: 11.5, color: NAVY, lineSpacingMultiple: 1.35 }
-  );
-  s6.addText(`Saved Tables (${tbls.length})`, { x: 6.8, y: 1.35, w: 5.9, h: 0.35, fontSize: 14, bold: true, color: SKY });
-  s6.addText(
-    tbls.length ? tbls.map((t) => `• ${t.tableId}: ${t.label} (${t.style}, ${t.data.rows.length} rows, ${t.provenanceHash})`).join('\n') : 'No saved tables yet in Module 18.',
-    { x: 6.8, y: 1.8, w: 5.9, h: 4.5, fontSize: 11.5, color: NAVY, lineSpacingMultiple: 1.35 }
-  );
+  addHeader(s6, 'Publication Figures (Embedded M17 Charts)', `${charts.length} embedded high-resolution chart(s) + manifest`);
+  if (charts.length === 1) {
+    s6.addImage({
+      data: charts[0].dataUrl,
+      x: 0.85,
+      y: 1.35,
+      w: 8.6,
+      h: 4.98,
+      sizing: { type: 'contain', w: 8.6, h: 4.98 },
+    });
+    s6.addText(`${charts[0].id}\n${charts[0].label}\nHash: ${charts[0].hash}`, {
+      x: 9.7, y: 1.6, w: 3.1, h: 2.2, fontSize: 11, color: NAVY,
+    });
+  } else if (charts.length >= 2) {
+    charts.slice(0, 4).forEach((ch, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const x = 0.6 + col * 6.2;
+      const y = 1.28 + row * 2.82;
+      s6.addImage({
+        data: ch.dataUrl,
+        x,
+        y,
+        w: 5.85,
+        h: 2.48,
+        sizing: { type: 'contain', w: 5.85, h: 2.48 },
+      });
+      s6.addText(`${ch.id} — ${ch.label.slice(0, 38)}`, { x, y: y + 2.48, w: 5.85, h: 0.24, fontSize: 9.5, bold: true, color: SLATE, align: 'center' });
+    });
+  } else {
+    s6.addText('No M17 figure could be rasterized. Open Module 17 to create and save figures.', { x: 0.8, y: 2.5, w: 11, h: 0.8, fontSize: 13, color: SLATE });
+  }
 
   // Slide 7: Viva Defense & Reviewer Q&A Highlights
   const s7 = pptx.addSlide();
@@ -627,5 +722,110 @@ export async function exportDossierToPptx(
     x: 0.6, y: 4.8, w: 12.1, h: 0.9, fontSize: 12, bold: true, color: SKY,
   });
 
-  await pptx.writeFile({ fileName: `${expId}_19bench_dossier.pptx` });
+  const out = await pptx.write({ outputType: 'blob' });
+  return out as Blob;
+}
+
+/** Direct browser download wrapper for the branded, chart-embedded .pptx deck. */
+export async function exportDossierToPptx(
+  ledger: ExperimentLedger,
+  assessment: Module19Assessment,
+  snippets: M19Snippet[],
+  proposal: M19ProposalSection[],
+  viva: M19VivaItem[],
+  readiness: M19ModuleReadiness[],
+  masterHash: string
+): Promise<void> {
+  const blob = await buildDossierPptxBlob(ledger, assessment, snippets, proposal, viva, readiness, masterHash);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${ledger.experiment_id || 'EXP'}_19bench_dossier.pptx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/** One-click Full Submission Bundle (.zip): PPTX + Word Dossier + Proposal + LaTeX + Markdown + XLSX tables + PNG figures + logo + JSON. */
+export async function exportFullBundleZip(
+  ledger: ExperimentLedger,
+  assessment: Module19Assessment,
+  snippets: M19Snippet[],
+  proposal: M19ProposalSection[],
+  viva: M19VivaItem[],
+  readiness: M19ModuleReadiness[],
+  masterHash: string
+): Promise<void> {
+  const JSZip = (await import('jszip')).default;
+  const XLSX = await import('xlsx');
+  const zip = new JSZip();
+  const expId = ledger.experiment_id || 'EXP';
+
+  // 1. Rasterize M17 chart PNGs once and reuse in both PPTX and figures/ folder
+  const charts = await collectM17ChartPngs(ledger);
+  for (const ch of charts) {
+    zip.file(`figures/${ch.id}.png`, dataUrlToUint8Array(ch.dataUrl));
+  }
+
+  // 2. Branding logo if uploaded
+  if (assessment.brandingLogoDataUrl) {
+    zip.file(`logo.png`, dataUrlToUint8Array(assessment.brandingLogoDataUrl));
+  }
+
+  // 3. PowerPoint Deck (.pptx) with embedded charts & logo
+  const pptxBlob = await buildDossierPptxBlob(ledger, assessment, snippets, proposal, viva, readiness, masterHash, charts);
+  zip.file(`${expId}_dossier.pptx`, pptxBlob);
+
+  // 4. Word, Markdown, LaTeX, JSON
+  zip.file(`${expId}_final_dossier.doc`, buildDossierWordHtml(ledger, assessment, snippets, viva, readiness, masterHash));
+  zip.file(`${expId}_final_dossier.md`, buildDossierMarkdown(ledger, assessment, snippets, viva, readiness, masterHash));
+  zip.file(`${expId}_final_dossier.tex`, buildDossierLatex(ledger, assessment, snippets, masterHash));
+  zip.file(`${expId}_project_proposal.doc`, buildProposalWordHtml(ledger, assessment, proposal, masterHash));
+  zip.file(`${expId}_project_proposal.md`, buildProposalMarkdown(ledger, assessment, proposal, masterHash));
+  zip.file(`${expId}_full_audit_backup.json`, JSON.stringify({ masterHash, assessment, ledger }, null, 2));
+
+  // 5. Excel Tables Workbook (.xlsx)
+  const savedTbls = ledger.module18_assessment?.savedTables || [];
+  const tblList = savedTbls.length > 0
+    ? savedTbls.map((st) => ({ name: st.tableId, data: st.data, hash: st.provenanceHash }))
+    : (() => {
+        const d = buildM18TableFromLedger(ledger, 'experiment_summary');
+        return [{ name: 'Summary', data: d, hash: computeM18Hash(d) }];
+      })();
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.aoa_to_sheet([
+      ['19Bench Tables Workbook'],
+      ['Experiment ID', expId],
+      ['Master Hash', masterHash],
+      ['Exported', new Date().toISOString()],
+    ]),
+    'Cover'
+  );
+  for (const t of tblList) {
+    const aoa: Array<Array<string | number>> = [
+      [t.data.caption],
+      [],
+      t.data.columns,
+      ...t.data.rows,
+      [],
+      [`${t.data.footnote} | Hash: ${t.hash}`],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), t.name.slice(0, 31));
+  }
+  const xlsxBuf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  zip.file(`${expId}_tables_workbook.xlsx`, xlsxBuf);
+
+  // 6. Trigger download
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  const url = URL.createObjectURL(zipBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${expId}_19bench_full_bundle.zip`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }

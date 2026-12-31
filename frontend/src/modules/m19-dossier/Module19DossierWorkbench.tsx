@@ -8,7 +8,9 @@ import {
   Edit3,
   FileCode2,
   FileText,
+  FolderArchive,
   GraduationCap,
+  ImagePlus,
   Palette,
   Plus,
   Presentation,
@@ -30,6 +32,7 @@ import {
   computeM19Readiness,
   createInitialModule19Assessment,
   exportDossierToPptx,
+  exportFullBundleZip,
   generateM19ProposalSections,
   generateM19Snippets,
   generateM19VivaQuestions,
@@ -73,10 +76,36 @@ export const Module19DossierWorkbench: React.FC<Props> = ({ ledger, updateLedger
   const masterHash = useMemo(() => computeM19MasterHash(ledger, notes), [ledger, notes]);
 
   const handleExportPptx = () => {
-    flash('Generating 8-slide PowerPoint (.pptx)...');
+    flash('Generating 8-slide PowerPoint (.pptx) with embedded charts...');
     void exportDossierToPptx(ledger, assessment, snippets, proposal, viva, readiness, masterHash)
       .then(() => flash('Downloaded 8-slide PowerPoint deck (.pptx)!'))
       .catch((err) => flash(`PPTX export failed: ${err instanceof Error ? err.message : 'unknown error'}`));
+  };
+
+  const handleExportZip = () => {
+    flash('Packaging full submission bundle (.zip)...');
+    void exportFullBundleZip(ledger, assessment, snippets, proposal, viva, readiness, masterHash)
+      .then(() => flash('Downloaded complete Full Bundle (.zip)!'))
+      .catch((err) => flash(`ZIP export failed: ${err instanceof Error ? err.message : 'unknown error'}`));
+  };
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1_500_000) {
+      flash('Logo too large (max 1.5 MB).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      commit({
+        ...assessment,
+        brandingLogoDataUrl: String(reader.result || ''),
+        brandingLogoName: file.name,
+      });
+      flash(`Uploaded cover logo: ${file.name}`);
+    };
+    reader.readAsDataURL(file);
   };
 
   const readyCount = readiness.filter((r) => r.populated).length;
@@ -174,6 +203,12 @@ export const Module19DossierWorkbench: React.FC<Props> = ({ ledger, updateLedger
               </button>
             ))}
           </div>
+          <button
+            onClick={handleExportZip}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700"
+          >
+            <FolderArchive className="w-3.5 h-3.5" /> Full Bundle (.zip)
+          </button>
           <button
             onClick={handleExportPptx}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700"
@@ -528,6 +563,38 @@ export const Module19DossierWorkbench: React.FC<Props> = ({ ledger, updateLedger
                 <label className="block text-[11px] font-semibold m17-muted mb-0.5">Target Journal / Submission</label>
                 <input className="w-full px-2.5 py-1.5 border rounded text-xs" value={assessment.targetJournal} onChange={(e) => commit({ ...assessment, targetJournal: e.target.value })} />
               </div>
+              <div>
+                <label className="block text-[11px] font-semibold m17-muted mb-0.5">Cover Tagline (PPTX / Word / LaTeX)</label>
+                <input
+                  className="w-full px-2.5 py-1.5 border rounded text-xs"
+                  value={assessment.brandingTagline ?? ''}
+                  onChange={(e) => commit({ ...assessment, brandingTagline: e.target.value })}
+                  placeholder="Optional subtitle or department tagline"
+                />
+              </div>
+              <div className="pt-1 space-y-2">
+                <label className="block text-[11px] font-semibold m17-muted">University / Company Cover Logo</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-slate-800 text-xs font-semibold cursor-pointer hover:bg-slate-50">
+                    <ImagePlus className="w-3.5 h-3.5" /> Upload Logo
+                    <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden" onChange={handleLogoUpload} />
+                  </label>
+                  {assessment.brandingLogoDataUrl && (
+                    <button
+                      onClick={() => commit({ ...assessment, brandingLogoDataUrl: undefined, brandingLogoName: undefined })}
+                      className="px-2 py-1 rounded border border-rose-200 bg-white text-rose-600 text-[11px] font-semibold"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                {assessment.brandingLogoDataUrl && (
+                  <div className="p-2 rounded border border-slate-200 bg-white inline-flex items-center gap-2">
+                    <img src={assessment.brandingLogoDataUrl} alt="Logo preview" className="h-9 max-w-[140px] object-contain" />
+                    <span className="text-[10px] font-mono text-slate-600 truncate max-w-[120px]">{assessment.brandingLogoName || 'logo.png'}</span>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="m17-card rounded-xl border p-4 space-y-2.5">
@@ -535,10 +602,16 @@ export const Module19DossierWorkbench: React.FC<Props> = ({ ledger, updateLedger
               <p className="text-[11px] font-mono m17-muted">Master Hash: {masterHash}</p>
               <div className="grid grid-cols-2 gap-2">
                 <button
+                  onClick={handleExportZip}
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                >
+                  <FolderArchive className="w-3.5 h-3.5" /> Export Full Bundle (.zip · PPTX+DOC+XLSX+PNG)
+                </button>
+                <button
                   onClick={handleExportPptx}
                   className="col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
                 >
-                  <Presentation className="w-3.5 h-3.5" /> PowerPoint Deck (.pptx · 8 Slides)
+                  <Presentation className="w-3.5 h-3.5" /> PowerPoint Deck (.pptx · Embedded Charts)
                 </button>
                 <button
                   onClick={() => {

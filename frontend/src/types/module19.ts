@@ -47,5 +47,8 @@ export interface Module19Assessment {
   authorName: string;
   institution: string;
   targetJournal: string;
+  brandingLogoDataUrl?: string;
+  brandingLogoName?: string;
+  brandingTagline?: string;
   updatedAt: string;
 }
