@@ -234,9 +234,18 @@ function predictBandsFromSmiles(smiles: string): FtirBandPrediction[] {
   const hasPhosphonyl = /P\(=O\)|O=P/.test(s);
   const hasSulfonyl = /S\(=O\)\(=O\)|O=S\(=O\)/.test(s);
   const hasCooh = /C\(=O\)O(?!\w)|C\(=O\)\[O-\]|O=C\(O\)/.test(s);
-  const hasAldehyde = /^O=C(?!\()|\[CH\]=O|C\(=O\)\[H\]|(?<![A-Za-z])C=O$/.test(s);
   const hasEster = /C\(=O\)OC|OC\(=O\)|O=C\(OC/.test(s);
-  const hasAmide = !hasImine && /C\(=O\)N|NC\(=O\)|O=C\(N/.test(s);
+  const hasAmide =
+    !hasImine &&
+    (/C\(=O\)N|NC\(=O\)|O=C\(N/.test(s) ||
+      /N\([^)]*\)C=O/.test(s) ||
+      /NC=O(?:$|\))/.test(s) ||
+      /^O=CN/.test(s));
+  const hasAldehyde =
+    !hasAmide &&
+    !hasCooh &&
+    !hasEster &&
+    (/^O=C(?!\()|\[CH\]=O|C\(=O\)\[H\]|C=O(?:$|\))/.test(s));
   const hasKetone = /C\(=O\)C|O=C\(C/.test(s) && !hasCooh && !hasEster && !hasAmide && !hasAldehyde;
   const hasArom = (s.match(/[cnos]/g) || []).length >= 5;
   const hasAliph = /C/.test(s);
@@ -247,14 +256,17 @@ function predictBandsFromSmiles(smiles: string): FtirBandPrediction[] {
   const hasBr = /Br/.test(s);
   const hasI = /I/.test(s);
 
-  // Clean string with nitro/phosphonyl/sulfonyl oxygens and nitrile/imine/tertiary-N removed
+  // Clean string with nitro/phosphonyl/sulfonyl AND carbonyl =O oxygens removed before checking free O-H
   const sNoNitro = s
     .replace(/\[N\+\]\(=O\)\[O-\]/g, '')
     .replace(/O=\[N\+\]\(\[O-\]\)/g, '')
     .replace(/N\(=O\)=O/g, '')
     .replace(/P\(=O\)|O=P/g, 'P')
     .replace(/S\(=O\)\(=O\)|O=S\(=O\)/g, 'S');
-  const hasOh = !hasCooh && (/O\)|\(O\)|^O(?!=)|O$|c\d*O/.test(sNoNitro));
+  const sNoCarbonyl = sNoNitro
+    .replace(/\(=O\)/g, '')
+    .replace(/=O/g, '');
+  const hasOh = !hasCooh && (/O\)|\(O\)|^O(?!=)|O$|c\d*O/.test(sNoCarbonyl));
 
   // Distinguish real N-H (primary/secondary amine or amide) vs tertiary amine (CN(C)C), nitro, nitrile, imine
   const sForNh = sNoNitro
@@ -268,7 +280,7 @@ function predictBandsFromSmiles(smiles: string): FtirBandPrediction[] {
 
   if (hasOh) add(3390, '3550–3200', 'O–H (hydroxyl)', 'O–H stretch (H-bonded)', 'br', 52, 110, 'Broad O–H stretching absorption driven by hydrogen bonding.', '#0284c7');
   if (hasCooh) add(3020, '3250–2550', 'Carboxylic O–H', 'O–H dimer stretch', 'br', 44, 210, 'Broad carboxylic acid dimer O–H stretch overlapping C–H.', '#0284c7');
-  if (hasNh) add(3310, '3420–3240', 'N–H (amine/amide)', 'N–H stretch', 'm', 42, 42, 'Medium-to-strong N–H stretching mode of primary/secondary amine or amide.', '#7c3aed');
+  if (hasNh) add(3310, '3420–3240', hasAmide ? 'N–H (amide)' : 'N–H (amine)', 'N–H stretch', 'm', 42, 42, hasAmide ? 'Medium-to-strong amide N–H stretching mode.' : 'Medium-to-strong primary/secondary amine N–H stretching mode.', '#7c3aed');
   if (hasArom) add(3055, '3100–3000', 'Aromatic =C–H', 'sp² C–H stretch', 'w', 20, 26, 'Weak sharp band above 3000 cm⁻¹ diagnostic of aromatic C–H.', '#0d9488');
   if (hasAliph) add(2930, '2980–2840', 'Aliphatic C–H', 'sp³ C–H stretch', 'm', 34, 48, 'Alkyl –CH₃ / –CH₂– symmetric and asymmetric stretches.', '#475569');
   if (hasAldehyde) {
@@ -286,6 +298,7 @@ function predictBandsFromSmiles(smiles: string): FtirBandPrediction[] {
     add(1550, '1575–1525', 'Amide II (N–H)', 'N–H bend + C–N stretch', 's', 52, 24, 'Amide II coupling band confirming secondary amide.', '#7c3aed');
   }
   if (hasImine) add(1640, '1665–1615', 'Imine C=N', 'C=N stretch', 's', 54, 24, 'Diagnostic medium-to-strong imine/Schiff-base C=N stretching band.', '#ea580c');
+  if (hasAlkene) add(1645, '1675–1620', 'Alkene C=C', 'C=C stretch', 'm', 42, 24, 'Medium carbon–carbon double-bond stretching vibration of non-aromatic alkene.', '#059669');
   if (hasArom) {
     add(1600, '1615–1585', 'Aromatic C=C', 'Ring skeletal stretch', 'm', 48, 24, 'Primary aromatic ring C=C breathing vibration.', '#16a34a');
     add(1505, '1520–1485', 'Aromatic C=C', 'Ring skeletal stretch', 's', 56, 24, 'Secondary aromatic ring stretch confirming benzenoid core.', '#16a34a');
@@ -511,7 +524,9 @@ function resolveSingleComponent(
 export function runPredictiveFtir(input: FtirPredictiveInput): FtirPredictiveResult {
   const activeComps: FtirMixtureComponent[] =
     input.components && input.components.length > 0
-      ? input.components.filter((c) => c.enabled && c.ratio > 0 && (c.sampleName.trim() || c.canonicalSmiles.trim()))
+      ? input.components.filter(
+          (c) => c.enabled && Number.isFinite(c.ratio) && c.ratio > 0 && (c.sampleName.trim() || c.canonicalSmiles.trim())
+        )
       : [];
 
   // Single-sample legacy fallback when no mixture list is active
