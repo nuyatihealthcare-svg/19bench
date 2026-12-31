@@ -5,6 +5,8 @@ export type M18TableSource =
   | 'm15_batches'
   | 'm14_formulation'
   | 'm13_psd'
+  | 'm12_dsc'
+  | 'm11_ftir'
   | 'm17_figures'
   | 'm9_uvvis'
   | 'custom_csv';
@@ -60,6 +62,8 @@ export const M18_SOURCE_META: Record<M18TableSource, { short: string; label: str
   m15_batches: { short: 'M15 Batches', label: 'M15 Saved Bridge Batches (DIS-#)', gate: 'SIMULATED' },
   m14_formulation: { short: 'M14 Formula', label: 'M14 Formulation & CQAs', gate: 'SIMULATED' },
   m13_psd: { short: 'M13 PSD', label: 'M13 Particle Size & Powder QC', gate: 'SIMULATED' },
+  m12_dsc: { short: 'M12 DSC', label: 'M12 DSC Thermal Summary', gate: 'SIMULATED' },
+  m11_ftir: { short: 'M11 FTIR', label: 'M11 FTIR Functional Bands', gate: 'SIMULATED' },
   m9_uvvis: { short: 'M9 UV-Vis', label: 'M9 Calibration Standards', gate: 'CALIBRATED' },
   m17_figures: { short: 'M17 Figures', label: 'M17 Saved Figure Manifest', gate: 'MIXED' },
   custom_csv: { short: 'Custom CSV', label: 'Custom CSV / TSV Table', gate: 'CUSTOM_CSV' },

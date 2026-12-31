@@ -3,10 +3,12 @@ import {
   BarChart3,
   Copy,
   Download,
+  Edit3,
   FileCode2,
   FileSpreadsheet,
   FileText,
   Palette,
+  Plus,
   RefreshCw,
   Save,
   Table2,
@@ -28,8 +30,10 @@ import {
   computeColumnSummary,
   computeM18Hash,
   createInitialModule18Assessment,
+  exportTablesToXlsx,
   formatM18Cell,
   parseM18Csv,
+  tableBookletToWordHtml,
   tableToCsv,
   tableToLatex,
   tableToMarkdown,
@@ -48,6 +52,8 @@ const SOURCES: M18TableSource[] = [
   'm15_batches',
   'm14_formulation',
   'm13_psd',
+  'm12_dsc',
+  'm11_ftir',
   'm9_uvvis',
   'm17_figures',
   'custom_csv',
@@ -69,6 +75,31 @@ export const Module18TablesWorkbench: React.FC<Props> = ({ ledger, updateLedger 
   const [toast, setToast] = useState<string | null>(null);
   const [sortCol, setSortCol] = useState<{ col: number; asc: boolean } | null>(null);
   const [csvError, setCsvError] = useState<string | null>(null);
+  const [editMode, setEditMode] = useState(false);
+
+  const exportQuickGraphPng = () => {
+    const svgEl = svgRef.current;
+    if (!svgEl) return;
+    const serialized = new XMLSerializer().serializeToString(svgEl);
+    const url = URL.createObjectURL(new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' }));
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 740 * 3;
+      canvas.height = 360 * 3;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((b) => {
+          if (b) downloadBlob(b, `${ledger.experiment_id}_m18_graph_300dpi.png`);
+        }, 'image/png');
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  };
 
   const assessment: Module18Assessment = useMemo(
     () => ledger.module18_assessment ?? createInitialModule18Assessment(ledger),
@@ -354,9 +385,41 @@ export const Module18TablesWorkbench: React.FC<Props> = ({ ledger, updateLedger 
                 />
                 #
               </label>
+              <button
+                onClick={() => setEditMode((m) => !m)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-semibold ${
+                  editMode ? 'bg-amber-500 text-white border-amber-500' : 'border-slate-300 bg-white text-slate-800'
+                }`}
+              >
+                <Edit3 className="w-3 h-3" /> {editMode ? 'Done Editing' : 'Edit Cells'}
+              </button>
+              <button
+                onClick={() => {
+                  const newRow = tbl.columns.map((_, i) => (i === 0 ? `Row ${tbl.rows.length + 1}` : 0));
+                  commit({ ...assessment, activeTable: { ...tbl, rows: [...tbl.rows, newRow] } });
+                  setEditMode(true);
+                  flash('Added editable row.');
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold"
+              >
+                <Plus className="w-3 h-3" /> Row
+              </button>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
+              <button
+                onClick={() => {
+                  void exportTablesToXlsx(
+                    [{ sheetName: tbl.source.slice(0, 28), data: tbl, provenanceHash }],
+                    assessment.decimals,
+                    ledger.experiment_id,
+                    `${ledger.experiment_id}_${tbl.source}.xlsx`
+                  ).then(() => flash('Downloaded native Excel (.xlsx) workbook.'));
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700"
+              >
+                <FileSpreadsheet className="w-3 h-3" /> Excel (.xlsx)
+              </button>
               <button
                 onClick={() => downloadBlob(new Blob([tableToCsv(tbl, assessment.decimals)], { type: 'text/csv;charset=utf-8' }), `${ledger.experiment_id}_${tbl.source}.csv`)}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold"
@@ -449,9 +512,39 @@ export const Module18TablesWorkbench: React.FC<Props> = ({ ledger, updateLedger 
                       {assessment.showRowNumbers && <td className={`${cellPad} ${cellBorder} font-mono`}>{rowPos + 1}</td>}
                       {visibleCols.map(({ idx }) => (
                         <td key={idx} className={`${cellPad} ${cellBorder}`}>
-                          {formatM18Cell(r[idx], assessment.decimals)}
+                          {editMode ? (
+                            <input
+                              className="w-full min-w-[64px] px-1.5 py-0.5 border rounded text-[11px]"
+                              value={String(r[idx] ?? '')}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const num = Number(raw);
+                                const nextVal = raw !== '' && Number.isFinite(num) ? num : raw;
+                                const nextRows = tbl.rows.map((row, rowI) =>
+                                  rowI === ri ? row.map((c, colI) => (colI === idx ? nextVal : c)) : row
+                                );
+                                commit({ ...assessment, activeTable: { ...tbl, rows: nextRows } });
+                              }}
+                            />
+                          ) : (
+                            formatM18Cell(r[idx], assessment.decimals)
+                          )}
                         </td>
                       ))}
+                      {editMode && (
+                        <td className={`${cellPad} ${cellBorder} text-center`}>
+                          <button
+                            onClick={() => {
+                              const nextRows = tbl.rows.filter((_, rowI) => rowI !== ri);
+                              commit({ ...assessment, activeTable: { ...tbl, rows: nextRows } });
+                            }}
+                            title="Delete row"
+                            className="text-rose-600 hover:text-rose-800"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                   {assessment.showSummaryRow && (
@@ -509,16 +602,24 @@ export const Module18TablesWorkbench: React.FC<Props> = ({ ledger, updateLedger 
                 {tbl.columns.map((c, i) => <option key={c} value={i}>{c}</option>)}
               </select>
             </label>
-            <button
-              onClick={() => {
-                if (!svgRef.current) return;
-                const s = new XMLSerializer().serializeToString(svgRef.current);
-                downloadBlob(new Blob([s], { type: 'image/svg+xml;charset=utf-8' }), `${ledger.experiment_id}_m18_graph.svg`);
-              }}
-              className="ml-auto inline-flex items-center gap-1 px-3 py-1 rounded bg-sky-600 text-white font-semibold"
-            >
-              <Download className="w-3.5 h-3.5" /> Export SVG
-            </button>
+            <div className="ml-auto flex gap-1.5">
+              <button
+                onClick={() => {
+                  if (!svgRef.current) return;
+                  const s = new XMLSerializer().serializeToString(svgRef.current);
+                  downloadBlob(new Blob([s], { type: 'image/svg+xml;charset=utf-8' }), `${ledger.experiment_id}_m18_graph.svg`);
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded bg-sky-600 text-white font-semibold"
+              >
+                <Download className="w-3.5 h-3.5" /> SVG
+              </button>
+              <button
+                onClick={exportQuickGraphPng}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded border border-slate-300 bg-white text-slate-800 font-semibold"
+              >
+                <Download className="w-3.5 h-3.5" /> 300 DPI PNG
+              </button>
+            </div>
           </div>
 
           <div className="rounded-lg border border-slate-300 overflow-hidden" style={{ backgroundColor: '#FFFFFF' }}>
@@ -609,7 +710,40 @@ export const Module18TablesWorkbench: React.FC<Props> = ({ ledger, updateLedger 
           </div>
 
           <div className="m17-card rounded-xl border p-4 space-y-3">
-            <h3 className="text-sm font-bold">Saved Manuscript Tables ({assessment.savedTables.length})</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold">Saved Manuscript Tables ({assessment.savedTables.length})</h3>
+              {assessment.savedTables.length > 0 && (
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => {
+                      void exportTablesToXlsx(
+                        assessment.savedTables.map((st) => ({ sheetName: st.tableId, data: st.data, provenanceHash: st.provenanceHash })),
+                        assessment.decimals,
+                        ledger.experiment_id,
+                        `${ledger.experiment_id}_all_tables.xlsx`
+                      ).then(() => flash('Exported multi-sheet Excel booklet!'));
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold"
+                  >
+                    <FileSpreadsheet className="w-3 h-3" /> All .xlsx
+                  </button>
+                  <button
+                    onClick={() => {
+                      const html = tableBookletToWordHtml(
+                        assessment.savedTables.map((st) => ({ label: st.label, data: st.data, provenanceHash: st.provenanceHash })),
+                        assessment.decimals,
+                        ledger.experiment_id
+                      );
+                      downloadBlob(new Blob([html], { type: 'application/msword' }), `${ledger.experiment_id}_tables_booklet.doc`);
+                      flash('Downloaded multi-table Word booklet!');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold"
+                  >
+                    <FileText className="w-3 h-3" /> Word Booklet
+                  </button>
+                </div>
+              )}
+            </div>
             {assessment.savedTables.length === 0 ? (
               <p className="text-xs m17-muted py-6 text-center">No saved tables yet. Click <strong>Save Table</strong> in the header to archive tables for your manuscript or thesis.</p>
             ) : (

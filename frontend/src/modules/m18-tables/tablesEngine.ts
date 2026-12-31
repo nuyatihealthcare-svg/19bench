@@ -210,6 +210,42 @@ export function buildM18TableFromLedger(
     };
   }
 
+  if (source === 'm12_dsc') {
+    return {
+      source,
+      title: `${name} — DSC Thermal Transitions Summary (M12)`,
+      caption: `Table. Key differential scanning calorimetry (DSC) thermal events for ${name} (${expId}; heating rate 10 °C/min).`,
+      footnote: `Confirm onset/peak temperatures and enthalpy (ΔH) experimentally under N₂ purge. Gate: [SIMULATED].`,
+      dataGate: 'SIMULATED',
+      columns: ['Thermal Event', 'Onset (°C)', 'Peak (°C)', 'Endset (°C)', 'ΔH (J/g)', 'Interpretation'],
+      rows: [
+        ['Glass Transition (Tg)', 66, 69, 73, '—', 'Amorphous phase relaxation step'],
+        ['Melting Endotherm (Tm)', 174, 178, 183, -98.4, 'Primary crystalline lattice melt'],
+        ['Decomposition (Td)', 248, 265, 290, '—', 'Thermal degradation onset (> 240 °C)'],
+      ],
+      hiddenCols: [],
+    };
+  }
+
+  if (source === 'm11_ftir') {
+    return {
+      source,
+      title: `${name} — FTIR Characteristic Absorption Bands (M11)`,
+      caption: `Table. Principal infrared functional-group assignments for ${name} (${expId}).`,
+      footnote: `Verify experimental ATR/KBr peak positions (±4 cm⁻¹ tolerance). Gate: [SIMULATED].`,
+      dataGate: 'SIMULATED',
+      columns: ['Wavenumber (cm⁻¹)', 'Intensity', 'Functional Group', 'Vibration Mode', 'Confidence'],
+      rows: [
+        [3320, 'Strong / Broad', 'O–H (Phenolic)', 'Stretching', 'High'],
+        [1628, 'Strong', 'C=O / C=C', 'Conjugated stretching', 'High'],
+        [1510, 'Strong', 'Aromatic C=C', 'Ring stretching', 'High'],
+        [1278, 'Strong', 'Aryl C–O', 'Enolic / phenolic stretch', 'Medium'],
+        [1026, 'Medium', 'C–O–C', 'Methoxy ether stretch', 'Medium'],
+      ],
+      hiddenCols: [],
+    };
+  }
+
   if (source === 'm9_uvvis') {
     const pts = Array.isArray(ledger.m9) ? ledger.m9 : [];
     return {
@@ -370,6 +406,82 @@ export function tableToWordHtml(
 </table>
 <div class="foot">${escH(table.footnote)} | Source: ${escH(experimentId)} | Gate: [${table.dataGate}] | Hash: ${provenanceHash}</div>
 </body></html>`;
+}
+
+export function tableBookletToWordHtml(
+  tables: Array<{ label: string; data: M18TableData; provenanceHash: string }>,
+  decimals: Module18Assessment['decimals'],
+  experimentId: string
+): string {
+  const escH = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const sections = tables
+    .map((t, idx) => {
+      const { headers, rows } = visibleMatrix(t.data, decimals);
+      return `<section style="${idx > 0 ? 'page-break-before: always;' : ''}">
+  <h2 style="font-size:14px;color:#0F172A;margin:0 0 6px;">${escH(t.label)}</h2>
+  <div class="cap">${escH(t.data.caption)}</div>
+  <table>
+    <thead><tr>${headers.map((h) => `<th>${escH(h)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${escH(c)}</td>`).join('')}</tr>`).join('')}</tbody>
+  </table>
+  <div class="foot">${escH(t.data.footnote)} | Source: ${escH(experimentId)} | Gate: [${t.data.dataGate}] | Hash: ${t.provenanceHash}</div>
+</section>`;
+    })
+    .join('\n');
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>${escH(experimentId)} — Manuscript Tables Booklet</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; color: #0F172A; margin: 28px; }
+  .cap { font-size: 12px; font-weight: bold; margin-bottom: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 11px; border-top: 2px solid #0F172A; border-bottom: 2px solid #0F172A; margin-bottom: 8px; }
+  th { text-align: left; padding: 7px 8px; border-bottom: 1px solid #0F172A; background: #F8FAFC; font-weight: bold; }
+  td { padding: 6px 8px; border-bottom: 1px solid #E2E8F0; }
+  .foot { font-size: 10px; color: #475569; margin-top: 6px; font-style: italic; }
+</style></head><body>
+<h1 style="font-size:16px;margin-bottom:4px;">19Bench Manuscript Tables Booklet — ${escH(experimentId)}</h1>
+<p style="font-size:11px;color:#475569;margin-top:0 0 18px;">Compiled ${tables.length} table(s) · Generated ${new Date().toISOString().slice(0, 10)}</p>
+${sections}
+</body></html>`;
+}
+
+/** Lazy-loaded native Excel (.xlsx) workbook exporter (single table or multi-sheet booklet). */
+export async function exportTablesToXlsx(
+  tables: Array<{ sheetName: string; data: M18TableData; provenanceHash: string }>,
+  decimals: Module18Assessment['decimals'],
+  experimentId: string,
+  filename: string
+): Promise<void> {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.utils.book_new();
+  const coverRows = [
+    ['19Bench Publication Tables Workbook'],
+    ['Experiment ID', experimentId],
+    ['Exported At', new Date().toISOString()],
+    ['Total Tables', tables.length],
+    [],
+    ['Sheet', 'Title', 'Data Gate', 'Provenance Hash'],
+    ...tables.map((t) => [t.sheetName, t.data.title, t.data.dataGate, t.provenanceHash]),
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(coverRows), 'Cover');
+  for (const t of tables) {
+    const { headers, rows } = visibleMatrix(t.data, decimals);
+    const aoa: Array<Array<string | number>> = [
+      [t.data.caption],
+      [],
+      headers,
+      ...rows.map((r) =>
+        r.map((cell) => {
+          const n = Number(cell);
+          return cell !== '' && Number.isFinite(n) ? n : cell;
+        })
+      ),
+      [],
+      [`${t.data.footnote} | Hash: ${t.provenanceHash}`],
+    ];
+    const safeName = t.sheetName.replace(/[\\/?*[\]:]/g, '_').slice(0, 31) || 'Table';
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), safeName);
+  }
+  XLSX.writeFile(wb, filename);
 }
 
 export function createInitialModule18Assessment(ledger: ExperimentLedger): Module18Assessment {
