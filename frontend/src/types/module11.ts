@@ -20,6 +20,35 @@ export interface FtirBandPrediction {
   widthCm: number;        // Lorentzian FWHM (cm^-1)
   behavior: string;       // detailed physical description at this wavenumber
   color: string;          // highlight color on SVG graph
+  sourceComponent?: string; // component name in a multi-sample mixture
+  weightFractionPct?: number; // % w/w contribution in mixture
+}
+
+export interface FtirMixtureComponent {
+  id: string;
+  sampleName: string;
+  canonicalSmiles: string;
+  mw: number;
+  molecularFormula?: string;
+  ratio: number; // mass or part ratio (e.g., mg or parts), normalized to weight fraction
+  color: string;
+  enabled: boolean;
+}
+
+export interface FtirComponentSpectrum {
+  id: string;
+  sampleName: string;
+  color: string;
+  weightPct: number;
+  method: 'REFERENCE_ANCHOR' | 'SMILES_VIBRATIONAL_HEURISTIC';
+  spectrum: FtirPoint[];
+}
+
+export interface FtirOverlapAlert {
+  avgWavenumber: number;
+  components: string[];
+  groups: string[];
+  note: string;
 }
 
 export interface FtirPredictiveInput {
@@ -29,14 +58,21 @@ export interface FtirPredictiveInput {
   molecularFormula?: string;
   inputMode?: FtirInputMode;
   yMode: FtirYMode;
+  /** Additional or full sample list for multi-component mixture FTIR simulation */
+  components?: FtirMixtureComponent[];
+  /** Overlay individual component dashed traces on the mixture spectrum */
+  showComponentOverlays?: boolean;
 }
 
 export interface FtirPredictiveResult {
   tag: 'ESTIMATED / SIMULATED';
-  method: 'REFERENCE_ANCHOR' | 'SMILES_VIBRATIONAL_HEURISTIC';
+  method: 'REFERENCE_ANCHOR' | 'SMILES_VIBRATIONAL_HEURISTIC' | 'MIXTURE_SUPERPOSITION';
   matchedReference?: string;
+  isMixture: boolean;
   bands: FtirBandPrediction[];
   spectrum: FtirPoint[];
+  componentSpectra: FtirComponentSpectrum[];
+  overlapAlerts: FtirOverlapAlert[];
   uncertaintyNote: string;
   summary: string;
 }

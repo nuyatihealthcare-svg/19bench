@@ -7,13 +7,16 @@ import {
   Download,
   FileSpreadsheet,
   Image as ImageIcon,
+  Plus,
   Search,
   Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type { ExperimentLedger } from '../../types/experiment';
 import type {
   FtirBandPrediction,
+  FtirComponentSpectrum,
   FtirDetectedPeak,
   FtirInputMode,
   FtirMatchResult,
@@ -26,7 +29,9 @@ import {
   compareFtirBands,
   createInitialModule11Assessment,
   detectFtirPeaks,
+  EXCIPIENT_FTIR_PRESETS,
   IR_CORRELATION_TABLE,
+  MIXTURE_COLORS,
   parseFtirCsvText,
   runPredictiveFtir,
 } from './ftirEngine';
@@ -95,7 +100,8 @@ function renderFtirSvg(
   yMode: FtirYMode,
   highlights: Array<{ wn: number; label: string; color: string }>,
   lineColor: string,
-  tagText: string
+  tagText: string,
+  overlays?: FtirComponentSpectrum[]
 ) {
   const pL = 52;
   const pT = 30;
@@ -171,7 +177,17 @@ function renderFtirSvg(
         </g>
       ))}
 
-      {pathD && <path d={pathD} fill="none" stroke={lineColor} strokeWidth="1.85" strokeLinejoin="round" />}
+      {/* Optional individual mixture component dashed overlays */}
+      {overlays && overlays.length > 1 && overlays.map((ov) => {
+        const od = [...ov.spectrum].sort((a, b) => b.wn - a.wn).map((p, i) => `${i === 0 ? 'M' : 'L'} ${xFor(p.wn).toFixed(1)} ${yFor(p.y).toFixed(1)}`).join(' ');
+        return (
+          <path key={ov.id} d={od} fill="none" stroke={ov.color} strokeWidth="1.15" strokeDasharray="4,3" opacity="0.65">
+            <title>{ov.sampleName} ({ov.weightPct}% w/w)</title>
+          </path>
+        );
+      })}
+
+      {pathD && <path d={pathD} fill="none" stroke={lineColor} strokeWidth="1.9" strokeLinejoin="round" />}
 
       <text x={pL + 8} y={pB - 6} fontSize="7.5" fontWeight="bold" fill={lineColor} opacity="0.85" fontFamily="ui-monospace, monospace">
         {tagText}
@@ -389,10 +405,20 @@ export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger })
   const exportPredictedBandsCsv = (bands: FtirBandPrediction[]) => {
     downloadCsv(
       [
-        ['Band_ID', 'Wavenumber_cm-1', 'Range_cm-1', 'Functional_Group', 'Vibration_Type', 'Intensity', 'Physical_Behavior'],
-        ...bands.map((b) => [b.id, b.wavenumber, b.rangeLabel, `"${b.group}"`, `"${b.vibrationType}"`, b.intensity, `"${b.behavior.replace(/"/g, '""')}"`]),
+        ['Band_ID', 'Wavenumber_cm-1', 'Source_Component', 'Weight_Pct', 'Range_cm-1', 'Functional_Group', 'Vibration_Type', 'Intensity', 'Physical_Behavior'],
+        ...bands.map((b) => [
+          b.id,
+          b.wavenumber,
+          `"${(b.sourceComponent || assessment.predictive.sampleName).replace(/"/g, '""')}"`,
+          b.weightFractionPct ?? 100,
+          b.rangeLabel,
+          `"${b.group}"`,
+          `"${b.vibrationType}"`,
+          b.intensity,
+          `"${b.behavior.replace(/"/g, '""')}"`,
+        ]),
       ],
-      `M11_Predicted_FTIR_${assessment.predictive.sampleName.replace(/\s+/g, '_')}.csv`
+      `M11_Predicted_FTIR_${pred.isMixture ? 'Mixture' : assessment.predictive.sampleName.replace(/\s+/g, '_')}.csv`
     );
   };
 
@@ -574,6 +600,211 @@ export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger })
                 </p>
               )}
 
+              {/* Sample Mixture Builder (+ Add Samples) */}
+              <div className="space-y-2 pt-2 border-t border-slate-200">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold" style={{ color: '#0F172A' }}>
+                    Sample Mixture ({(assessment.predictive.components || []).length || 1} active)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const existing = assessment.predictive.components || [];
+                      const nextList =
+                        existing.length === 0
+                          ? [
+                              {
+                                id: 'S-1',
+                                sampleName: assessment.predictive.sampleName || 'API',
+                                canonicalSmiles: assessment.predictive.canonicalSmiles,
+                                mw: assessment.predictive.mw,
+                                molecularFormula: assessment.predictive.molecularFormula,
+                                ratio: 1,
+                                color: MIXTURE_COLORS[0],
+                                enabled: true,
+                              },
+                            ]
+                          : existing;
+                      const nextIdx = nextList.length + 1;
+                      updatePred({
+                        components: [
+                          ...nextList,
+                          {
+                            id: `S-${nextIdx}`,
+                            sampleName: `Sample ${nextIdx}`,
+                            canonicalSmiles: '',
+                            mw: 250,
+                            ratio: 1,
+                            color: MIXTURE_COLORS[(nextIdx - 1) % MIXTURE_COLORS.length],
+                            enabled: true,
+                          },
+                        ],
+                        showComponentOverlays: true,
+                      });
+                    }}
+                    className="px-2 py-1 rounded text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                    style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}
+                  >
+                    <Plus className="w-3 h-3" /> Add Sample
+                  </button>
+                </div>
+
+                {/* 1-Click Add Current Primary or Common Excipient Preset */}
+                <div className="flex gap-1.5">
+                  <select
+                    className="flex-1 text-[10.5px] rounded border border-slate-300 px-2 py-1"
+                    style={{ backgroundColor: '#F8FAFC', color: '#0F172A' }}
+                    defaultValue=""
+                    onChange={(e) => {
+                      const key = e.target.value;
+                      if (!key) return;
+                      const exc = EXCIPIENT_FTIR_PRESETS.find((x) => x.key === key);
+                      if (!exc) return;
+                      const existing = assessment.predictive.components || [];
+                      const base =
+                        existing.length === 0
+                          ? [
+                              {
+                                id: 'S-1',
+                                sampleName: assessment.predictive.sampleName || 'API',
+                                canonicalSmiles: assessment.predictive.canonicalSmiles,
+                                mw: assessment.predictive.mw,
+                                molecularFormula: assessment.predictive.molecularFormula,
+                                ratio: 1,
+                                color: MIXTURE_COLORS[0],
+                                enabled: true,
+                              },
+                            ]
+                          : existing;
+                      const idx = base.length;
+                      updatePred({
+                        components: [
+                          ...base,
+                          {
+                            id: `S-${idx + 1}`,
+                            sampleName: exc.label,
+                            canonicalSmiles: exc.smiles,
+                            mw: exc.mw,
+                            molecularFormula: exc.formula,
+                            ratio: 1,
+                            color: MIXTURE_COLORS[idx % MIXTURE_COLORS.length],
+                            enabled: true,
+                          },
+                        ],
+                        showComponentOverlays: true,
+                      });
+                      e.target.value = '';
+                    }}
+                  >
+                    <option value="">+ Add Excipient Preset…</option>
+                    {EXCIPIENT_FTIR_PRESETS.map((ex) => (
+                      <option key={ex.key} value={ex.key}>
+                        {ex.label}
+                      </option>
+                    ))}
+                  </select>
+                  {(assessment.predictive.components || []).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => updatePred({ components: [], showComponentOverlays: false })}
+                      className="px-2 py-1 rounded text-[10px] border border-slate-300 cursor-pointer shrink-0"
+                      style={{ backgroundColor: '#FFFFFF', color: '#64748B' }}
+                    >
+                      Single Mode
+                    </button>
+                  )}
+                </div>
+
+                {/* Active Mixture Rows */}
+                {(assessment.predictive.components || []).length > 0 && (
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                    {(assessment.predictive.components || []).map((comp, cIdx) => {
+                      const spec = pred.componentSpectra.find((cs) => cs.id === comp.id);
+                      return (
+                        <div
+                          key={comp.id}
+                          className="rounded-lg border p-2 space-y-1 text-[10.5px]"
+                          style={{ backgroundColor: '#F8FAFC', borderColor: comp.enabled ? comp.color : '#CBD5E1', opacity: comp.enabled ? 1 : 0.6 }}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={comp.enabled}
+                              onChange={(e) => {
+                                const next = [...(assessment.predictive.components || [])];
+                                next[cIdx] = { ...next[cIdx], enabled: e.target.checked };
+                                updatePred({ components: next });
+                              }}
+                            />
+                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: comp.color }} />
+                            <input
+                              type="text"
+                              className="flex-1 min-w-0 px-1.5 py-0.5 rounded border border-slate-300 text-[10.5px] font-semibold"
+                              style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                              value={comp.sampleName}
+                              onChange={(e) => {
+                                const next = [...(assessment.predictive.components || [])];
+                                next[cIdx] = { ...next[cIdx], sampleName: e.target.value };
+                                updatePred({ components: next });
+                              }}
+                              placeholder="Sample / API / Excipient"
+                            />
+                            <input
+                              type="number"
+                              min="0.1"
+                              step="0.5"
+                              title="Mass / part ratio"
+                              className="w-12 px-1 py-0.5 rounded border border-slate-300 text-right font-mono text-[10.5px]"
+                              style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                              value={comp.ratio}
+                              onChange={(e) => {
+                                const next = [...(assessment.predictive.components || [])];
+                                next[cIdx] = { ...next[cIdx], ratio: Math.max(0.1, Number(e.target.value) || 0.1) };
+                                updatePred({ components: next });
+                              }}
+                            />
+                            <span className="font-mono text-[9.5px] w-10 text-right shrink-0" style={{ color: '#475569' }}>
+                              {spec ? `${spec.weightPct}%` : '—'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = (assessment.predictive.components || []).filter((c) => c.id !== comp.id);
+                                updatePred({ components: next });
+                              }}
+                              className="text-rose-600 cursor-pointer shrink-0"
+                              aria-label="Remove sample"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            className="w-full px-1.5 py-0.5 rounded border border-slate-200 font-mono text-[9.5px]"
+                            style={{ backgroundColor: '#FFFFFF', color: '#334155' }}
+                            value={comp.canonicalSmiles}
+                            onChange={(e) => {
+                              const next = [...(assessment.predictive.components || [])];
+                              next[cIdx] = { ...next[cIdx], canonicalSmiles: e.target.value };
+                              updatePred({ components: next });
+                            }}
+                            placeholder="Optional canonical SMILES (for novel samples)"
+                          />
+                        </div>
+                      );
+                    })}
+                    <label className="inline-flex items-center gap-1.5 text-[10.5px] cursor-pointer pt-0.5" style={{ color: '#334155' }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(assessment.predictive.showComponentOverlays)}
+                        onChange={(e) => updatePred({ showComponentOverlays: e.target.checked })}
+                      />
+                      Show individual component dashed overlays on graph
+                    </label>
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-1">
                 <label className="block text-[11px] font-semibold" style={{ color: '#334155' }}>Y-Axis Display Mode</label>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -600,11 +831,11 @@ export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger })
               <div data-m11-info="ftir_graph" className="m7-white-box rounded-xl border border-slate-300 p-4 space-y-2.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold flex items-center gap-1.5" style={{ color: '#0F172A' }}>
-                    <Activity className="w-4 h-4 text-amber-600" /> Predicted FTIR Spectrum — Functional Groups Highlighted
+                    <Activity className="w-4 h-4 text-amber-600" /> {pred.isMixture ? 'Predicted Mixture FTIR (Beer–Lambert Superposition)' : 'Predicted FTIR Spectrum — Functional Groups Highlighted'}
                   </h3>
                   <button
                     type="button"
-                    onClick={() => downloadSvgAsPng('m11-pred-svg', `${assessment.predictive.sampleName} — Predicted FTIR`, `m11_pred_ftir_${assessment.predictive.sampleName.replace(/\s+/g, '_')}.png`)}
+                    onClick={() => downloadSvgAsPng('m11-pred-svg', `${pred.isMixture ? 'Mixture' : assessment.predictive.sampleName} — Predicted FTIR`, `m11_pred_ftir_${pred.isMixture ? 'mixture' : assessment.predictive.sampleName.replace(/\s+/g, '_')}.png`)}
                     className="px-2.5 py-1 rounded text-[10.5px] font-mono flex items-center gap-1 cursor-pointer"
                     style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}
                   >
@@ -614,16 +845,45 @@ export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger })
 
                 {renderFtirSvg(
                   'm11-pred-svg',
-                  `${assessment.predictive.sampleName} — Predicted FTIR (4000–400 cm⁻¹)`,
+                  pred.isMixture
+                    ? `Mixture FTIR — ${pred.componentSpectra.length} Samples (4000–400 cm⁻¹)`
+                    : `${assessment.predictive.sampleName} — Predicted FTIR (4000–400 cm⁻¹)`,
                   pred.spectrum,
                   assessment.predictive.yMode,
                   pred.bands.map((b) => ({ wn: b.wavenumber, label: b.group, color: b.color })),
-                  '#D97706',
-                  'ESTIMATED / SIMULATED'
+                  pred.isMixture ? '#0F172A' : '#D97706',
+                  pred.isMixture ? 'ESTIMATED MIXTURE · Σ wᵢAᵢ' : 'ESTIMATED / SIMULATED',
+                  assessment.predictive.showComponentOverlays ? pred.componentSpectra : undefined
+                )}
+
+                {pred.isMixture && (
+                  <div className="flex flex-wrap gap-2 text-[10.5px] font-mono">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300" style={{ backgroundColor: '#F1F5F9', color: '#0F172A' }}>
+                      <span className="w-3 h-0.5 inline-block" style={{ backgroundColor: '#0F172A' }} />
+                      Combined Mixture
+                    </span>
+                    {pred.componentSpectra.map((cs) => (
+                      <span key={cs.id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded border" style={{ backgroundColor: '#FFFFFF', borderColor: cs.color, color: '#0F172A' }}>
+                        <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: cs.color }} />
+                        {cs.sampleName} ({cs.weightPct}%)
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {pred.overlapAlerts.length > 0 && (
+                  <div className="rounded-lg border px-3 py-2 text-[11px] space-y-1" style={{ backgroundColor: '#FFFBEB', borderColor: '#F59E0B', color: '#78350F' }}>
+                    <div className="font-bold">Band Overlap &amp; Interaction Watchlist ({pred.overlapAlerts.length})</div>
+                    {pred.overlapAlerts.map((al, i) => (
+                      <div key={i} className="text-[10.5px]">
+                        • <strong>~{al.avgWavenumber} cm⁻¹:</strong> {al.components.join(' & ')} ({al.groups.join(' vs ')}) — inspect for H-bonding shifts or broadening.
+                      </div>
+                    ))}
+                  </div>
                 )}
 
                 <div className="flex flex-wrap gap-1.5 text-[10px]">
-                  {pred.bands.map((b) => (
+                  {pred.bands.slice(0, 18).map((b) => (
                     <span key={b.id} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 font-mono" style={{ backgroundColor: '#F8FAFC', color: '#0F172A' }}>
                       <span className="w-2 h-2 rounded-full" style={{ backgroundColor: b.color }} />
                       {b.wavenumber} {b.group}
@@ -652,6 +912,7 @@ export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger })
                   <thead style={{ backgroundColor: '#1E293B', color: '#FFFFFF' }}>
                     <tr>
                       <th className="px-2 py-1.5 text-right">cm⁻¹</th>
+                      <th className="px-2 py-1.5 text-left">Source</th>
                       <th className="px-2 py-1.5 text-center">Range</th>
                       <th className="px-2 py-1.5 text-center">Int.</th>
                       <th className="px-2 py-1.5 text-left">Functional Group</th>
@@ -665,6 +926,10 @@ export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger })
                         <td className="px-2 py-1 text-right font-mono font-bold whitespace-nowrap">
                           <span className="inline-block w-2 h-2 rounded-full mr-1" style={{ backgroundColor: b.color }} />
                           {b.wavenumber}
+                        </td>
+                        <td className="px-2 py-1 whitespace-nowrap font-semibold text-[10.5px]" style={{ color: b.color }}>
+                          {b.sourceComponent || assessment.predictive.sampleName}
+                          {b.weightFractionPct != null && pred.isMixture ? ` (${b.weightFractionPct}%)` : ''}
                         </td>
                         <td className="px-2 py-1 text-center font-mono text-[10px]">{b.rangeLabel}</td>
                         <td className="px-2 py-1 text-center font-mono">{b.intensity}</td>

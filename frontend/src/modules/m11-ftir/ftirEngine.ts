@@ -1,8 +1,11 @@
 import type { ExperimentLedger } from '../../types/experiment';
 import type {
   FtirBandPrediction,
+  FtirComponentSpectrum,
   FtirDetectedPeak,
   FtirMatchResult,
+  FtirMixtureComponent,
+  FtirOverlapAlert,
   FtirPoint,
   FtirPredictiveInput,
   FtirPredictiveResult,
@@ -194,32 +197,316 @@ export function buildFtirSpectrum(
   return pts;
 }
 
-export function runPredictiveFtir(input: FtirPredictiveInput): FtirPredictiveResult {
-  const nameKey = input.sampleName.trim().toLowerCase();
-  const smilesKey = input.canonicalSmiles.trim().toLowerCase();
+export const MIXTURE_COLORS = ['#D97706', '#0284C7', '#10B981', '#8B5CF6', '#E11D48', '#0D9488', '#475569'];
+
+export const EXCIPIENT_FTIR_PRESETS: Array<{
+  key: string;
+  label: string;
+  smiles: string;
+  mw: number;
+  formula: string;
+  bands: FtirBandPrediction[];
+}> = [
+  {
+    key: 'plga',
+    label: 'PLGA (50:50)',
+    smiles: 'CC(C(=O)OCC(=O)O)O',
+    mw: 50000,
+    formula: '(C3H4O2)x(C2H2O2)y',
+    bands: [
+      { id: 'P1', wavenumber: 2995, rangeLabel: '3010–2930', group: 'Aliphatic C–H', vibrationType: 'CH₃ / CH₂ stretch', intensity: 'm', depthPct: 28, widthCm: 48, behavior: 'Methyl and methylene stretching of lactide/glycolide backbone.', color: '#475569' },
+      { id: 'P2', wavenumber: 1758, rangeLabel: '1770–1740', group: 'Ester C=O', vibrationType: 'Ester carbonyl stretch', intensity: 'vs', depthPct: 76, widthCm: 28, behavior: 'Dominant sharp ester carbonyl stretch of PLGA copolymer.', color: '#e11d48' },
+      { id: 'P3', wavenumber: 1455, rangeLabel: '1470–1440', group: 'C–H bend', vibrationType: 'CH₃ / CH₂ bend', intensity: 'm', depthPct: 36, widthCm: 26, behavior: 'Alkyl bending deformation of polymer chain.', color: '#64748b' },
+      { id: 'P4', wavenumber: 1185, rangeLabel: '1205–1165', group: 'Ester C–O', vibrationType: 'C–O–C ester stretch', intensity: 'vs', depthPct: 68, widthCm: 28, behavior: 'Very strong ester C–O stretching vibration.', color: '#2563eb' },
+      { id: 'P5', wavenumber: 1092, rangeLabel: '1110–1075', group: 'C–O stretch', vibrationType: 'Secondary ester C–O', intensity: 's', depthPct: 60, widthCm: 26, behavior: 'Coupled ester C–O backbone stretching.', color: '#2563eb' },
+    ],
+  },
+  {
+    key: 'peg4000',
+    label: 'PEG 4000',
+    smiles: 'OCCOCCO',
+    mw: 4000,
+    formula: 'H(OCH2CH2)nOH',
+    bands: [
+      { id: 'G1', wavenumber: 3440, rangeLabel: '3550–3300', group: 'Terminal O–H', vibrationType: 'O–H stretch', intensity: 'br', depthPct: 34, widthCm: 110, behavior: 'Terminal hydroxyl O–H stretch of polyethylene glycol.', color: '#0284c7' },
+      { id: 'G2', wavenumber: 2888, rangeLabel: '2950–2840', group: 'Aliphatic C–H', vibrationType: 'CH₂ stretch', intensity: 'vs', depthPct: 68, widthCm: 44, behavior: 'Strong symmetric/asymmetric methylene C–H stretch.', color: '#475569' },
+      { id: 'G3', wavenumber: 1466, rangeLabel: '1480–1450', group: 'CH₂ scissoring', vibrationType: 'C–H bend', intensity: 'm', depthPct: 40, widthCm: 22, behavior: 'Characteristic crystalline PEG methylene scissoring.', color: '#64748b' },
+      { id: 'G4', wavenumber: 1342, rangeLabel: '1360–1325', group: 'CH₂ wag', vibrationType: 'C–H wagging', intensity: 's', depthPct: 46, widthCm: 20, behavior: 'PEG helical chain wagging vibration.', color: '#64748b' },
+      { id: 'G5', wavenumber: 1108, rangeLabel: '1135–1085', group: 'Ether C–O–C', vibrationType: 'C–O–C stretch', intensity: 'vs', depthPct: 78, widthCm: 34, behavior: 'Hallmark very strong aliphatic ether stretch of PEG.', color: '#2563eb' },
+      { id: 'G6', wavenumber: 963, rangeLabel: '980–945', group: 'CH₂ rock', vibrationType: 'C–H rocking', intensity: 'm', depthPct: 38, widthCm: 22, behavior: 'Characteristic crystalline PEG rocking mode.', color: '#059669' },
+    ],
+  },
+  {
+    key: 'pvp_k30',
+    label: 'PVP K30',
+    smiles: 'C=CN1CCCC1=O',
+    mw: 40000,
+    formula: '(C6H9NO)n',
+    bands: [
+      { id: 'V1', wavenumber: 3435, rangeLabel: '3550–3250', group: 'Bound H₂O / O–H', vibrationType: 'O–H stretch', intensity: 'br', depthPct: 44, widthCm: 140, behavior: 'Broad band from hygroscopically bound moisture in PVP.', color: '#0284c7' },
+      { id: 'V2', wavenumber: 2954, rangeLabel: '2990–2870', group: 'Aliphatic C–H', vibrationType: 'CH₂ stretch', intensity: 'm', depthPct: 36, widthCm: 48, behavior: 'Pyrrolidone ring and backbone methylene stretches.', color: '#475569' },
+      { id: 'V3', wavenumber: 1658, rangeLabel: '1680–1635', group: 'Lactam C=O', vibrationType: 'Amide I C=O stretch', intensity: 'vs', depthPct: 76, widthCm: 34, behavior: 'Strong H-bond acceptor lactam carbonyl (shifts on drug H-bonding!).', color: '#ea580c' },
+      { id: 'V4', wavenumber: 1423, rangeLabel: '1445–1400', group: 'CH₂ bend', vibrationType: 'C–H deformation', intensity: 'm', depthPct: 42, widthCm: 26, behavior: 'Pyrrolidone ring CH₂ bending vibration.', color: '#64748b' },
+      { id: 'V5', wavenumber: 1290, rangeLabel: '1310–1270', group: 'C–N stretch', vibrationType: 'Tertiary amide C–N', intensity: 's', depthPct: 50, widthCm: 26, behavior: 'Strong C–N stretching of the pyrrolidone ring.', color: '#2563eb' },
+    ],
+  },
+  {
+    key: 'mcc',
+    label: 'MCC (Microcrystalline Cellulose)',
+    smiles: 'OCC1OC(O)C(O)C(O)C1O',
+    mw: 36000,
+    formula: '(C6H10O5)n',
+    bands: [
+      { id: 'M1', wavenumber: 3342, rangeLabel: '3500–3150', group: 'Cellulose O–H', vibrationType: 'O–H stretch (H-bonded)', intensity: 'br', depthPct: 62, widthCm: 160, behavior: 'Very broad strong hydrogen-bonded hydroxyl network band.', color: '#0284c7' },
+      { id: 'M2', wavenumber: 2898, rangeLabel: '2950–2850', group: 'Aliphatic C–H', vibrationType: 'C–H stretch', intensity: 'm', depthPct: 42, widthCm: 52, behavior: 'Pyranose ring C–H and C6–CH₂ stretches.', color: '#475569' },
+      { id: 'M3', wavenumber: 1640, rangeLabel: '1660–1620', group: 'Adsorbed H₂O', vibrationType: 'H–O–H bend', intensity: 'w', depthPct: 24, widthCm: 40, behavior: 'Adsorbed moisture bending vibration in cellulose matrix.', color: '#0284c7' },
+      { id: 'M4', wavenumber: 1162, rangeLabel: '1180–1145', group: 'Glycosidic C–O–C', vibrationType: 'Asym C–O–C bridge', intensity: 's', depthPct: 58, widthCm: 28, behavior: 'β-1,4-Glycosidic linkage asymmetric stretching.', color: '#2563eb' },
+      { id: 'M5', wavenumber: 1058, rangeLabel: '1085–1025', group: 'Pyranose C–O', vibrationType: 'C–O skeletal stretch', intensity: 'vs', depthPct: 76, widthCm: 44, behavior: 'Dominant broad cellulose C–O ring stretching envelope.', color: '#2563eb' },
+    ],
+  },
+  {
+    key: 'stearic_acid',
+    label: 'Stearic Acid',
+    smiles: 'CCCCCCCCCCCCCCCCCC(=O)O',
+    mw: 284.48,
+    formula: 'C18H36O2',
+    bands: [
+      { id: 'S1', wavenumber: 2917, rangeLabel: '2940–2900', group: 'Alkyl –CH₂– (asym)', vibrationType: 'sp³ C–H stretch', intensity: 'vs', depthPct: 74, widthCm: 26, behavior: 'Very strong asymmetric methylene stretch of C18 chain.', color: '#475569' },
+      { id: 'S2', wavenumber: 2849, rangeLabel: '2865–2835', group: 'Alkyl –CH₂– (sym)', vibrationType: 'sp³ C–H stretch', intensity: 'vs', depthPct: 68, widthCm: 24, behavior: 'Strong symmetric methylene stretch of fatty-acid tail.', color: '#475569' },
+      { id: 'S3', wavenumber: 1702, rangeLabel: '1720–1685', group: 'Acid C=O', vibrationType: 'Carboxylic C=O stretch', intensity: 'vs', depthPct: 76, widthCm: 26, behavior: 'Sharp strong dimerized carboxylic acid carbonyl stretch.', color: '#dc2626' },
+      { id: 'S4', wavenumber: 1472, rangeLabel: '1485–1455', group: 'CH₂ scissoring', vibrationType: 'C–H bend', intensity: 'm', depthPct: 42, widthCm: 20, behavior: 'Sharp aliphatic chain methylene bending.', color: '#64748b' },
+      { id: 'S5', wavenumber: 1296, rangeLabel: '1315–1280', group: 'Acid C–O', vibrationType: 'C–O stretch', intensity: 'm', depthPct: 44, widthCm: 22, behavior: 'Fatty acid carboxylic C–O stretching.', color: '#2563eb' },
+      { id: 'S6', wavenumber: 720, rangeLabel: '735–705', group: '(CH₂)n rock', vibrationType: 'Long-chain rock', intensity: 'm', depthPct: 38, widthCm: 18, behavior: 'Classic long-chain (>4 CH₂) rocking vibration.', color: '#0f766e' },
+    ],
+  },
+  {
+    key: 'tween80',
+    label: 'Tween 80 (Polysorbate 80)',
+    smiles: 'CCCCCCCC/C=C\\CCCCCCCC(=O)OCCO',
+    mw: 1310,
+    formula: 'C64H124O26',
+    bands: [
+      { id: 'T1', wavenumber: 3485, rangeLabel: '3560–3320', group: 'PEG O–H', vibrationType: 'O–H stretch', intensity: 'br', depthPct: 46, widthCm: 120, behavior: 'Broad hydroxyl stretching from polyoxyethylene arms.', color: '#0284c7' },
+      { id: 'T2', wavenumber: 2924, rangeLabel: '2950–2850', group: 'Oleyl C–H', vibrationType: 'sp³ C–H stretch', intensity: 'vs', depthPct: 68, widthCm: 48, behavior: 'Strong methylene stretches of oleate surfactant tail.', color: '#475569' },
+      { id: 'T3', wavenumber: 1735, rangeLabel: '1750–1720', group: 'Ester C=O', vibrationType: 'Fatty ester C=O stretch', intensity: 's', depthPct: 62, widthCm: 24, behavior: 'Diagnostic ester carbonyl stretch of polysorbate.', color: '#e11d48' },
+      { id: 'T4', wavenumber: 1105, rangeLabel: '1135–1080', group: 'Ether C–O–C', vibrationType: 'Ethoxylate C–O–C stretch', intensity: 'vs', depthPct: 76, widthCm: 38, behavior: 'Strong polyoxyethylene ether backbone stretch.', color: '#2563eb' },
+    ],
+  },
+  {
+    key: 'lactose',
+    label: 'α-Lactose Monohydrate',
+    smiles: 'OCC1OC(OC2C(O)C(O)C(O)OC2CO)C(O)C(O)C1O',
+    mw: 360.31,
+    formula: 'C12H22O11·H2O',
+    bands: [
+      { id: 'L1', wavenumber: 3375, rangeLabel: '3560–3180', group: 'Sugar O–H / H₂O', vibrationType: 'O–H stretch', intensity: 'br', depthPct: 66, widthCm: 150, behavior: 'Broad intense hydroxyl + lattice water stretching region.', color: '#0284c7' },
+      { id: 'L2', wavenumber: 2900, rangeLabel: '2950–2850', group: 'Sugar C–H', vibrationType: 'sp³ C–H stretch', intensity: 'm', depthPct: 38, widthCm: 44, behavior: 'Disaccharide ring C–H stretching vibrations.', color: '#475569' },
+      { id: 'L3', wavenumber: 1652, rangeLabel: '1670–1635', group: 'Crystal H₂O', vibrationType: 'H–O–H bend', intensity: 'm', depthPct: 30, widthCm: 28, behavior: 'Diagnostic monohydrate lattice water bending peak.', color: '#0284c7' },
+      { id: 'L4', wavenumber: 1034, rangeLabel: '1120–990', group: 'Carbohydrate C–O', vibrationType: 'C–O / C–O–C stretch', intensity: 'vs', depthPct: 78, widthCm: 52, behavior: 'Dominant overlapping carbohydrate C–O stretching bands.', color: '#2563eb' },
+    ],
+  },
+  {
+    key: 'poloxamer188',
+    label: 'Poloxamer 188 (Pluronic F68)',
+    smiles: 'OCCOCC(C)O',
+    mw: 8400,
+    formula: 'PEO-PPO-PEO',
+    bands: [
+      { id: 'F1', wavenumber: 2888, rangeLabel: '2950–2840', group: 'PEO/PPO C–H', vibrationType: 'CH₂ / CH₃ stretch', intensity: 'vs', depthPct: 66, widthCm: 44, behavior: 'Strong methylene/methyl stretch of block copolymer.', color: '#475569' },
+      { id: 'F2', wavenumber: 1467, rangeLabel: '1480–1450', group: 'CH₂ scissoring', vibrationType: 'C–H bend', intensity: 'm', depthPct: 38, widthCm: 22, behavior: 'Characteristic crystalline PEO bending mode.', color: '#64748b' },
+      { id: 'F3', wavenumber: 1343, rangeLabel: '1360–1325', group: 'CH₂ wag', vibrationType: 'C–H wag', intensity: 's', depthPct: 44, widthCm: 20, behavior: 'Helical PEO chain wagging vibration.', color: '#64748b' },
+      { id: 'F4', wavenumber: 1110, rangeLabel: '1135–1085', group: 'Ether C–O–C', vibrationType: 'C–O–C stretch', intensity: 'vs', depthPct: 78, widthCm: 36, behavior: 'Dominant aliphatic ether stretch of poloxamer.', color: '#2563eb' },
+    ],
+  },
+];
+
+function resolveSingleComponent(
+  sampleName: string,
+  canonicalSmiles: string
+): { method: 'REFERENCE_ANCHOR' | 'SMILES_VIBRATIONAL_HEURISTIC'; matchedReference?: string; bands: FtirBandPrediction[] } {
+  const nameKey = sampleName.trim().toLowerCase();
+  const smilesKey = canonicalSmiles.trim().toLowerCase();
 
   const ref = REFERENCE_FTIR.find(
     (e) =>
       e.matches.some((m) => m.toLowerCase() === nameKey) ||
       (smilesKey.length > 4 && e.matches.some((m) => m.toLowerCase() === smilesKey))
   );
+  if (ref) {
+    return {
+      method: 'REFERENCE_ANCHOR',
+      matchedReference: ref.label,
+      bands: [...ref.bands].sort((a, b) => b.wavenumber - a.wavenumber),
+    };
+  }
 
-  const method = ref ? 'REFERENCE_ANCHOR' : 'SMILES_VIBRATIONAL_HEURISTIC';
-  const bands = ref
-    ? [...ref.bands].sort((a, b) => b.wavenumber - a.wavenumber)
-    : predictBandsFromSmiles(input.canonicalSmiles || input.sampleName);
+  const exc = EXCIPIENT_FTIR_PRESETS.find(
+    (e) => e.label.toLowerCase() === nameKey || e.key === nameKey
+  );
+  if (exc) {
+    return {
+      method: 'REFERENCE_ANCHOR',
+      matchedReference: exc.label,
+      bands: [...exc.bands].sort((a, b) => b.wavenumber - a.wavenumber),
+    };
+  }
 
-  const spectrum = buildFtirSpectrum(bands, input.yMode, 5);
+  return {
+    method: 'SMILES_VIBRATIONAL_HEURISTIC',
+    bands: predictBandsFromSmiles(canonicalSmiles || sampleName),
+  };
+}
+
+/**
+ * Redefined FTIR engine supporting both SINGLE samples and MULTI-SAMPLE MIXTURES
+ * via true Beer–Lambert absorbance-space linear superposition:
+ *   A_mix(ν̃) = Σ w_i · A_i(ν̃),   %T_mix(ν̃) = 100 · 10^(-A_mix(ν̃))
+ */
+export function runPredictiveFtir(input: FtirPredictiveInput): FtirPredictiveResult {
+  const activeComps: FtirMixtureComponent[] =
+    input.components && input.components.length > 0
+      ? input.components.filter((c) => c.enabled && c.ratio > 0 && (c.sampleName.trim() || c.canonicalSmiles.trim()))
+      : [];
+
+  // Single-sample legacy fallback when no mixture list is active
+  if (activeComps.length === 0) {
+    const single = resolveSingleComponent(input.sampleName, input.canonicalSmiles);
+    const spectrum = buildFtirSpectrum(single.bands, input.yMode, 5);
+    const taggedBands = single.bands.map((b) => ({
+      ...b,
+      sourceComponent: input.sampleName,
+      weightFractionPct: 100,
+    }));
+    return {
+      tag: 'ESTIMATED / SIMULATED',
+      method: single.method,
+      matchedReference: single.matchedReference,
+      isMixture: false,
+      bands: taggedBands,
+      spectrum,
+      componentSpectra: [
+        {
+          id: 'C1',
+          sampleName: input.sampleName,
+          color: MIXTURE_COLORS[0],
+          weightPct: 100,
+          method: single.method,
+          spectrum,
+        },
+      ],
+      overlapAlerts: [],
+      uncertaintyNote:
+        single.method === 'REFERENCE_ANCHOR'
+          ? `Literature IR anchor (${single.matchedReference}) — expect ±5–15 cm⁻¹ matrix/hydrogen-bonding shifts.`
+          : 'SMILES vibrational-group heuristic — expect ±15–40 cm⁻¹ shift; confirm with wet-lab ATR/KBr FTIR.',
+      summary: `Predicted ${taggedBands.length} characteristic vibrational band(s) from 4000 to 400 cm⁻¹ (${taggedBands.map((b) => b.group).slice(0, 5).join(', ')}${taggedBands.length > 5 ? '…' : ''}).`,
+    };
+  }
+
+  const totalRatio = activeComps.reduce((s, c) => s + Math.max(0.001, c.ratio), 0);
+  const componentSpectra: FtirComponentSpectrum[] = [];
+  const allBands: FtirBandPrediction[] = [];
+  const resolvedList: Array<{ comp: FtirMixtureComponent; weight: number; absPts: FtirPoint[] }> = [];
+
+  activeComps.forEach((comp, idx) => {
+    const weight = Math.max(0.001, comp.ratio) / totalRatio;
+    const weightPct = Number((weight * 100).toFixed(1));
+    const single = resolveSingleComponent(comp.sampleName, comp.canonicalSmiles);
+    const absPts = buildFtirSpectrum(single.bands, 'absorbance', 5);
+    const displayPts =
+      input.yMode === 'absorbance'
+        ? absPts.map((p) => ({ wn: p.wn, y: Number((p.y * weight).toFixed(3)) }))
+        : absPts.map((p) => ({ wn: p.wn, y: Number(Math.max(4, Math.min(99.5, 100 * Math.pow(10, -(p.y * weight)))).toFixed(3)) }));
+
+    componentSpectra.push({
+      id: comp.id,
+      sampleName: comp.sampleName,
+      color: comp.color || MIXTURE_COLORS[idx % MIXTURE_COLORS.length],
+      weightPct,
+      method: single.method,
+      spectrum: displayPts,
+    });
+    resolvedList.push({ comp, weight, absPts });
+
+    single.bands.forEach((b, bIdx) => {
+      allBands.push({
+        ...b,
+        id: `${comp.id}-${bIdx + 1}`,
+        depthPct: Math.max(5, Math.round(b.depthPct * (0.35 + 0.65 * weight))),
+        color: comp.color || MIXTURE_COLORS[idx % MIXTURE_COLORS.length],
+        sourceComponent: comp.sampleName,
+        weightFractionPct: weightPct,
+      });
+    });
+  });
+
+  // Exact Beer–Lambert linear superposition in Absorbance space
+  const refLen = resolvedList[0].absPts.length;
+  const spectrum: FtirPoint[] = [];
+  for (let i = 0; i < refLen; i++) {
+    const wn = resolvedList[0].absPts[i].wn;
+    let aMix = 0;
+    for (const item of resolvedList) {
+      aMix += item.weight * item.absPts[i].y;
+    }
+    const y =
+      input.yMode === 'absorbance'
+        ? Number(aMix.toFixed(3))
+        : Number(Math.max(4, Math.min(99.5, 100 * Math.pow(10, -aMix))).toFixed(3));
+    spectrum.push({ wn, y });
+  }
+
+  // Detect inter-component band overlaps (±30 cm^-1) for H-bonding / compatibility watching
+  const sortedBands = allBands.sort((a, b) => b.wavenumber - a.wavenumber);
+  const overlapAlerts: FtirOverlapAlert[] = [];
+  const seenKeys = new Set<string>();
+  for (let i = 0; i < sortedBands.length; i++) {
+    for (let j = i + 1; j < sortedBands.length; j++) {
+      const a = sortedBands[i];
+      const b = sortedBands[j];
+      if (a.sourceComponent === b.sourceComponent) continue;
+      if (Math.abs(a.wavenumber - b.wavenumber) <= 30) {
+        const avgWn = Math.round((a.wavenumber + b.wavenumber) / 2);
+        const bucket = Math.round(avgWn / 25);
+        const key = `${[a.sourceComponent, b.sourceComponent].sort().join('|')}:${bucket}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        overlapAlerts.push({
+          avgWavenumber: avgWn,
+          components: [a.sourceComponent || 'A', b.sourceComponent || 'B'],
+          groups: [a.group, b.group],
+          note: `Overlapping signals near ~${avgWn} cm⁻¹ — inspect experimentally for peak shift/broadening indicating H-bonding or solid-state interaction.`,
+        });
+      }
+    }
+  }
+
+  const isMixture = activeComps.length > 1;
+  const method: FtirPredictiveResult['method'] = isMixture
+    ? 'MIXTURE_SUPERPOSITION'
+    : componentSpectra[0].method;
+
+  const mixLabel = activeComps
+    .map((c, i) => `${c.sampleName} (${componentSpectra[i].weightPct}%)`)
+    .join(' + ');
+
   return {
     tag: 'ESTIMATED / SIMULATED',
     method,
-    matchedReference: ref?.label,
-    bands,
+    matchedReference: isMixture ? mixLabel : activeComps[0].sampleName,
+    isMixture,
+    bands: sortedBands,
     spectrum,
-    uncertaintyNote: ref
-      ? `Literature IR anchor (${ref.label}) — expect ±5–15 cm⁻¹ matrix/hydrogen-bonding shifts.`
-      : 'SMILES vibrational-group heuristic — expect ±15–40 cm⁻¹ shift; confirm with wet-lab ATR/KBr FTIR.',
-    summary: `Predicted ${bands.length} characteristic vibrational band(s) from 4000 to 400 cm⁻¹ (${bands.map((b) => b.group).slice(0, 5).join(', ')}${bands.length > 5 ? '…' : ''}).`,
+    componentSpectra,
+    overlapAlerts: overlapAlerts.slice(0, 8),
+    uncertaintyNote: isMixture
+      ? 'Beer–Lambert linear absorbance superposition assumes NO chemical reaction or H-bonding shift. Any Δν shift observed in wet-lab FTIR vs. this ideal mixture signals drug–excipient interaction!'
+      : componentSpectra[0].method === 'REFERENCE_ANCHOR'
+        ? `Literature IR anchor (${activeComps[0].sampleName}) — expect ±5–15 cm⁻¹ matrix shifts.`
+        : 'SMILES vibrational-group heuristic — expect ±15–40 cm⁻¹ shift; confirm with wet-lab ATR/KBr FTIR.',
+    summary: isMixture
+      ? `Ideal mixture spectrum (${mixLabel}) combining ${sortedBands.length} total vibrational band(s)${overlapAlerts.length ? ` with ${overlapAlerts.length} potential band-overlap region(s)` : ''}.`
+      : `Predicted ${sortedBands.length} characteristic vibrational band(s) for ${activeComps[0].sampleName}.`,
   };
 }
 
