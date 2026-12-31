@@ -36,8 +36,8 @@ import { Module14DisintegRxWorkbench } from './modules/m14-disintegrx/Module14Di
 import { Module15BridgeWorkbench } from './modules/m15-bridge/Module15BridgeWorkbench';
 import { Module16DissolutionWorkbench } from './modules/m16-dissolution/Module16DissolutionWorkbench';
 import { Module17ChartsWorkbench } from './modules/m17-charts/Module17ChartsWorkbench';
+import { Module18TablesWorkbench } from './modules/m18-tables/Module18TablesWorkbench';
 import {
-  Module18TablesBuilder,
   Module19QuotesNotes,
 } from './modules/Modules15to19';
 
@@ -333,7 +333,7 @@ export function App() {
       case 15: return <Module15BridgeWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 16: return <Module16DissolutionWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 17: return <Module17ChartsWorkbench ledger={ledger} updateLedger={updateLedger} />;
-      case 18: return <Module18TablesBuilder ledger={ledger} updateLedger={updateLedger} />;
+      case 18: return <Module18TablesWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 19: return <Module19QuotesNotes ledger={ledger} updateLedger={updateLedger} />;
       default: return null;
     }

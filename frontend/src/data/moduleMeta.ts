@@ -174,12 +174,12 @@ export const MODULES_META: ModuleMeta[] = [
   },
   {
     id: 18,
-    shortTitle: 'Tables & Graph Builder',
-    title: '18. Tables & Multi-Style Graph Builder',
+    shortTitle: 'Tables & Graphs',
+    title: '18. Publication Tables & Quick Graph Builder',
     phase: 'Reporting',
-    formulaTitle: 'Synced Publication Tables & SVG/PNG Export',
-    formulaLatex: '\\text{Export: CSV / JSON / Word-HTML / SVG / PNG}',
-    guideline: 'Generate clean publication tables and downloadable SVG/PNG figures directly from the active Experiment_ID ledger.',
+    formulaTitle: 'Booktabs / LaTeX / Word / CSV & Quick Graph',
+    formulaLatex: '\\text{Export: CSV / Word (.doc) / LaTeX / Markdown / JSON / SVG}',
+    guideline: 'Live-synced from M1–M17 + custom CSV. Format 3-line booktabs/grid/striped tables with Mean±SD rows, sorting, column toggles, provenance hashes, and quick bar/line graphs.',
     computeBadge: 'Deterministic',
   },
   {

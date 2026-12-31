@@ -555,6 +555,7 @@ export interface ExperimentLedger {
   m17: OriginChartConfig;
   module17_assessment?: import('./module17').Module17Assessment;
   m18: { selectedTable: 'solubility' | 'compatibility' | 'dissolution' | 'kinetics'; caption: string };
+  module18_assessment?: import('./module18').Module18Assessment;
   m19: QuoteNote[];
 }
 
