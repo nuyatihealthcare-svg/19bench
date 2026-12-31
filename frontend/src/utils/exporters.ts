@@ -36,6 +36,7 @@ import {
   runPredictiveDsc,
   searchDscLibrary,
 } from '../modules/m12-dsc/dscEngine';
+import { runModule13Pipeline } from '../modules/m13-particle/particleEngine';
 
 export function downloadBlob(content: string | Blob, filename: string, mimeType: string) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
@@ -2119,6 +2120,53 @@ function buildAcademicExperimentHTML(
           })()
         : dscPeaks.length > 0
         ? `<p>DSC thermal profiling identified <strong>${dscPeaks.length}</strong> endothermic transition peak(s) at ${dscPeaks.map((p) => `${p.x} &deg;C`).join(', ')}.</p>`
+        : ''
+    }
+
+    ${
+      ledger.module13_assessment
+        ? (() => {
+            const m13 = ledger.module13_assessment!;
+            const res = runModule13Pipeline(m13, 'MAIN');
+            const W = 680;
+            const H = 165;
+            const pL = 52;
+            const pR = 16;
+            const pT = 22;
+            const pB = 28;
+            const pw = W - pL - pR;
+            const ph = H - pT - pB;
+            const peak = Math.max(1e-6, ...res.pbmVolume, ...res.pbmIntensity);
+            const xF = (nm: number) => pL + (Math.max(0, Math.min(6, Math.log10(Math.max(1, nm)))) / 6) * pw;
+            const yF = (v: number) => pT + ph - (v / (peak * 1.12)) * ph;
+            const vPath = res.pbmVolume.map((v, i) => `${i === 0 ? 'M' : 'L'}${xF(res.spineCentersNm[i]).toFixed(1)},${yF(v).toFixed(1)}`).join(' ');
+            const iPath = res.pbmIntensity.map((v, i) => `${i === 0 ? 'M' : 'L'}${xF(res.spineCentersNm[i]).toFixed(1)},${yF(v).toFixed(1)}`).join(' ');
+            const rows = [
+              { n: 'PBM Number (q₀)', m: res.pbmMetricsNum },
+              { n: 'PBM Volume (q₃)', m: res.pbmMetricsVol },
+              { n: 'PBM Intensity (Mie)', m: res.pbmMetricsInt },
+              ...(res.ldMetrics ? [{ n: 'Laser Diffraction (Vol)', m: res.ldMetrics }] : []),
+            ]
+              .map(
+                (r) =>
+                  `<tr><td><strong>${esc(r.n)}</strong></td><td>${r.m.d10Nm}</td><td><strong>${r.m.d50Nm}</strong></td><td>${r.m.d90Nm}</td><td>${r.m.span}</td><td>${r.m.d32Nm}</td><td>${r.m.pdi}</td></tr>`
+              )
+              .join('');
+            return `<h3>4E. Module 13 &mdash; Particle Size, Morphology &amp; Particulate CQAs</h3>
+              <p>${esc(res.summary)} Gates: <code>${esc(res.activeGates.join(', '))}</code>. Stokes settling (D50): <strong>${res.couplings.stokesD50UmS} &mu;m/s</strong>; Carr's Index: <strong>${res.couplings.carrIndex}%</strong> (${esc(res.couplings.flowabilityGrade)}).</p>
+              <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;border:1px solid #cbd5e1;background:#ffffff;margin:6px 0;">
+                <rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>
+                <text x="${pL}" y="14" font-size="10" font-weight="700" fill="#0f172a">Canonical Log-Spine PSD (${esc(res.provenanceHash)} &middot; ${esc(res.primaryGate)})</text>
+                <rect x="${pL}" y="${pT}" width="${pw}" height="${ph}" fill="none" stroke="#cbd5e1"/>
+                <path d="${vPath}" fill="none" stroke="#0f172a" stroke-width="1.8"/>
+                <path d="${iPath}" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="4,2"/>
+                <text x="${pL + pw / 2}" y="${H - 6}" text-anchor="middle" font-size="9" fill="#0f172a">Log Diameter (1 nm &rarr; 1 mm)</text>
+              </svg>
+              <table>
+                <thead><tr><th>Basis / Source</th><th>D10 (nm)</th><th>D50 (nm)</th><th>D90 (nm)</th><th>Span</th><th>D[3,2] (nm)</th><th>PDI</th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>`;
+          })()
         : ''
     }
 

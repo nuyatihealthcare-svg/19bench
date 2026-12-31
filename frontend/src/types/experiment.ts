@@ -545,6 +545,7 @@ export interface ExperimentLedger {
   m12: { fileName: string; points: SpectrumPoint[]; sampleMassMg: number };
   module12_assessment?: import('./module12').Module12Assessment;
   m13: ParticleSizeData;
+  module13_assessment?: import('./module13').Module13Assessment;
   m14: DissolutionData;
   m15: DisintegrationSimData;
   m16: DissolutionSimData;

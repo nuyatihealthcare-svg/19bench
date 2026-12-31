@@ -31,8 +31,8 @@ import { Module9UvVisWorkbench } from './modules/m09-uvvis/Module9UvVisWorkbench
 import { Module10NmrWorkbench } from './modules/m10-nmr/Module10NmrWorkbench';
 import { Module11FtirWorkbench } from './modules/m11-ftir/Module11FtirWorkbench';
 import { Module12DscWorkbench } from './modules/m12-dsc/Module12DscWorkbench';
+import { Module13ParticleWorkbench } from './modules/m13-particle/Module13ParticleWorkbench';
 import {
-  Module13ParticleSize,
   Module14Dissolution,
 } from './modules/Modules8to14';
 import {
@@ -330,7 +330,7 @@ export function App() {
       case 10: return <Module10NmrWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 11: return <Module11FtirWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 12: return <Module12DscWorkbench ledger={ledger} updateLedger={updateLedger} />;
-      case 13: return <Module13ParticleSize ledger={ledger} updateLedger={updateLedger} />;
+      case 13: return <Module13ParticleWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 14: return <Module14Dissolution ledger={ledger} updateLedger={updateLedger} />;
       case 15: return <Module15DisintegrationSim ledger={ledger} updateLedger={updateLedger} />;
       case 16: return <Module16DissolutionSim ledger={ledger} updateLedger={updateLedger} />;
