@@ -38,6 +38,8 @@ import {
 } from '../modules/m12-dsc/dscEngine';
 import { runModule13Pipeline } from '../modules/m13-particle/particleEngine';
 import { calculateDisintegrationMetrics } from '../modules/m14-disintegrx/disintegrxEngine';
+import { runM15BridgeSimulation } from '../modules/m15-bridge/bridgeEngine';
+import { analyzeModule16Dissolution } from '../modules/m16-dissolution/dissolutionEngine';
 
 export function downloadBlob(content: string | Blob, filename: string, mimeType: string) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
@@ -2188,6 +2190,33 @@ function buildAcademicExperimentHTML(
                   <tr><td>Pore Stability / Porosity</td><td>${res.poreStabilityIndex} / ${m14.formulation.porosity}%</td><td>Particle D50 = ${m14.formulation.particleSize} &mu;m</td></tr>
                   <tr><td>Superdisintegrant / Aging Drift</td><td>${res.superdisintegrantPct}% / +${res.agingDrift} s</td><td>${esc(res.conclusion)}</td></tr>
                 </tbody>
+              </table>`;
+          })()
+        : ''
+    }
+
+    ${
+      ledger.module15_assessment
+        ? (() => {
+            const m15 = runM15BridgeSimulation(ledger.module15_assessment!.params);
+            return `<h3>4G. Module 15 &mdash; Disintegration &rarr; Dissolution Bridge</h3>
+              <p>${esc(m15.summary)} Gates: <code>${esc(m15.activeGates.join(', '))}</code> &middot; Hash: <code>${esc(m15.provenanceHash)}</code>.</p>`;
+          })()
+        : ''
+    }
+    ${
+      ledger.module16_assessment
+        ? (() => {
+            const m16 = analyzeModule16Dissolution(ledger.module16_assessment!);
+            const rows = [...m16.models]
+              .sort((x, y) => y.r2 - x.r2)
+              .map((m) => `<tr><td><strong>${esc(m.name)}</strong></td><td>${m.r2.toFixed(4)}</td><td>${m.rmse.toFixed(2)}</td><td>${esc(m.paramLabel)}</td><td>${esc(m.mechanism)}</td></tr>`)
+              .join('');
+            return `<h3>4H. Module 16 &mdash; Dissolution Kinetics &amp; FDA f<sub>1</sub>/f<sub>2</sub></h3>
+              <p>${esc(m16.summary)} DE<sub>test</sub>=${m16.deTestPct}%, MDT=${m16.mdtTestMin} min. Hash: <code>${esc(m16.provenanceHash)}</code>.</p>
+              <table>
+                <thead><tr><th>Model</th><th>R&sup2;</th><th>RMSE</th><th>Parameters</th><th>Mechanism</th></tr></thead>
+                <tbody>${rows}</tbody>
               </table>`;
           })()
         : ''

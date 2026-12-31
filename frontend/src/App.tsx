@@ -33,9 +33,9 @@ import { Module11FtirWorkbench } from './modules/m11-ftir/Module11FtirWorkbench'
 import { Module12DscWorkbench } from './modules/m12-dsc/Module12DscWorkbench';
 import { Module13ParticleWorkbench } from './modules/m13-particle/Module13ParticleWorkbench';
 import { Module14DisintegRxWorkbench } from './modules/m14-disintegrx/Module14DisintegRxWorkbench';
+import { Module15BridgeWorkbench } from './modules/m15-bridge/Module15BridgeWorkbench';
+import { Module16DissolutionWorkbench } from './modules/m16-dissolution/Module16DissolutionWorkbench';
 import {
-  Module15DisintegrationSim,
-  Module16DissolutionSim,
   Module17OriginChart,
   Module18TablesBuilder,
   Module19QuotesNotes,
@@ -330,8 +330,8 @@ export function App() {
       case 12: return <Module12DscWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 13: return <Module13ParticleWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 14: return <Module14DisintegRxWorkbench ledger={ledger} updateLedger={updateLedger} />;
-      case 15: return <Module15DisintegrationSim ledger={ledger} updateLedger={updateLedger} />;
-      case 16: return <Module16DissolutionSim ledger={ledger} updateLedger={updateLedger} />;
+      case 15: return <Module15BridgeWorkbench ledger={ledger} updateLedger={updateLedger} />;
+      case 16: return <Module16DissolutionWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 17: return <Module17OriginChart ledger={ledger} updateLedger={updateLedger} />;
       case 18: return <Module18TablesBuilder ledger={ledger} updateLedger={updateLedger} />;
       case 19: return <Module19QuotesNotes ledger={ledger} updateLedger={updateLedger} />;

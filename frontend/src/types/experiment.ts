@@ -549,7 +549,9 @@ export interface ExperimentLedger {
   m14: DissolutionData;
   module14_assessment?: import('./module14').Module14Assessment;
   m15: DisintegrationSimData;
+  module15_assessment?: import('./module15').Module15Assessment;
   m16: DissolutionSimData;
+  module16_assessment?: import('./module16').Module16Assessment;
   m17: OriginChartConfig;
   m18: { selectedTable: 'solubility' | 'compatibility' | 'dissolution' | 'kinetics'; caption: string };
   m19: QuoteNote[];

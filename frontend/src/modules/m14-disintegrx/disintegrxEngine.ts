@@ -144,7 +144,9 @@ export function calculateDisintegrationMetrics(
       dtCalc += coatingThickness * 0.8;
     } else if (formulation.dosageForm === 'enteric-coated') {
       if (formulation.bufferType === '0.1N HCl (Acid Stage)') {
-        dtCalc = 7200; // Intact for 2 hours in Acid Stage
+        // Coating-thickness & defect breach kinetics: <25 µm breaches prematurely; >=45 µm holds 2h (7200 s)
+        const thick = coatingThickness > 0 ? coatingThickness : 55;
+        dtCalc = thick >= 45 ? 7200 : Math.max(180, Math.round(7200 * Math.pow(thick / 45, 2.2)));
       } else {
         dtCalc += coatingThickness * 2.5;
       }
