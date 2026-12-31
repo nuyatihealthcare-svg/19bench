@@ -104,12 +104,12 @@ export const MODULES_META: ModuleMeta[] = [
   },
   {
     id: 11,
-    shortTitle: 'FTIR Analyzer',
-    title: '11. FTIR Graph Analyzer',
+    shortTitle: 'FTIR & Vision-ML',
+    title: '11. FTIR Predictor, CSV & Image Analyzer',
     phase: 'Analytical',
-    formulaTitle: 'Baseline Correction & Peak Prominence',
-    formulaLatex: '\\text{Prominence} = |T_{baseline} - T_{peak}|',
-    guideline: 'Upload CSV/TXT wavenumber vs. %Transmittance (or Absorbance) spectra to detect major peaks and match probable functional groups.',
+    formulaTitle: "Hooke's Law & Beer–Lambert FTIR",
+    formulaLatex: '\\tilde{\\nu} = \\frac{1}{2\\pi c}\\sqrt{\\frac{k}{\\mu}}, \\quad A = \\log_{10}\\left(\\frac{100}{\\%T}\\right)',
+    guideline: 'Predict 4000–400 cm⁻¹ IR spectra from name/SMILES/M2 ligand, upload wet-lab CSVs, or digitize FTIR plot images with 1-to-1 functional-group matching.',
     computeBadge: 'Deterministic',
   },
   {

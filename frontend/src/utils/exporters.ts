@@ -25,6 +25,11 @@ import {
   getNmrSolvent,
   runPredictiveNmr,
 } from '../modules/m10-nmr/nmrEngine';
+import {
+  compareFtirBands,
+  detectFtirPeaks,
+  runPredictiveFtir,
+} from '../modules/m11-ftir/ftirEngine';
 
 export function downloadBlob(content: string | Blob, filename: string, mimeType: string) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
@@ -2011,9 +2016,44 @@ function buildAcademicExperimentHTML(
         : ''
     }
     ${
-      ftirPeaks.length > 0
-        ? `<p>FTIR spectral inspection detected <strong>${ftirPeaks.length}</strong> prominent transmittance minima at ${ftirPeaks.slice(0, 6).map((p) => `${p.x} cm<sup>&minus;1</sup>`).join(', ')} (functional-group assignments are heuristic and should be confirmed against pharmacopeial reference spectra).</p>`
-        : ''
+      ledger.module11_assessment
+        ? (() => {
+            const m11 = ledger.module11_assessment!;
+            const pred = runPredictiveFtir(m11.predictive);
+            const activePts = m11.csvPoints.length ? m11.csvPoints : pred.spectrum;
+            const yMode = m11.csvPoints.length ? m11.csvYMode : m11.predictive.yMode;
+            const det = detectFtirPeaks(activePts, yMode, m11.minProminence);
+            const cmp = compareFtirBands(pred.bands, det, 45);
+            const fl = 46, ft = 22, fw = 418, fh = 152, fb = ft + fh;
+            const fx = (wn: number) => fl + ((4000 - Math.min(4000, Math.max(400, wn))) / 3600) * fw;
+            const fMaxY = yMode === 'transmittance' ? 105 : Math.max(0.5, Math.max(...activePts.map((p) => p.y), 1) * 1.15);
+            const fy = (y: number) => fb - (Math.min(fMaxY, Math.max(0, y)) / fMaxY) * fh;
+            const fPath = [...activePts].sort((a, b) => b.wn - a.wn).map((p, i) => `${i === 0 ? 'M' : 'L'} ${fx(p.wn).toFixed(1)} ${fy(p.y).toFixed(1)}`).join(' ');
+            const ftirSvg = `<svg viewBox="0 0 480 206" style="width:100%;max-width:640px;height:auto;border:1px solid #cbd5e1;border-radius:6px;background:#fff;margin:8px 0;">
+              <rect x="0" y="0" width="480" height="206" fill="#FFFFFF"/>
+              <text x="255" y="15" text-anchor="middle" font-size="10" font-weight="bold" fill="#0F172A">${esc(m11.predictive.sampleName)} — FTIR Spectrum (4000–400 cm⁻¹)</text>
+              ${pred.bands.slice(0, 12).map((b) => `<rect x="${(fx(b.wavenumber) - 4).toFixed(1)}" y="${ft}" width="8" height="${fh}" fill="${b.color}" opacity="0.12"/>`).join('')}
+              <rect x="${fl}" y="${ft}" width="${fw}" height="${fh}" fill="none" stroke="#0F172A" stroke-width="1.1"/>
+              ${[4000, 3500, 3000, 2500, 2000, 1500, 1000, 500].map((xt) => `<text x="${fx(xt).toFixed(1)}" y="${fb + 12}" text-anchor="middle" font-size="8" fill="#0F172A">${xt}</text>`).join('')}
+              <path d="${fPath}" fill="none" stroke="#047857" stroke-width="1.5"/>
+              <text x="${fl + fw / 2}" y="198" text-anchor="middle" font-size="9" font-weight="bold" fill="#0F172A">Wavenumber (cm⁻¹)</text>
+              <text transform="translate(14 ${ft + fh / 2}) rotate(-90)" text-anchor="middle" font-size="9" font-weight="bold" fill="#0F172A">${yMode === 'transmittance' ? '%T' : 'Abs'}</text>
+            </svg>`;
+            const bandRows = pred.bands
+              .map(
+                (b) =>
+                  `<tr><td style="text-align:right;"><strong>${b.wavenumber}</strong></td><td>${esc(b.intensity)}</td><td>${esc(b.group)}</td><td>${esc(b.vibrationType)}</td><td>${esc(b.behavior)}</td></tr>`
+              )
+              .join('');
+            return `<div class="m2-subhead">4C. Module 11 &mdash; FTIR Vibrational Spectroscopy &amp; Functional-Group Analysis</div>
+              <p><strong>Predictive FTIR [ESTIMATED / SIMULATED]:</strong> ${esc(pred.summary)} (${esc(pred.method)}). ${esc(pred.uncertaintyNote)}</p>
+              <p><strong>Measured / Match Assessment:</strong> ${esc(cmp.summary)}${m11.imagePoints.length ? ` Vision-ML image digitization extracted <strong>${m11.imagePoints.length}</strong> curve points from <em>${esc(m11.imageConfig?.fileName || 'uploaded image')}</em>.` : ''}</p>
+              ${ftirSvg}
+              <table><thead><tr><th>cm<sup>&minus;1</sup></th><th>Int.</th><th>Functional Group</th><th>Vibration</th><th>Behavior</th></tr></thead><tbody>${bandRows}</tbody></table>`;
+          })()
+        : ftirPeaks.length > 0
+          ? `<p>FTIR spectral inspection detected <strong>${ftirPeaks.length}</strong> prominent transmittance minima at ${ftirPeaks.slice(0, 6).map((p) => `${p.x} cm<sup>&minus;1</sup>`).join(', ')} (functional-group assignments are heuristic and should be confirmed against pharmacopeial reference spectra).</p>`
+          : ''
     }
     ${
       dscPeaks.length > 0
