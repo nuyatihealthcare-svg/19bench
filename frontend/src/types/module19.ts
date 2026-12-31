@@ -1,6 +1,6 @@
 export type M19UiTheme = 'paper' | 'dark' | 'contrast';
 
-export type M19Tab = 'snippets' | 'viva' | 'notes' | 'export';
+export type M19Tab = 'snippets' | 'proposal' | 'viva' | 'notes' | 'export';
 
 export type M19SnippetSection = 'abstract' | 'methods' | 'results' | 'limitations';
 
@@ -10,6 +10,13 @@ export interface M19Snippet {
   subtitle: string;
   body: string;
   gateTag: string;
+}
+
+export interface M19ProposalSection {
+  id: string;
+  title: string;
+  subtitle: string;
+  defaultBody: string;
 }
 
 export interface M19VivaItem {
@@ -34,6 +41,9 @@ export interface Module19Assessment {
   uiTheme: M19UiTheme;
   pinnedNoteIds: string[];
   vivaAnswers: Record<string, string>;
+  proposalOverrides?: Record<string, string>;
+  proposalDurationWeeks?: number;
+  proposalBudgetNote?: string;
   authorName: string;
   institution: string;
   targetJournal: string;

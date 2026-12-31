@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Circle,
+  ClipboardList,
   Copy,
   Download,
   Edit3,
@@ -10,6 +11,7 @@ import {
   GraduationCap,
   Palette,
   Plus,
+  Presentation,
   Search,
   ShieldCheck,
   Sparkles,
@@ -22,9 +24,13 @@ import {
   buildDossierLatex,
   buildDossierMarkdown,
   buildDossierWordHtml,
+  buildProposalMarkdown,
+  buildProposalWordHtml,
   computeM19MasterHash,
   computeM19Readiness,
   createInitialModule19Assessment,
+  exportDossierToPptx,
+  generateM19ProposalSections,
   generateM19Snippets,
   generateM19VivaQuestions,
 } from './dossierEngine';
@@ -61,9 +67,17 @@ export const Module19DossierWorkbench: React.FC<Props> = ({ ledger, updateLedger
 
   const notes = ledger.m19 || [];
   const snippets = useMemo(() => generateM19Snippets(ledger), [ledger]);
+  const proposal = useMemo(() => generateM19ProposalSections(ledger, assessment), [ledger, assessment]);
   const viva = useMemo(() => generateM19VivaQuestions(ledger), [ledger]);
   const readiness = useMemo(() => computeM19Readiness(ledger), [ledger]);
   const masterHash = useMemo(() => computeM19MasterHash(ledger, notes), [ledger, notes]);
+
+  const handleExportPptx = () => {
+    flash('Generating 8-slide PowerPoint (.pptx)...');
+    void exportDossierToPptx(ledger, assessment, snippets, proposal, viva, readiness, masterHash)
+      .then(() => flash('Downloaded 8-slide PowerPoint deck (.pptx)!'))
+      .catch((err) => flash(`PPTX export failed: ${err instanceof Error ? err.message : 'unknown error'}`));
+  };
 
   const readyCount = readiness.filter((r) => r.populated).length;
   const readyPct = Math.round((readyCount / readiness.length) * 100);
@@ -161,6 +175,12 @@ export const Module19DossierWorkbench: React.FC<Props> = ({ ledger, updateLedger
             ))}
           </div>
           <button
+            onClick={handleExportPptx}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700"
+          >
+            <Presentation className="w-3.5 h-3.5" /> Export PPT (.pptx)
+          </button>
+          <button
             onClick={() => {
               const html = buildDossierWordHtml(ledger, assessment, snippets, viva, readiness, masterHash);
               downloadBlob(new Blob([html], { type: 'application/msword' }), `${ledger.experiment_id}_final_dossier.doc`);
@@ -168,7 +188,7 @@ export const Module19DossierWorkbench: React.FC<Props> = ({ ledger, updateLedger
             }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700"
           >
-            <Download className="w-3.5 h-3.5" /> Export Dossier (.doc)
+            <Download className="w-3.5 h-3.5" /> Dossier (.doc)
           </button>
         </div>
       </div>
@@ -183,6 +203,7 @@ export const Module19DossierWorkbench: React.FC<Props> = ({ ledger, updateLedger
       <div className="flex flex-wrap gap-2">
         {[
           { id: 'snippets', label: 'Manuscript Snippets', icon: Sparkles },
+          { id: 'proposal', label: 'Proposal Draft', icon: ClipboardList },
           { id: 'viva', label: `Viva & Reviewer Q&A (${viva.length})`, icon: GraduationCap },
           { id: 'notes', label: `Notes & Audit Trail (${notes.length})`, icon: Edit3 },
           { id: 'export', label: `Readiness (${readyCount}/19) & Export`, icon: ShieldCheck },
@@ -234,6 +255,103 @@ export const Module19DossierWorkbench: React.FC<Props> = ({ ledger, updateLedger
               <p className="text-xs leading-relaxed m17-subcard p-3 rounded-lg border">{s.body}</p>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* TAB: PROJECT PROPOSAL DRAFT */}
+      {assessment.activeTab === 'proposal' && (
+        <div className="space-y-4">
+          <div className="m17-card rounded-xl border p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-1.5 font-semibold">
+                <span className="m17-muted">Timeline (Weeks):</span>
+                <input
+                  type="number"
+                  min={4}
+                  max={156}
+                  className="w-16 px-2 py-1 border rounded text-xs"
+                  value={assessment.proposalDurationWeeks ?? 24}
+                  onChange={(e) => commit({ ...assessment, proposalDurationWeeks: Math.max(4, Number(e.target.value) || 24) })}
+                />
+              </label>
+              <label className="inline-flex items-center gap-1.5 font-semibold flex-1 min-w-[240px]">
+                <span className="m17-muted">Budget / Resources:</span>
+                <input
+                  className="flex-1 px-2 py-1 border rounded text-xs"
+                  value={assessment.proposalBudgetNote ?? ''}
+                  onChange={(e) => commit({ ...assessment, proposalBudgetNote: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                onClick={() => {
+                  const html = buildProposalWordHtml(ledger, assessment, proposal, masterHash);
+                  downloadBlob(new Blob([html], { type: 'application/msword' }), `${ledger.experiment_id}_project_proposal.doc`);
+                  flash('Downloaded Project Proposal (.doc)!');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-sky-600 text-white font-semibold"
+              >
+                <FileText className="w-3.5 h-3.5" /> Proposal (.doc)
+              </button>
+              <button
+                onClick={() => {
+                  const md = buildProposalMarkdown(ledger, assessment, proposal, masterHash);
+                  downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), `${ledger.experiment_id}_project_proposal.md`);
+                  flash('Downloaded Project Proposal (.md)!');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-slate-800 font-semibold"
+              >
+                <Download className="w-3.5 h-3.5" /> Markdown (.md)
+              </button>
+              <button
+                onClick={handleExportPptx}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-amber-600 text-white font-semibold"
+              >
+                <Presentation className="w-3.5 h-3.5" /> Export PPT (.pptx)
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {proposal.map((sec) => {
+              const val = assessment.proposalOverrides?.[sec.id] ?? sec.defaultBody;
+              return (
+                <div key={sec.id} className="m17-card rounded-xl border p-4 space-y-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold">{sec.title}</h3>
+                      <p className="text-[11px] m17-muted">{sec.subtitle}</p>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => { navigator.clipboard?.writeText(val); flash(`Copied ${sec.title}.`); }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold"
+                      >
+                        <Copy className="w-3 h-3" /> Copy
+                      </button>
+                      <button
+                        onClick={() => addNote(`[${sec.title}] ${val}`, 'Manuscript', 19)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold"
+                      >
+                        <Plus className="w-3 h-3" /> Save Note
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    className="w-full h-28 p-2.5 border rounded text-xs leading-relaxed"
+                    value={val}
+                    onChange={(e) =>
+                      commit({
+                        ...assessment,
+                        proposalOverrides: { ...(assessment.proposalOverrides || {}), [sec.id]: e.target.value },
+                      })
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -416,6 +534,12 @@ export const Module19DossierWorkbench: React.FC<Props> = ({ ledger, updateLedger
               <h3 className="text-sm font-bold">Final Dossier Exports</h3>
               <p className="text-[11px] font-mono m17-muted">Master Hash: {masterHash}</p>
               <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={handleExportPptx}
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
+                >
+                  <Presentation className="w-3.5 h-3.5" /> PowerPoint Deck (.pptx · 8 Slides)
+                </button>
                 <button
                   onClick={() => {
                     const html = buildDossierWordHtml(ledger, assessment, snippets, viva, readiness, masterHash);

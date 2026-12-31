@@ -1,6 +1,7 @@
 import type { ExperimentLedger, QuoteNote } from '../../types/experiment';
 import type {
   M19ModuleReadiness,
+  M19ProposalSection,
   M19Snippet,
   M19VivaItem,
   Module19Assessment,
@@ -43,6 +44,9 @@ export function createInitialModule19Assessment(): Module19Assessment {
     uiTheme: 'paper',
     pinnedNoteIds: [],
     vivaAnswers: {},
+    proposalOverrides: {},
+    proposalDurationWeeks: 24,
+    proposalBudgetNote: 'Standard academic/R&D formulation consumables, HPLC/UV-Vis solvents, USP dissolution media, and analytical standards.',
     authorName: '',
     institution: '',
     targetJournal: 'International Journal of Pharmaceutics / Pharmaceutics',
@@ -327,4 +331,301 @@ ${viva.map((v) => `<div class="qa"><b>Q (${escH(v.topic)}):</b> ${escH(v.questio
 <h2>Quotes &amp; Audit Notes (${notes.length})</h2>
 ${notes.length ? `<ul>${notes.map((n) => `<li style="font-size:11.5px;"><b>[${escH(n.category)} · Step ${n.stepId}]</b> ${escH(n.text)} <i>(${escH(n.timestamp.slice(0, 10))})</i></li>`).join('')}</ul>` : '<p style="font-size:12px;color:#64748B;">No notes recorded yet.</p>'}
 </body></html>`;
+}
+
+// ---------------------------------------------------------------------------
+// Project Proposal Draft Generator & Exporters
+// ---------------------------------------------------------------------------
+export function generateM19ProposalSections(
+  ledger: ExperimentLedger,
+  assessment: Module19Assessment
+): M19ProposalSection[] {
+  const name = ledger.molecule_name?.trim() || 'Curcumin';
+  const expId = ledger.experiment_id || 'EXP-LOCAL';
+  const m14 = ledger.module14_assessment ?? createInitialModule14Assessment(ledger);
+  const m14Res = calculateDisintegrationMetrics(m14.formulation);
+  const m15 = ledger.module15_assessment ?? createInitialModule15Assessment(ledger);
+  const m15Res = runM15BridgeSimulation(m15.params);
+  const m16 = ledger.module16_assessment ?? createInitialModule16Assessment(ledger);
+  const m16Res = analyzeModule16Dissolution(m16);
+  const weeks = Math.max(4, assessment.proposalDurationWeeks || 24);
+  const q = Math.max(1, Math.round(weeks / 4));
+
+  return [
+    {
+      id: 'title_rationale',
+      title: '1. Project Title & Scientific Rationale',
+      subtitle: 'Executive framing for thesis synopsis, ethics, or grant submission',
+      defaultBody:
+        `Proposed Title: Rational Formulation Optimization, Analytical Characterization, and Dissolution-Bridge Evaluation of ${name} (${m14.formulation.dosageForm} Platform; Study Ref: ${expId}).\n\n` +
+        `Rationale: Poor aqueous solubility, variable disintegration, or suboptimal release kinetics frequently limit the translational performance of ${name}. ` +
+        `Integrating in-silico triage (19Bench Modules 1–16) with targeted wet-lab verification streamlines excipient screening, reduces experimental waste, and establishes an auditable Quality-by-Design (QbD) foundation.`,
+    },
+    {
+      id: 'problem_gap',
+      title: '2. Problem Statement & Gap Analysis',
+      subtitle: 'Ground problem driving this research',
+      defaultBody:
+        ledger.m1?.problemStatement?.trim()
+          ? `${ledger.m1.problemStatement.trim()}\n\nPreliminary screening indicates effective solubility Cs,eff = ${m15Res.effectiveSolubilityMgMl} mg/mL (sink ratio ${m15Res.sinkRatio}×, ${m15Res.sinkPass ? 'PASS' : 'LIMITED'}), predicted DT = ${m14Res.predictedDT} s, and f₂ = ${m16Res.f2.toFixed(2)} (${m16Res.similarityVerdict}).`
+          : `Existing conventional formulations of ${name} face dissolution-rate or formulation-stability constraints. Preliminary 19Bench modeling projects Cs,eff = ${m15Res.effectiveSolubilityMgMl} mg/mL (sink ratio ${m15Res.sinkRatio}×), predicted DT = ${m14Res.predictedDT} s, and dissolution similarity f₂ = ${m16Res.f2.toFixed(2)} (${m16Res.similarityVerdict}), highlighting clear scope for systematic optimization.`,
+    },
+    {
+      id: 'aim_objectives',
+      title: '3. Aim & Specific Objectives',
+      subtitle: 'Measurable scientific deliverables',
+      defaultBody:
+        `Aim: To design, characterize, and validate an optimized ${m14.formulation.dosageForm} formulation of ${name} with reproducible disintegration, dissolution, and stability attributes.\n` +
+        `• Objective 1: Complete molecular identity, solubility, compatibility, and pre-formulation screening (Modules 2–6).\n` +
+        `• Objective 2: Optimize critical formulation parameters using Design of Experiments (DoE) and/or nanocarrier engineering (Modules 7–8).\n` +
+        `• Objective 3: Verify identity and purity via UV-Vis, NMR, FTIR, DSC, and particle-size analysis (Modules 9–13).\n` +
+        `• Objective 4: Quantify USP <701> disintegration, coupled dissolution kinetics (6 models; KP Q ≤ 60%), and FDA f₁/f₂ similarity (Modules 14–16).\n` +
+        `• Objective 5: Compile publication-ready figures, tables, Viva defense, and full provenance dossier (Modules 17–19).`,
+    },
+    {
+      id: 'methodology',
+      title: '4. Methodology & Analytical Work Plan',
+      subtitle: 'Reproducible protocol aligned to USP / ICH guidelines',
+      defaultBody:
+        `Formulation (${m14.formulation.dosageForm}) will be prepared at target porosity ${m14.formulation.porosity}% and d₅₀ = ${m14.formulation.particleSize} µm in ${m14.formulation.bufferType}. ` +
+        `Dissolution testing will utilize ${m15.params.mediumType || 'Phosphate Buffer (pH 6.8)'} (${m15.params.mediumVolumeMl} mL, pH ${(m15.params.mediumPh ?? 6.8).toFixed(1)}, dose ${m15.params.doseMg} mg) with volume-replacement correction (Vs = ${m16.sampleVolumeMl} mL). ` +
+        `Model fitting will evaluate Zero-Order, First-Order, Higuchi, Korsmeyer–Peppas (Q ≤ 60%), Hixson–Crowell, and Weibull ranked by Adjusted R² and AIC. Hypothesis testing (Welch t-test / 1-way ANOVA) and journal pre-flight checks will be executed in Module 17.`,
+    },
+    {
+      id: 'timeline',
+      title: `5. Project Timeline (${weeks} Weeks)`,
+      subtitle: 'Phased milestone plan',
+      defaultBody:
+        `• Phase 1 (Weeks 1–${q}): Literature review, API procurement, identity confirmation, solubility & compatibility screening (M1–M6).\n` +
+        `• Phase 2 (Weeks ${q + 1}–${q * 2}): DoE / nanocarrier optimization, batch preparation, and solid-state/spectroscopic characterization (M7–M13).\n` +
+        `• Phase 3 (Weeks ${q * 2 + 1}–${q * 3}): Disintegration (USP <701>), dissolution (USP <711>), f₁/f₂ comparison, and kinetic modeling (M14–M16).\n` +
+        `• Phase 4 (Weeks ${q * 3 + 1}–${weeks}): Statistical validation, figures/tables (M17–M18), manuscript drafting, thesis/grant submission, and Viva prep (M19).`,
+    },
+    {
+      id: 'outcomes_budget',
+      title: '6. Expected Outcomes & Resource Requirements',
+      subtitle: 'Deliverables, IP potential & estimated consumables',
+      defaultBody:
+        `Expected Outcomes: (1) Validated ${name} formulation meeting compendial CQAs; (2) Peer-reviewed publication draft with WCAG-safe figures and booktabs tables; (3) Fully traceable Experiment_ID dossier suitable for thesis defense or regulatory pre-submission.\n\n` +
+        `Resources / Budget Note: ${assessment.proposalBudgetNote || 'Standard academic/R&D formulation consumables, solvents, USP dissolution media, and analytical standards.'}`,
+    },
+    {
+      id: 'ethics_risk',
+      title: '7. Data Integrity, Risk Mitigation & Governance',
+      subtitle: 'Transparent QA/QC controls',
+      defaultBody:
+        `All computational outputs are explicitly gated as [SIMULATED] and never substituted for experimental [CALIBRATED]/[EXPERIMENTAL] wet-lab measurements. ` +
+        `Key risks (non-sink dissolution, polymorphic drift, or premature coating breach) are mitigated via biorelevant media (FaSSIF/FeSSIF), DSC/FTIR monitoring, and thickness verification (≥ 45 µm for enteric systems). ` +
+        `All final deliverables carry 64-bit FNV-1a provenance hashes for reproducibility and auditability.`,
+    },
+  ];
+}
+
+export function buildProposalMarkdown(
+  ledger: ExperimentLedger,
+  assessment: Module19Assessment,
+  sections: M19ProposalSection[],
+  masterHash: string
+): string {
+  return [
+    `# Project Proposal Draft — ${ledger.molecule_name || 'Experiment'}`,
+    '',
+    `- **Experiment ID:** ${ledger.experiment_id}`,
+    `- **Author:** ${assessment.authorName || '—'}`,
+    `- **Institution:** ${assessment.institution || '—'}`,
+    `- **Target Journal / Agency:** ${assessment.targetJournal || '—'}`,
+    `- **Duration:** ${assessment.proposalDurationWeeks || 24} weeks`,
+    `- **Master Audit Hash:** \`${masterHash}\``,
+    '',
+    ...sections.flatMap((s) => [
+      `## ${s.title}`,
+      '',
+      assessment.proposalOverrides?.[s.id] ?? s.defaultBody,
+      '',
+    ]),
+  ].join('\n');
+}
+
+export function buildProposalWordHtml(
+  ledger: ExperimentLedger,
+  assessment: Module19Assessment,
+  sections: M19ProposalSection[],
+  masterHash: string
+): string {
+  const escH = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>${escH(ledger.experiment_id)} — Project Proposal Draft</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; color: #0F172A; margin: 36px; line-height: 1.55; }
+  h1 { font-size: 20px; border-bottom: 2px solid #0F172A; padding-bottom: 6px; }
+  h2 { font-size: 13.5px; color: #0369A1; margin-top: 18px; border-bottom: 1px solid #CBD5E1; padding-bottom: 2px; }
+  .meta { font-size: 11px; color: #475569; margin-bottom: 16px; }
+  p { font-size: 12px; white-space: pre-wrap; margin: 6px 0 10px; }
+</style></head><body>
+<h1>Project Proposal Draft — ${escH(ledger.molecule_name || 'Experiment')}</h1>
+<div class="meta">
+  <b>Experiment ID:</b> ${escH(ledger.experiment_id)} |
+  <b>Author:</b> ${escH(assessment.authorName || '—')} |
+  <b>Institution:</b> ${escH(assessment.institution || '—')} |
+  <b>Duration:</b> ${assessment.proposalDurationWeeks || 24} weeks |
+  <b>Hash:</b> ${escH(masterHash)}
+</div>
+${sections.map((s) => `<h2>${escH(s.title)}</h2><p>${escH(assessment.proposalOverrides?.[s.id] ?? s.defaultBody)}</p>`).join('\n')}
+</body></html>`;
+}
+
+/** Lazy-loaded native PowerPoint (.pptx) deck exporter via pptxgenjs. */
+export async function exportDossierToPptx(
+  ledger: ExperimentLedger,
+  assessment: Module19Assessment,
+  snippets: M19Snippet[],
+  proposal: M19ProposalSection[],
+  viva: M19VivaItem[],
+  readiness: M19ModuleReadiness[],
+  masterHash: string
+): Promise<void> {
+  const mod = await import('pptxgenjs');
+  const PptxGenJS = mod.default;
+  const pptx = new PptxGenJS();
+  pptx.layout = 'LAYOUT_WIDE';
+  pptx.author = assessment.authorName || '19Bench Researcher';
+  pptx.title = `${ledger.molecule_name || 'Experiment'} — 19Bench Dossier`;
+
+  const name = ledger.molecule_name?.trim() || 'Curcumin';
+  const expId = ledger.experiment_id || 'EXP-LOCAL';
+  const m14 = ledger.module14_assessment ?? createInitialModule14Assessment(ledger);
+  const m14Res = calculateDisintegrationMetrics(m14.formulation);
+  const m15 = ledger.module15_assessment ?? createInitialModule15Assessment(ledger);
+  const m15Res = runM15BridgeSimulation(m15.params);
+  const m16 = ledger.module16_assessment ?? createInitialModule16Assessment(ledger);
+  const m16Res = analyzeModule16Dissolution(m16);
+  const readyCount = readiness.filter((r) => r.populated).length;
+
+  const NAVY = '0F172A';
+  const SKY = '0284C7';
+  const SLATE = '475569';
+  const LIGHT = 'F1F5F9';
+
+  const addHeader = (slide: ReturnType<typeof pptx.addSlide>, title: string, subtitle: string) => {
+    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 0.14, fill: { color: SKY } });
+    slide.addText(title, { x: 0.6, y: 0.32, w: 11.8, h: 0.55, fontSize: 24, bold: true, color: NAVY });
+    slide.addText(subtitle, { x: 0.6, y: 0.85, w: 11.8, h: 0.3, fontSize: 11, color: SLATE });
+    slide.addText(`19Bench · ${expId} · ${masterHash}`, {
+      x: 0.6, y: 7.05, w: 12.1, h: 0.25, fontSize: 9, color: '64748B', align: 'right',
+    });
+  };
+
+  // Slide 1: Cover Slide
+  const s1 = pptx.addSlide();
+  s1.background = { color: NAVY };
+  s1.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 0.22, h: 7.5, fill: { color: SKY } });
+  s1.addText('19BENCH CAPSTONE RESEARCH DOSSIER', { x: 0.8, y: 1.5, w: 10, h: 0.4, fontSize: 13, bold: true, color: '38BDF8' });
+  s1.addText(name, { x: 0.8, y: 2.05, w: 11.5, h: 1.0, fontSize: 44, bold: true, color: 'FFFFFF' });
+  s1.addText(`Formulation Optimization, Dissolution Bridge & Publication Package (${expId})`, {
+    x: 0.8, y: 3.15, w: 11.5, h: 0.6, fontSize: 18, color: 'CBD5E1',
+  });
+  s1.addText(
+    `Author: ${assessment.authorName || '—'}   |   Institution: ${assessment.institution || '—'}\n` +
+    `Target Journal: ${assessment.targetJournal || '—'}   |   Readiness: ${readyCount}/19 modules\n` +
+    `Master Audit Hash: ${masterHash}`,
+    { x: 0.8, y: 4.85, w: 11.5, h: 1.3, fontSize: 13, color: '94A3B8', lineSpacingMultiple: 1.4 }
+  );
+
+  // Slide 2: Executive Summary
+  const s2 = pptx.addSlide();
+  addHeader(s2, 'Executive Summary & Study Highlights', 'Live-synced from 19Bench Modules 1–19');
+  const abs = snippets.find((x) => x.id === 'abstract')?.body || '';
+  s2.addShape(pptx.ShapeType.rect, { x: 0.6, y: 1.35, w: 12.1, h: 2.1, fill: { color: LIGHT }, line: { color: 'CBD5E1', pt: 1 } });
+  s2.addText(abs, { x: 0.85, y: 1.55, w: 11.6, h: 1.75, fontSize: 13, color: NAVY, lineSpacingMultiple: 1.35 });
+  const kpis = [
+    ['Disintegration DT', `${m14Res.predictedDT} s`, m14Res.uspPass ? 'USP PASS' : 'USP FAIL'],
+    ['Effective Cs (M15)', `${m15Res.effectiveSolubilityMgMl} mg/mL`, `Sink ${m15Res.sinkRatio}×`],
+    ['FDA Similarity (M16)', `f₂ = ${m16Res.f2.toFixed(1)}`, m16Res.similarityVerdict],
+    ['Suite Readiness', `${readyCount} / 19`, `${Math.round((readyCount / 19) * 100)}% populated`],
+  ];
+  kpis.forEach(([lbl, val, sub], idx) => {
+    const x = 0.6 + idx * 3.08;
+    s2.addShape(pptx.ShapeType.rect, { x, y: 3.9, w: 2.86, h: 1.65, fill: { color: 'FFFFFF' }, line: { color: SKY, pt: 1.5 } });
+    s2.addText(lbl, { x: x + 0.2, y: 4.1, w: 2.46, h: 0.3, fontSize: 11, bold: true, color: SLATE });
+    s2.addText(val, { x: x + 0.2, y: 4.48, w: 2.46, h: 0.55, fontSize: 22, bold: true, color: NAVY });
+    s2.addText(sub, { x: x + 0.2, y: 5.05, w: 2.46, h: 0.3, fontSize: 11, color: SKY, bold: true });
+  });
+
+  // Slide 3: Project Proposal Draft (Objectives & Timeline)
+  const s3 = pptx.addSlide();
+  addHeader(s3, 'Project Proposal — Objectives & Work Plan', `Estimated Duration: ${assessment.proposalDurationWeeks || 24} Weeks`);
+  const objText = assessment.proposalOverrides?.aim_objectives ?? proposal.find((p) => p.id === 'aim_objectives')?.defaultBody ?? '';
+  const timeText = assessment.proposalOverrides?.timeline ?? proposal.find((p) => p.id === 'timeline')?.defaultBody ?? '';
+  s3.addText('Aim & Specific Objectives', { x: 0.6, y: 1.35, w: 5.8, h: 0.35, fontSize: 14, bold: true, color: SKY });
+  s3.addText(objText, { x: 0.6, y: 1.75, w: 5.8, h: 4.8, fontSize: 11.5, color: NAVY, lineSpacingMultiple: 1.3 });
+  s3.addText('Phased Timeline & Milestones', { x: 6.8, y: 1.35, w: 5.9, h: 0.35, fontSize: 14, bold: true, color: SKY });
+  s3.addText(timeText, { x: 6.8, y: 1.75, w: 5.9, h: 4.8, fontSize: 11.5, color: NAVY, lineSpacingMultiple: 1.3 });
+
+  // Slide 4: Disintegration & Bridge Results (M14 -> M15)
+  const s4 = pptx.addSlide();
+  addHeader(s4, 'Disintegration (M14) → Coupled Bridge (M15)', `Dosage Form: ${m14.formulation.dosageForm} · Medium: ${m15.params.mediumType || 'Phosphate Buffer (pH 6.8)'}`);
+  const rows4 = [
+    [{ text: 'Parameter', options: { bold: true, fill: { color: NAVY }, color: 'FFFFFF' } }, { text: 'Value', options: { bold: true, fill: { color: NAVY }, color: 'FFFFFF' } }, { text: 'Gate / Status', options: { bold: true, fill: { color: NAVY }, color: 'FFFFFF' } }],
+    ['Dosage Form', m14.formulation.dosageForm, 'M14'],
+    ['Predicted DT (USP <701>)', `${m14Res.predictedDT} s (Limit ≤ ${m14Res.uspLimitSec} s)`, m14Res.uspPass ? 'PASS' : 'FAIL'],
+    ['Swelling / Bond Ratio', `${m14Res.bondStrengthRatio.toFixed(2)}`, 'SIMULATED'],
+    ['Effective Solubility (Cs,eff)', `${m15Res.effectiveSolubilityMgMl} mg/mL (pH ${(m15.params.mediumPh ?? 6.8).toFixed(1)})`, 'SIMULATED'],
+    ['Sink Ratio', `${m15Res.sinkRatio}×`, m15Res.sinkPass ? 'SINK PASS' : 'SINK LIMITED'],
+    ['Dissolution Efficiency (DE%)', `${m15Res.dePct}%`, `MDT = ${m15Res.mdtMin} min`],
+    ['T₅₀ / T₈₀', `${m15Res.t50Min ?? '—'} / ${m15Res.t80Min ?? '—'} min`, `${(m15.batches || []).length} saved batch(es)`],
+  ];
+  s4.addTable(rows4 as any, { x: 0.6, y: 1.45, w: 12.1, colW: [4.6, 4.7, 2.8], border: { pt: 0.5, color: 'CBD5E1' }, fontSize: 12, rowH: 0.55 });
+
+  // Slide 5: Dissolution & 6-Model Release Kinetics (M16)
+  const s5 = pptx.addSlide();
+  addHeader(s5, 'In-Vitro Dissolution & 6-Model Kinetics (M16)', `f₁ = ${m16Res.f1.toFixed(2)} · f₂ = ${m16Res.f2.toFixed(2)} (${m16Res.similarityVerdict}) · Best Fit: ${m16Res.bestModel?.name || 'N/A'}`);
+  const rows5 = [
+    [
+      { text: 'Model', options: { bold: true, fill: { color: NAVY }, color: 'FFFFFF' } },
+      { text: 'R²', options: { bold: true, fill: { color: NAVY }, color: 'FFFFFF' } },
+      { text: 'Adj R²', options: { bold: true, fill: { color: NAVY }, color: 'FFFFFF' } },
+      { text: 'AIC', options: { bold: true, fill: { color: NAVY }, color: 'FFFFFF' } },
+      { text: 'RMSE (%)', options: { bold: true, fill: { color: NAVY }, color: 'FFFFFF' } },
+      { text: 'Parameters', options: { bold: true, fill: { color: NAVY }, color: 'FFFFFF' } },
+    ],
+    ...m16Res.models.map((m) => [m.name, m.r2.toFixed(4), m.adjR2.toFixed(4), m.aic.toFixed(2), m.rmse.toFixed(2), m.paramLabel]),
+  ];
+  s5.addTable(rows5 as any, { x: 0.6, y: 1.45, w: 12.1, colW: [2.4, 1.3, 1.3, 1.3, 1.3, 4.5], border: { pt: 0.5, color: 'CBD5E1' }, fontSize: 11.5, rowH: 0.56 });
+
+  // Slide 6: Figures (M17) & Tables (M18) Manifest
+  const s6 = pptx.addSlide();
+  addHeader(s6, 'Publication Figures & Tables Manifest', 'Traceable M17 figures and M18 booktabs tables');
+  const figs = ledger.module17_assessment?.savedFigures || [];
+  const tbls = ledger.module18_assessment?.savedTables || [];
+  s6.addText(`Saved Figures (${figs.length})`, { x: 0.6, y: 1.35, w: 5.8, h: 0.35, fontSize: 14, bold: true, color: SKY });
+  s6.addText(
+    figs.length ? figs.map((f) => `• ${f.figId}: ${f.label} (${f.config.preset}, ${f.config.dpi} DPI, ${f.provenanceHash})`).join('\n') : 'No saved figures yet in Module 17.',
+    { x: 0.6, y: 1.8, w: 5.8, h: 4.5, fontSize: 11.5, color: NAVY, lineSpacingMultiple: 1.35 }
+  );
+  s6.addText(`Saved Tables (${tbls.length})`, { x: 6.8, y: 1.35, w: 5.9, h: 0.35, fontSize: 14, bold: true, color: SKY });
+  s6.addText(
+    tbls.length ? tbls.map((t) => `• ${t.tableId}: ${t.label} (${t.style}, ${t.data.rows.length} rows, ${t.provenanceHash})`).join('\n') : 'No saved tables yet in Module 18.',
+    { x: 6.8, y: 1.8, w: 5.9, h: 4.5, fontSize: 11.5, color: NAVY, lineSpacingMultiple: 1.35 }
+  );
+
+  // Slide 7: Viva Defense & Reviewer Q&A Highlights
+  const s7 = pptx.addSlide();
+  addHeader(s7, 'Viva Defense & Peer-Reviewer Q&A', 'Key methodological justifications');
+  viva.slice(0, 4).forEach((v, idx) => {
+    const y = 1.4 + idx * 1.32;
+    s7.addShape(pptx.ShapeType.rect, { x: 0.6, y, w: 12.1, h: 1.15, fill: { color: LIGHT }, line: { color: 'CBD5E1', pt: 0.75 } });
+    s7.addText(`Q${idx + 1} (${v.topic}): ${v.question}`, { x: 0.8, y: y + 0.08, w: 11.7, h: 0.32, fontSize: 11.5, bold: true, color: NAVY });
+    s7.addText(`A: ${assessment.vivaAnswers[v.id] || v.suggestedAnswer}`, { x: 0.8, y: y + 0.42, w: 11.7, h: 0.65, fontSize: 10.5, color: SLATE });
+  });
+
+  // Slide 8: Limitations, Integrity & Closing
+  const s8 = pptx.addSlide();
+  addHeader(s8, 'Data Integrity, Limitations & Next Steps', 'Transparent audit statement for QA & reviewers');
+  const lim = snippets.find((x) => x.id === 'limitations')?.body || '';
+  s8.addText(lim, { x: 0.6, y: 1.5, w: 12.1, h: 2.8, fontSize: 13, color: NAVY, lineSpacingMultiple: 1.4 });
+  s8.addText(`Master Audit Hash: ${masterHash}\nGenerated: ${new Date().toISOString().slice(0, 10)} · 19Bench Suite (${readyCount}/19 modules populated)`, {
+    x: 0.6, y: 4.8, w: 12.1, h: 0.9, fontSize: 12, bold: true, color: SKY,
+  });
+
+  await pptx.writeFile({ fileName: `${expId}_19bench_dossier.pptx` });
 }
