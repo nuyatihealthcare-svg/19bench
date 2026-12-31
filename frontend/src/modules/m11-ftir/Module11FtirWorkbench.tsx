@@ -19,8 +19,10 @@ import type {
   FtirComponentSpectrum,
   FtirDetectedPeak,
   FtirInputMode,
+  FtirLibraryHit,
   FtirMatchResult,
   FtirPoint,
+  FtirPreprocessOptions,
   FtirSection,
   FtirYMode,
   Module11Assessment,
@@ -33,7 +35,10 @@ import {
   IR_CORRELATION_TABLE,
   MIXTURE_COLORS,
   parseFtirCsvText,
+  preprocessFtirSpectrum,
   runPredictiveFtir,
+  searchFtirLibrary,
+  subtractFtirComponent,
 } from './ftirEngine';
 import { digitizeFtirImage } from './ftirImageDigitizer';
 import { M11InfoHoverLayer } from './M11InfoHover';
@@ -294,6 +299,99 @@ function PeaksTable({
   );
 }
 
+function LibrarySearchCard({ hits, sourceLabel }: { hits: FtirLibraryHit[]; sourceLabel: string }) {
+  if (!hits.length) return null;
+  const tierColor = (tier: FtirLibraryHit['tier']) =>
+    tier === 'EXACT'
+      ? { bg: '#DCFCE7', fg: '#166534', bar: '#16A34A' }
+      : tier === 'STRONG'
+      ? { bg: '#DBEAFE', fg: '#1E40AF', bar: '#2563EB' }
+      : tier === 'MODERATE'
+      ? { bg: '#FEF3C7', fg: '#92400E', bar: '#D97706' }
+      : { bg: '#F1F5F9', fg: '#475569', bar: '#94A3B8' };
+
+  return (
+    <div className="m7-white-box rounded-xl border border-slate-300 p-3.5 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs font-bold" style={{ color: '#0F172A' }}>
+          HQI Spectral Library Search (19 References)
+        </div>
+        <span className="text-[10px] font-mono px-2 py-0.5 rounded" style={{ backgroundColor: '#F1F5F9', color: '#334155' }}>
+          {sourceLabel} · Pearson r × 1000
+        </span>
+      </div>
+      <div className="space-y-1.5">
+        {hits.map((h, i) => {
+          const st = tierColor(h.tier);
+          return (
+            <div key={`${h.name}-${i}`} className="flex items-center gap-2 text-[11px]">
+              <span className="w-4 font-mono font-bold text-right" style={{ color: '#64748B' }}>
+                {i + 1}.
+              </span>
+              <span className="w-36 truncate font-semibold" style={{ color: '#0F172A' }}>
+                {h.name}
+              </span>
+              <span
+                className="text-[9px] font-mono px-1.5 py-0.5 rounded"
+                style={{ backgroundColor: h.kind === 'API' ? '#EEF2FF' : '#F0FDF4', color: h.kind === 'API' ? '#3730A3' : '#166534' }}
+              >
+                {h.kind}
+              </span>
+              <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ backgroundColor: '#E2E8F0' }}>
+                <div className="h-full rounded-full" style={{ width: `${Math.max(2, h.hqi / 10)}%`, backgroundColor: st.bar }} />
+              </div>
+              <span className="w-16 text-right font-mono font-bold" style={{ color: '#0F172A' }}>
+                {h.hqi}/1000
+              </span>
+              <span className="w-16 text-center text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: st.bg, color: st.fg }}>
+                {h.tier}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SecondDerivativeSvg({ id, title, points }: { id: string; title: string; points: FtirPoint[] }) {
+  const W = 760;
+  const H = 220;
+  const padL = 56;
+  const padR = 20;
+  const padT = 32;
+  const padB = 34;
+  const pw = W - padL - padR;
+  const ph = H - padT - padB;
+  const vals = points.map((p) => p.y);
+  const maxAbs = Math.max(1e-4, ...vals.map((v) => Math.abs(v)));
+  const xFor = (wn: number) => padL + ((4000 - Math.max(400, Math.min(4000, wn))) / 3600) * pw;
+  const yFor = (v: number) => padT + ph / 2 - (v / maxAbs) * (ph * 0.44);
+  const pathD = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${xFor(p.wn).toFixed(1)},${yFor(p.y).toFixed(1)}`)
+    .join(' ');
+  const ticks = [4000, 3500, 3000, 2500, 2000, 1500, 1000, 500];
+
+  return (
+    <svg id={id} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto rounded border border-slate-200" style={{ backgroundColor: '#FFFFFF' }}>
+      <rect x="0" y="0" width={W} height={H} fill="#FFFFFF" />
+      <text x={padL} y="20" fontSize="11.5" fontWeight="700" fill="#0F172A">{title}</text>
+      <text x={W - padR} y="20" textAnchor="end" fontSize="9.5" fontFamily="monospace" fill="#475569">d²y / dν² (Savitzky–Golay 5-pt)</text>
+      <line x1={padL} y1={padT + ph / 2} x2={W - padR} y2={padT + ph / 2} stroke="#94A3B8" strokeDasharray="4,3" strokeWidth="1" />
+      <rect x={padL} y={padT} width={pw} height={ph} fill="none" stroke="#CBD5E1" strokeWidth="1" />
+      {ticks.map((t) => (
+        <g key={t}>
+          <line x1={xFor(t)} y1={padT} x2={xFor(t)} y2={padT + ph} stroke="#F1F5F9" strokeWidth="1" />
+          <text x={xFor(t)} y={padT + ph + 14} textAnchor="middle" fontSize="9.5" fontFamily="monospace" fill="#334155">{t}</text>
+        </g>
+      ))}
+      <text x={padL + pw / 2} y={H - 5} textAnchor="middle" fontSize="10" fontWeight="600" fill="#0F172A">Wavenumber (cm⁻¹)</text>
+      <text x={14} y={padT + ph / 2} transform={`rotate(-90,14,${padT + ph / 2})`} textAnchor="middle" fontSize="9.5" fontWeight="600" fill="#0F172A">2nd Deriv.</text>
+      <path d={pathD} fill="none" stroke="#7C3AED" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
 export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger }) => {
   const assessment = useMemo<Module11Assessment>(
     () => ledger.module11_assessment ?? createInitialModule11Assessment(ledger),
@@ -305,6 +403,8 @@ export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger })
   const [pasteCsv, setPasteCsv] = useState('');
   const [imgBusy, setImgBusy] = useState(false);
   const [imgMsg, setImgMsg] = useState<string | null>(null);
+  const [subCompId, setSubCompId] = useState<string>('');
+  const [subScale, setSubScale] = useState<number>(0.5);
 
   const commit = (next: Module11Assessment) => {
     const stamped = { ...next, updatedAt: new Date().toISOString() };
@@ -325,18 +425,68 @@ export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger })
   const updatePred = (patch: Partial<Module11Assessment['predictive']>) =>
     commit({ ...assessment, predictive: { ...assessment.predictive, ...patch } });
 
+  const preprocessOpts: FtirPreprocessOptions = assessment.preprocess ?? {
+    baselineCorrection: false,
+    smooth: false,
+    secondDerivative: false,
+  };
+  const updatePreprocess = (patch: Partial<FtirPreprocessOptions>) =>
+    commit({ ...assessment, preprocess: { ...preprocessOpts, ...patch } });
+
   const pred = useMemo(() => runPredictiveFtir(assessment.predictive), [assessment.predictive]);
+
+  const activeSubId =
+    subCompId && pred.componentSpectra.some((c) => c.id === subCompId)
+      ? subCompId
+      : pred.componentSpectra[1]?.id || '';
+  const diffResult = useMemo(
+    () =>
+      pred.isMixture && activeSubId
+        ? subtractFtirComponent(pred, activeSubId, subScale, assessment.predictive.yMode, assessment.predictive.components)
+        : null,
+    [pred, activeSubId, subScale, assessment.predictive.yMode, assessment.predictive.components]
+  );
+
+  // Apply baseline correction & smoothing before peak detection / matching / HQI search
+  const csvBasePoints = useMemo(
+    () =>
+      preprocessFtirSpectrum(assessment.csvPoints, assessment.csvYMode, {
+        baselineCorrection: preprocessOpts.baselineCorrection,
+        smooth: preprocessOpts.smooth,
+        secondDerivative: false,
+      }),
+    [assessment.csvPoints, assessment.csvYMode, preprocessOpts.baselineCorrection, preprocessOpts.smooth]
+  );
+  const csvDisplayPoints = useMemo(
+    () =>
+      preprocessOpts.secondDerivative
+        ? preprocessFtirSpectrum(csvBasePoints, assessment.csvYMode, {
+            baselineCorrection: false,
+            smooth: false,
+            secondDerivative: true,
+          })
+        : csvBasePoints,
+    [csvBasePoints, assessment.csvYMode, preprocessOpts.secondDerivative]
+  );
   const csvPeaks = useMemo(
-    () => detectFtirPeaks(assessment.csvPoints, assessment.csvYMode, assessment.minProminence),
-    [assessment.csvPoints, assessment.csvYMode, assessment.minProminence]
+    () => detectFtirPeaks(csvBasePoints, assessment.csvYMode, assessment.minProminence),
+    [csvBasePoints, assessment.csvYMode, assessment.minProminence]
   );
   const csvMatch = useMemo(() => compareFtirBands(pred.bands, csvPeaks, 45), [pred.bands, csvPeaks]);
+  const csvLibraryHits = useMemo(
+    () => searchFtirLibrary(csvBasePoints, assessment.csvYMode, 5),
+    [csvBasePoints, assessment.csvYMode]
+  );
 
   const imgPeaks = useMemo(
     () => detectFtirPeaks(assessment.imagePoints, 'transmittance', Math.max(4, assessment.minProminence * 0.7)),
     [assessment.imagePoints, assessment.minProminence]
   );
   const imgMatch = useMemo(() => compareFtirBands(pred.bands, imgPeaks, 55), [pred.bands, imgPeaks]);
+  const imgLibraryHits = useMemo(
+    () => searchFtirLibrary(assessment.imagePoints, 'transmittance', 5),
+    [assessment.imagePoints]
+  );
 
   const m2Mols = ledger.module2_molecules || [];
   const inputMode: FtirInputMode = assessment.predictive.inputMode ?? 'name';
@@ -882,6 +1032,80 @@ export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger })
                   </div>
                 )}
 
+                {pred.isMixture && pred.componentSpectra.length >= 2 && diffResult && (
+                  <div className="rounded-xl border border-slate-300 p-3 space-y-2.5" style={{ backgroundColor: '#F8FAFC', color: '#0F172A' }}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold" style={{ color: '#0F172A' }}>
+                          Difference / Subtraction Spectrum (A_mix − k·A_comp)
+                        </div>
+                        <div className="text-[10.5px]" style={{ color: '#475569' }}>
+                          Isolate hidden API bands by subtracting an excipient or secondary component.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => downloadSvgAsPng('m11-diff-svg', `Difference Spectrum (Mix - ${diffResult.scaleFactor.toFixed(2)}x ${diffResult.subtractedName})`, 'm11_difference_ftir.png')}
+                        className="px-2 py-1 rounded text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                        style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}
+                      >
+                        <Download className="w-3 h-3" /> PNG
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-center">
+                      <select
+                        value={activeSubId}
+                        onChange={(e) => setSubCompId(e.target.value)}
+                        className="px-2.5 py-1.5 rounded border border-slate-300 text-xs font-semibold"
+                        style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      >
+                        {pred.componentSpectra.map((cs) => (
+                          <option key={cs.id} value={cs.id}>
+                            Subtract: {cs.sampleName} ({cs.weightPct}% w/w)
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-mono font-bold whitespace-nowrap" style={{ color: '#334155' }}>
+                          k = {subScale.toFixed(2)}
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1.5}
+                          step={0.05}
+                          value={subScale}
+                          onChange={(e) => setSubScale(Number(e.target.value))}
+                          className="flex-1"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cs = pred.componentSpectra.find((c) => c.id === activeSubId);
+                            if (cs) setSubScale(Number((cs.weightPct / 100).toFixed(2)));
+                          }}
+                          className="px-2 py-1 rounded border border-slate-300 text-[10px] font-mono cursor-pointer"
+                          style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                        >
+                          Match w/w
+                        </button>
+                      </div>
+                    </div>
+                    {renderFtirSvg(
+                      'm11-diff-svg',
+                      `Difference Spectrum (Mix − ${diffResult.scaleFactor.toFixed(2)}× ${diffResult.subtractedName})`,
+                      diffResult.spectrum,
+                      diffResult.yMode,
+                      diffResult.residualPeaks.map((p) => ({ wn: p.wavenumber, label: p.matchedGroup, color: '#0284C7' })),
+                      '#0284C7',
+                      'SUBTRACTED RESIDUAL'
+                    )}
+                    <div className="text-[10.5px]" style={{ color: '#334155' }}>
+                      {diffResult.summary}
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap gap-1.5 text-[10px]">
                   {pred.bands.slice(0, 18).map((b) => (
                     <span key={b.id} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 font-mono" style={{ backgroundColor: '#F8FAFC', color: '#0F172A' }}>
@@ -1052,13 +1276,60 @@ export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger })
                 {renderFtirSvg(
                   'm11-csv-svg',
                   `Measured FTIR (${assessment.csvFileName})`,
-                  assessment.csvPoints,
+                  csvBasePoints,
                   assessment.csvYMode,
                   csvPeaks.map((p) => ({ wn: p.wavenumber, label: p.matchedGroup, color: p.color })),
                   '#047857',
-                  'MEASURED / ANALYZED'
+                  preprocessOpts.baselineCorrection || preprocessOpts.smooth ? 'PREPROCESSED · MEASURED' : 'MEASURED / ANALYZED'
+                )}
+                <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                  <span className="font-bold" style={{ color: '#334155' }}>Signal Pre-processing:</span>
+                  <button
+                    type="button"
+                    onClick={() => updatePreprocess({ baselineCorrection: !preprocessOpts.baselineCorrection })}
+                    className="px-2.5 py-1 rounded border text-[10.5px] font-semibold cursor-pointer"
+                    style={{
+                      backgroundColor: preprocessOpts.baselineCorrection ? '#0F172A' : '#FFFFFF',
+                      color: preprocessOpts.baselineCorrection ? '#FFFFFF' : '#0F172A',
+                      borderColor: preprocessOpts.baselineCorrection ? '#0F172A' : '#CBD5E1',
+                    }}
+                  >
+                    Baseline Correction
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updatePreprocess({ smooth: !preprocessOpts.smooth })}
+                    className="px-2.5 py-1 rounded border text-[10.5px] font-semibold cursor-pointer"
+                    style={{
+                      backgroundColor: preprocessOpts.smooth ? '#0F172A' : '#FFFFFF',
+                      color: preprocessOpts.smooth ? '#FFFFFF' : '#0F172A',
+                      borderColor: preprocessOpts.smooth ? '#0F172A' : '#CBD5E1',
+                    }}
+                  >
+                    Savitzky–Golay Smooth
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updatePreprocess({ secondDerivative: !preprocessOpts.secondDerivative })}
+                    className="px-2.5 py-1 rounded border text-[10.5px] font-semibold cursor-pointer"
+                    style={{
+                      backgroundColor: preprocessOpts.secondDerivative ? '#7C3AED' : '#FFFFFF',
+                      color: preprocessOpts.secondDerivative ? '#FFFFFF' : '#0F172A',
+                      borderColor: preprocessOpts.secondDerivative ? '#7C3AED' : '#CBD5E1',
+                    }}
+                  >
+                    2nd Derivative (d²y/dν²)
+                  </button>
+                </div>
+                {preprocessOpts.secondDerivative && csvDisplayPoints.length >= 5 && (
+                  <SecondDerivativeSvg
+                    id="m11-csv-d2-svg"
+                    title={`2nd-Derivative Resolution View — ${assessment.csvFileName || 'CSV'}`}
+                    points={csvDisplayPoints}
+                  />
                 )}
               </div>
+              <LibrarySearchCard hits={csvLibraryHits} sourceLabel={assessment.csvFileName || 'Uploaded CSV'} />
             </div>
 
             <div className="lg:col-span-12">
@@ -1223,6 +1494,9 @@ export const Module11FtirWorkbench: React.FC<Props> = ({ ledger, updateLedger })
                   </div>
                 )}
               </div>
+              {assessment.imagePoints.length > 0 && (
+                <LibrarySearchCard hits={imgLibraryHits} sourceLabel={assessment.imageConfig?.fileName || 'Digitized Image'} />
+              )}
             </div>
 
             {imgPeaks.length > 0 && (

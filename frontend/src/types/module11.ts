@@ -112,6 +112,31 @@ export interface FtirImageConfig {
   sensitivity: number; // 1–10
 }
 
+export interface FtirLibraryHit {
+  name: string;
+  kind: 'API' | 'EXCIPIENT';
+  hqi: number; // Hit Quality Index (0–1000, scaled Pearson r in Absorbance space)
+  pearsonR: number;
+  tier: 'EXACT' | 'STRONG' | 'MODERATE' | 'WEAK';
+  bandCount: number;
+}
+
+export interface FtirPreprocessOptions {
+  baselineCorrection: boolean;
+  smooth: boolean;
+  secondDerivative: boolean;
+}
+
+export interface FtirSubtractionResult {
+  subtractedId: string;
+  subtractedName: string;
+  scaleFactor: number;
+  yMode: FtirYMode;
+  spectrum: FtirPoint[];
+  residualPeaks: FtirDetectedPeak[];
+  summary: string;
+}
+
 export interface Module11Assessment {
   version: number;
   activeSection: FtirSection;
@@ -120,6 +145,7 @@ export interface Module11Assessment {
   csvYMode: FtirYMode;
   csvPoints: FtirPoint[];
   minProminence: number;
+  preprocess?: FtirPreprocessOptions;
   imageConfig?: FtirImageConfig;
   imagePoints: FtirPoint[];
   updatedAt: string;

@@ -3,12 +3,15 @@ import type {
   FtirBandPrediction,
   FtirComponentSpectrum,
   FtirDetectedPeak,
+  FtirLibraryHit,
   FtirMatchResult,
   FtirMixtureComponent,
   FtirOverlapAlert,
   FtirPoint,
   FtirPredictiveInput,
   FtirPredictiveResult,
+  FtirPreprocessOptions,
+  FtirSubtractionResult,
   FtirYMode,
   Module11Assessment,
 } from '../../types/module11';
@@ -859,6 +862,211 @@ export function parseFtirCsvText(raw: string): { points: FtirPoint[]; detectedMo
   return { points: pts.sort((a, b) => b.wn - a.wn), detectedMode };
 }
 
+/** Interpolate a spectrum onto a uniform descending grid (4000 -> 400 cm^-1). */
+function resampleToAbsGrid(points: FtirPoint[], yMode: FtirYMode, stepCm = 10): number[] {
+  const sorted = [...points]
+    .filter((p) => Number.isFinite(p.wn) && Number.isFinite(p.y))
+    .sort((a, b) => a.wn - b.wn);
+  const out: number[] = [];
+  if (sorted.length < 2) {
+    for (let wn = 4000; wn >= 400; wn -= stepCm) out.push(0);
+    return out;
+  }
+  const toAbs = (val: number) =>
+    yMode === 'absorbance' ? Math.max(0, val) : Math.max(0, Math.log10(100 / Math.max(1, Math.min(100, val))));
+  for (let wn = 4000; wn >= 400; wn -= stepCm) {
+    let lo = 0;
+    let hi = sorted.length - 1;
+    if (wn <= sorted[0].wn) {
+      out.push(toAbs(sorted[0].y));
+      continue;
+    }
+    if (wn >= sorted[hi].wn) {
+      out.push(toAbs(sorted[hi].y));
+      continue;
+    }
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid].wn <= wn) lo = mid;
+      else hi = mid;
+    }
+    const p0 = sorted[lo];
+    const p1 = sorted[hi];
+    const t = p1.wn === p0.wn ? 0 : (wn - p0.wn) / (p1.wn - p0.wn);
+    const yInterp = p0.y + t * (p1.y - p0.y);
+    out.push(toAbs(yInterp));
+  }
+  return out;
+}
+
+/**
+ * Hit Quality Index (HQI 0–1000) spectral library search using Pearson correlation
+ * in Absorbance space across all curated APIs and excipient presets.
+ */
+export function searchFtirLibrary(
+  points: FtirPoint[],
+  yMode: FtirYMode,
+  topK = 5
+): FtirLibraryHit[] {
+  if (!points || points.length < 3) return [];
+  const qVec = resampleToAbsGrid(points, yMode, 10);
+  const n = qVec.length;
+  const qMean = qVec.reduce((s, v) => s + v, 0) / n;
+  let qVar = 0;
+  for (let i = 0; i < n; i++) qVar += (qVec[i] - qMean) * (qVec[i] - qMean);
+  if (qVar <= 1e-12) return [];
+
+  const library: Array<{ name: string; kind: 'API' | 'EXCIPIENT'; bands: FtirBandPrediction[] }> = [
+    ...REFERENCE_FTIR.map((r) => ({ name: r.label.split('(')[0].trim(), kind: 'API' as const, bands: r.bands })),
+    ...EXCIPIENT_FTIR_PRESETS.map((e) => ({ name: e.label, kind: 'EXCIPIENT' as const, bands: e.bands })),
+  ];
+
+  const hits: FtirLibraryHit[] = library.map((entry) => {
+    const refPts = buildFtirSpectrum(entry.bands, 'absorbance', 10);
+    const rVec = refPts.map((p) => p.y);
+    const len = Math.min(n, rVec.length);
+    let rMean = 0;
+    for (let i = 0; i < len; i++) rMean += rVec[i];
+    rMean /= len;
+    let num = 0;
+    let rVar = 0;
+    for (let i = 0; i < len; i++) {
+      const dq = qVec[i] - qMean;
+      const dr = rVec[i] - rMean;
+      num += dq * dr;
+      rVar += dr * dr;
+    }
+    const denom = Math.sqrt(qVar * rVar);
+    const pearsonR = denom > 1e-12 ? Math.max(-1, Math.min(1, num / denom)) : 0;
+    const hqi = Math.round(Math.max(0, pearsonR) * 1000);
+    const tier: FtirLibraryHit['tier'] =
+      hqi >= 850 ? 'EXACT' : hqi >= 680 ? 'STRONG' : hqi >= 480 ? 'MODERATE' : 'WEAK';
+    return {
+      name: entry.name,
+      kind: entry.kind,
+      hqi,
+      pearsonR: Number(pearsonR.toFixed(3)),
+      tier,
+      bandCount: entry.bands.length,
+    };
+  });
+
+  return hits.sort((a, b) => b.hqi - a.hqi).slice(0, Math.max(1, topK));
+}
+
+/**
+ * Signal pre-processing pipeline: linear baseline correction, 5-point
+ * Savitzky–Golay smoothing, and optional 5-point 2nd derivative.
+ */
+export function preprocessFtirSpectrum(
+  points: FtirPoint[],
+  yMode: FtirYMode,
+  opts: FtirPreprocessOptions
+): FtirPoint[] {
+  const sorted = [...points]
+    .filter((p) => Number.isFinite(p.wn) && Number.isFinite(p.y))
+    .sort((a, b) => b.wn - a.wn);
+  if (sorted.length < 5) return sorted;
+
+  let ys = sorted.map((p) => p.y);
+
+  // 1. Linear endpoint-anchored baseline correction
+  if (opts.baselineCorrection) {
+    const n = ys.length;
+    const yStart = ys[0];
+    const yEnd = ys[n - 1];
+    if (yMode === 'absorbance') {
+      ys = ys.map((y, i) => {
+        const base = yStart + ((yEnd - yStart) * i) / (n - 1);
+        return Math.max(0, Number((y - base).toFixed(4)));
+      });
+    } else {
+      // In %T, flatten baseline slope to top anchor max(yStart, yEnd, 96)
+      const targetTop = Math.min(100, Math.max(yStart, yEnd, 96));
+      ys = ys.map((y, i) => {
+        const base = yStart + ((yEnd - yStart) * i) / (n - 1);
+        return Math.max(0, Math.min(100, Number((y - base + targetTop).toFixed(3))));
+      });
+    }
+  }
+
+  // 2. 5-point quadratic Savitzky–Golay smoothing: [-3, 12, 17, 12, -3] / 35
+  if (opts.smooth) {
+    const out = [...ys];
+    for (let i = 2; i < ys.length - 2; i++) {
+      const s = (-3 * ys[i - 2] + 12 * ys[i - 1] + 17 * ys[i] + 12 * ys[i + 1] - 3 * ys[i + 2]) / 35;
+      out[i] = yMode === 'absorbance' ? Math.max(0, Number(s.toFixed(4))) : Math.max(0, Math.min(100, Number(s.toFixed(3))));
+    }
+    ys = out;
+  }
+
+  // 3. 5-point Savitzky–Golay 2nd derivative: [2, -1, -2, -1, 2] / 7
+  if (opts.secondDerivative) {
+    const out = new Array<number>(ys.length).fill(0);
+    for (let i = 2; i < ys.length - 2; i++) {
+      const d2 = (2 * ys[i - 2] - ys[i - 1] - 2 * ys[i] - ys[i + 1] + 2 * ys[i + 2]) / 7;
+      out[i] = Number(d2.toFixed(4));
+    }
+    ys = out;
+  }
+
+  return sorted.map((p, i) => ({ wn: p.wn, y: ys[i] }));
+}
+
+/**
+ * Interactive Beer–Lambert spectral subtraction (A_diff = A_mix - k * A_comp_unit)
+ * to isolate hidden API bands beneath excipient signals.
+ */
+export function subtractFtirComponent(
+  pred: FtirPredictiveResult,
+  componentId: string,
+  scaleFactor: number,
+  yMode: FtirYMode,
+  rawComponents?: FtirMixtureComponent[]
+): FtirSubtractionResult | null {
+  if (!pred.isMixture || pred.componentSpectra.length < 2) return null;
+  const target = pred.componentSpectra.find((c) => c.id === componentId) || pred.componentSpectra[1];
+  const k = Number.isFinite(scaleFactor) ? Math.max(0, Math.min(2, scaleFactor)) : target.weightPct / 100;
+
+  // Recover unweighted pure absorbance spectrum of target component for exact subtraction
+  const rawComp = rawComponents?.find((c) => c.id === target.id);
+  const compResolved = rawComp
+    ? resolveSingleComponent(rawComp.sampleName, rawComp.canonicalSmiles)
+    : resolveSingleComponent(target.sampleName, '');
+  const compAbs = buildFtirSpectrum(compResolved.bands, 'absorbance', 5);
+
+  const mixAbs = pred.spectrum.map((p) =>
+    yMode === 'absorbance' ? Math.max(0, p.y) : Math.max(0, Math.log10(100 / Math.max(1, Math.min(100, p.y))))
+  );
+
+  const len = Math.min(mixAbs.length, compAbs.length);
+  const diffPts: FtirPoint[] = [];
+  for (let i = 0; i < len; i++) {
+    const aDiff = mixAbs[i] - k * compAbs[i].y;
+    const y =
+      yMode === 'absorbance'
+        ? Number(aDiff.toFixed(3))
+        : Number(Math.max(4, Math.min(100, 100 * Math.pow(10, -Math.max(-0.05, aDiff)))).toFixed(3));
+    diffPts.push({ wn: compAbs[i].wn, y });
+  }
+
+  const residualPeaks = detectFtirPeaks(diffPts, yMode, yMode === 'absorbance' ? 0.06 : 6).slice(0, 8);
+  const summary =
+    residualPeaks.length > 0
+      ? `Subtracted ${k.toFixed(2)}× ${target.sampleName} from mixture: ${residualPeaks.length} isolated residual band(s) remain (strongest at ${residualPeaks.sort((a, b) => b.prominence - a.prominence)[0].wavenumber} cm⁻¹).`
+      : `Subtracted ${k.toFixed(2)}× ${target.sampleName} from mixture: no strong residual bands detected above threshold.`;
+
+  return {
+    subtractedId: target.id,
+    subtractedName: target.sampleName,
+    scaleFactor: k,
+    yMode,
+    spectrum: diffPts,
+    residualPeaks: residualPeaks.sort((a, b) => b.wavenumber - a.wavenumber),
+    summary,
+  };
+}
+
 export function createInitialModule11Assessment(ledger?: ExperimentLedger): Module11Assessment {
   const sampleName = ledger?.molecule_name?.trim() || 'Curcumin';
   const smiles =
@@ -885,6 +1093,11 @@ export function createInitialModule11Assessment(ledger?: ExperimentLedger): Modu
     csvYMode: 'transmittance',
     csvPoints: buildFtirSpectrum(demoBands, 'transmittance', 5),
     minProminence: 8,
+    preprocess: {
+      baselineCorrection: false,
+      smooth: false,
+      secondDerivative: false,
+    },
     imagePoints: [],
     updatedAt: new Date().toISOString(),
   };
