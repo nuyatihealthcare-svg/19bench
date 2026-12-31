@@ -224,6 +224,11 @@ export function calculateDisintegrationMetrics(
     const actualErrorPct =
       actualDT != null ? Number(((Math.abs(predictedDT - actualDT) / actualDT) * 100).toFixed(1)) : undefined;
 
+    const heuristicForms = new Set(['sugar-coated', 'buccal', 'er-matrix', 'lozenge', 'suppository']);
+    const heuristicNote = heuristicForms.has(formulation.dosageForm)
+      ? ` [Screening heuristic for ${dosageFormConfig.label} — confirm via wet-lab USP <701>.]`
+      : '';
+
     const searchTerm = `pharmaceutical bond strength swelling stress ${disTypeLabel}`;
     const result: SimulationResult = {
       provenanceHash,
@@ -243,7 +248,7 @@ export function calculateDisintegrationMetrics(
       totalConcentration: Number(totalConcentration.toFixed(1)),
       superdisintegrantPct: Number(superdisintegrantPct.toFixed(1)),
       conclusion,
-      scientificStudy: `BPM/Wicking model: ${disTypeLabel} (${superdisintegrantPct.toFixed(1)}%) generates ${swellingStress.toFixed(2)} MPa swelling stress against ${bondStrength.toFixed(2)} MPa bond strength (ratio ${bondStrengthRatio.toFixed(2)}). Porosity=${porosity}%, d50=${particleSize} µm, 3D-Printed=${formulation.is3DPrinted ? `${formulation.sinteringEnergy ?? 0} J/cm²` : 'No'}.`,
+      scientificStudy: `BPM/Wicking model: ${disTypeLabel} (${superdisintegrantPct.toFixed(1)}%) generates ${swellingStress.toFixed(2)} MPa swelling stress against ${bondStrength.toFixed(2)} MPa bond strength (ratio ${bondStrengthRatio.toFixed(2)}). Porosity=${porosity}%, d50=${particleSize} µm, 3D-Printed=${formulation.is3DPrinted ? `${formulation.sinteringEnergy ?? 0} J/cm²` : 'No'}.${heuristicNote}`,
       scholarUrl: `https://scholar.google.com/scholar?q=${encodeURIComponent(searchTerm)}`,
       actualDT,
       actualErrorPct,
@@ -312,7 +317,15 @@ export function runSensitivitySweep(
             const ref = INGREDIENTS.find((orig) => orig.id === it.ingredientId);
             return ref?.category === 'disintegrant' ? { ...it, concentration: x } : it;
           })
-        : [...formulation.ingredients, { ingredientId: 'crosp', concentration: x }];
+        : (() => {
+            const curTotal = formulation.ingredients.reduce((s, it) => s + (Number.isFinite(it.concentration) ? Math.max(0, it.concentration) : 0), 0);
+            const scale = curTotal + x > 100 && curTotal > 0 ? Math.max(0.1, (100 - x) / curTotal) : 1;
+            const scaled = formulation.ingredients.map((it) => ({
+              ...it,
+              concentration: Number((Math.max(0, it.concentration) * scale).toFixed(2)),
+            }));
+            return [...scaled, { ingredientId: 'crosp', concentration: x }];
+          })();
       mod = { ...formulation, ingredients };
     }
     const r = calculateDisintegrationMetrics(mod);

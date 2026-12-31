@@ -134,6 +134,9 @@ export function runM15BridgeSimulation(params: M15BridgeParams): M15BridgeResult
   const t80Min = interpCrossing(points, 80);
   const maxDissolvedPct = points[points.length - 1].dissolvedPct;
 
+  const ionizationClass =
+    looksAcidic && looksBasic ? 'amphoteric' : looksAcidic ? 'acidic' : looksBasic ? 'basic' : 'neutral';
+
   return {
     provenanceHash: hashM15({ ...params, medium, pH }),
     activeGates,
@@ -148,7 +151,7 @@ export function runM15BridgeSimulation(params: M15BridgeParams): M15BridgeResult
     dePct,
     mdtMin,
     maxDissolvedPct,
-    summary: `Cs,eff=${effectiveSolubilityMgMl} mg/mL (pH ${pH.toFixed(1)}) · Sink ${sinkRatio}× (${sinkPass ? 'PASS' : 'LIMITED'}) · T50=${t50Min ?? '—'} min · T80=${t80Min ?? '—'} min · DE=${dePct}%.`,
+    summary: `Cs,eff=${effectiveSolubilityMgMl} mg/mL (pH ${pH.toFixed(1)}, heuristic ${ionizationClass}) · Sink ${sinkRatio}× (${sinkPass ? 'PASS' : 'LIMITED'}) · T50=${t50Min ?? '—'} min · T80=${t80Min ?? '—'} min · DE=${dePct}%.`,
   };
 }
 

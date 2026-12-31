@@ -79,9 +79,23 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
   const sinkRatio = Number(((cs * vm) / dose).toFixed(2));
   const sinkPass = sinkRatio >= 3;
 
+  // Deduplicate identical timestamps by averaging so volume-replacement aliquots are not double-counted
+  const deduped: M16Timepoint[] = [];
+  let dupTimestampCount = 0;
+  for (const p of sorted) {
+    const prev = deduped[deduped.length - 1];
+    if (prev && Math.abs(prev.timeMin - p.timeMin) < 1e-6) {
+      dupTimestampCount++;
+      prev.testRawPct = (prev.testRawPct + p.testRawPct) / 2;
+      prev.refPct = (prev.refPct + p.refPct) / 2;
+    } else {
+      deduped.push({ ...p });
+    }
+  }
+
   // Volume-replacement correction: Q_corr,n = Q_raw,n + (Vs / Vm) * Σ_{i<n} Q_raw,i
   let prevSum = 0;
-  const corrected: M16CorrectedPoint[] = sorted.map((p, idx) => {
+  const corrected: M16CorrectedPoint[] = deduped.map((p, idx) => {
     const raw = Math.max(0, Math.min(120, p.testRawPct));
     const refClamped = Math.max(0, Math.min(120, p.refPct));
     const corr = a.applyVolumeCorrection && idx > 0 ? Math.min(110, raw + (vs / vm) * prevSum) : raw;
@@ -95,7 +109,7 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
     };
   });
 
-  // FDA/EMA f1 & f2 (with optional <= 1 point > 85% truncation rule)
+  // FDA/EMA f1 & f2 (with optional <= 1 point > 85% truncation rule; >= 3 points required for regulatory verdict)
   const f2Candidates = corrected.filter((p) => p.timeMin > 0);
   let f2Pts = f2Candidates;
   let f2Truncated85 = false;
@@ -121,7 +135,9 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
     f1 = sumRef > 0 ? Number(((sumAbs / sumRef) * 100).toFixed(2)) : 0;
     const rawF2 = 50 * Math.log10(Math.pow(1 + sumSq / f2Pts.length, -0.5) * 100);
     f2 = Number(Math.max(0, Math.min(100, rawF2)).toFixed(2));
-    similarityVerdict = f2 >= 50 && f1 <= 15 ? 'SIMILAR' : 'NOT_SIMILAR';
+    if (f2Pts.length >= 3) {
+      similarityVerdict = f2 >= 50 && f1 <= 15 ? 'SIMILAR' : 'NOT_SIMILAR';
+    }
   }
 
   // Dissolution Efficiency (DE%) & MDT
@@ -202,15 +218,21 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
   {
     const kpPts = pos.filter((p) => p.testCorrPct <= 60);
     const f = ols(kpPts.map((p) => Math.log(p.timeMin)), kpPts.map((p) => Math.log(p.testCorrPct / 100)));
-    const nExp = f.slope;
+    const negativeSlope = f.slope < 0;
+    const nExp = Math.max(0, Number.isFinite(f.slope) ? f.slope : 0);
     const kKp = Math.exp(f.intercept) * 100;
     const pred = allTimes.map((t) => ({ timeMin: t, pct: Number((t <= 0 ? 0 : Math.max(0, Math.min(105, kKp * Math.pow(t, nExp)))).toFixed(2)) }));
-    const mech = nExp < 0.45 ? 'Fickian diffusion (n < 0.45)' : nExp < 0.89 ? 'Anomalous / non-Fickian (0.45–0.89)' : 'Case-II / erosion transport (n ≥ 0.89)';
+    const mech = negativeSlope
+      ? 'Non-monotonic / decreasing window (n clamped to 0)'
+      : nExp < 0.45 ? 'Fickian diffusion (n < 0.45)' : nExp < 0.89 ? 'Anomalous / non-Fickian (0.45–0.89)' : 'Case-II / erosion transport (n ≥ 0.89)';
+    const notes: string[] = [];
+    if (kpPts.length < 3) notes.push('Fewer than 3 points ≤ 60% — interpret n cautiously.');
+    if (negativeSlope) notes.push('Negative log-log slope detected — n clamped to 0 to prevent small-t divergence.');
     models.push(
       buildModel(
         'korsmeyer_peppas', 'Korsmeyer–Peppas', 'Mₜ/M∞ = K_KP · tⁿ (Q ≤ 60%)', f.r2, kpPts.length,
         `n = ${nExp.toFixed(3)}, K = ${(kKp / 100).toFixed(3)}`, mech, pred,
-        kpPts.length < 3 ? 'Fewer than 3 points ≤ 60% — interpret exponent n cautiously.' : undefined
+        notes.length ? notes.join(' ') : undefined
       )
     );
   }
@@ -274,7 +296,7 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
     sinkPass,
     models,
     bestModel,
-    summary: `f₁ = ${f1.toFixed(2)}, f₂ = ${f2.toFixed(2)} (${similarityVerdict}) · Best fit: ${bestModel?.name || 'N/A'} (Adj R²=${bestModel?.adjR2.toFixed(4) ?? '0'}, R²=${bestModel?.r2.toFixed(4) ?? '0'}) · Sink ${sinkRatio}×.`,
+    summary: `f₁ = ${f1.toFixed(2)}, f₂ = ${f2.toFixed(2)} (${similarityVerdict}${f2Pts.length < 3 ? ' — FDA requires ≥3 pts' : ''}) · Best fit: ${bestModel?.name || 'N/A'} (Adj R²=${bestModel?.adjR2.toFixed(4) ?? '0'}, R²=${bestModel?.r2.toFixed(4) ?? '0'}) · Sink ${sinkRatio}×${dupTimestampCount > 0 ? ` · ${dupTimestampCount} duplicate timepoint(s) averaged` : ''}.`,
   };
 }
 
