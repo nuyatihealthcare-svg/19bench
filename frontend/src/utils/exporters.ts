@@ -30,6 +30,12 @@ import {
   detectFtirPeaks,
   runPredictiveFtir,
 } from '../modules/m11-ftir/ftirEngine';
+import {
+  compareDscEvents,
+  detectDscEvents,
+  runPredictiveDsc,
+  searchDscLibrary,
+} from '../modules/m12-dsc/dscEngine';
 
 export function downloadBlob(content: string | Blob, filename: string, mimeType: string) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
@@ -2056,7 +2062,62 @@ function buildAcademicExperimentHTML(
           : ''
     }
     ${
-      dscPeaks.length > 0
+      ledger.module12_assessment
+        ? (() => {
+            const m12 = ledger.module12_assessment!;
+            const dPred = runPredictiveDsc(m12.predictive);
+            const dMeas = detectDscEvents(
+              m12.csvPoints,
+              m12.csvConvention,
+              m12.minProminence,
+              m12.predictive.heatingRateCMin
+            );
+            const dMatch = compareDscEvents(dPred.events, dMeas, 12);
+            const dHits = searchDscLibrary(m12.csvPoints, m12.csvConvention, 3);
+            const W = 680;
+            const H = 175;
+            const pL = 52;
+            const pR = 16;
+            const pT = 22;
+            const pB = 28;
+            const pw = W - pL - pR;
+            const ph = H - pT - pB;
+            const tVals = dPred.curve.map((p) => p.tempC);
+            const tMin = tVals.length ? Math.min(...tVals) : 25;
+            const tMax = tVals.length ? Math.max(...tVals) : 350;
+            const yVals = dPred.curve.map((p) => p.heatFlow);
+            const yMin = yVals.length ? Math.min(...yVals, -0.5) - 0.3 : -3;
+            const yMax = yVals.length ? Math.max(...yVals, 0.5) + 0.3 : 3;
+            const xF = (t: number) => pL + ((t - tMin) / Math.max(10, tMax - tMin)) * pw;
+            const yF = (y: number) => pT + ph - ((y - yMin) / Math.max(0.2, yMax - yMin)) * ph;
+            const pathD = dPred.curve
+              .map((p, i) => `${i === 0 ? 'M' : 'L'}${xF(p.tempC).toFixed(1)},${yF(p.heatFlow).toFixed(1)}`)
+              .join(' ');
+            const dRows = dPred.events
+              .map(
+                (e) =>
+                  `<tr><td><strong>${esc(e.eventType)}</strong></td><td>${e.onsetC}</td><td><strong>${e.peakC}</strong></td><td>${e.endsetC}</td><td>${e.enthalpyJg}</td><td>${esc(e.behavior)}</td></tr>`
+              )
+              .join('');
+            const hqiNote = dHits.length
+              ? `Top HQI library match: <strong>${esc(dHits[0].name)}</strong> (${dHits[0].hqi}/1000, ${esc(dHits[0].tier)}).`
+              : '';
+            return `<h3>4D. Module 12 &mdash; Differential Scanning Calorimetry (DSC)</h3>
+              <p>${esc(dPred.summary)} ${dMeas.length ? `Uploaded trace (<em>${esc(m12.csvFileName)}</em>): ${esc(dMatch.summary)}` : ''} ${hqiNote}</p>
+              <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;border:1px solid #cbd5e1;background:#ffffff;margin:6px 0;">
+                <rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>
+                <text x="${pL}" y="14" font-size="10" font-weight="700" fill="#0f172a">Predicted DSC Thermogram (${esc(m12.predictive.sampleName)}, ${m12.predictive.heatingRateCMin} &deg;C/min, ${m12.predictive.convention === 'endo_down' ? 'Endo &darr;' : 'Endo &uarr;'})</text>
+                <rect x="${pL}" y="${pT}" width="${pw}" height="${ph}" fill="none" stroke="#cbd5e1"/>
+                <line x1="${pL}" y1="${yF(0).toFixed(1)}" x2="${W - pR}" y2="${yF(0).toFixed(1)}" stroke="#cbd5e1" stroke-dasharray="3,3"/>
+                <path d="${pathD}" fill="none" stroke="#dc2626" stroke-width="1.8"/>
+                <text x="${pL + pw / 2}" y="${H - 6}" text-anchor="middle" font-size="9" fill="#0f172a">Temperature (&deg;C)</text>
+              </svg>
+              <table>
+                <thead><tr><th>Event</th><th>Onset (&deg;C)</th><th>Peak (&deg;C)</th><th>Endset (&deg;C)</th><th>&Delta;H (J/g)</th><th>Thermal Behavior</th></tr></thead>
+                <tbody>${dRows}</tbody>
+              </table>`;
+          })()
+        : dscPeaks.length > 0
         ? `<p>DSC thermal profiling identified <strong>${dscPeaks.length}</strong> endothermic transition peak(s) at ${dscPeaks.map((p) => `${p.x} &deg;C`).join(', ')}.</p>`
         : ''
     }

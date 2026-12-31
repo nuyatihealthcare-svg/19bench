@@ -350,11 +350,15 @@ export function buildDscCurve(
   convention: DscConvention = 'endo_down',
   tStartC = 25,
   tEndC = 350,
-  stepC = 1
+  stepC = 1,
+  heatingRateCMin = 10
 ): DscPoint[] {
   const lo = Number.isFinite(tStartC) ? Math.max(0, Math.min(300, tStartC)) : 25;
   const hi = Number.isFinite(tEndC) ? Math.max(lo + 20, Math.min(500, tEndC)) : 350;
   const step = Number.isFinite(stepC) && stepC >= 0.5 ? stepC : 1;
+  const betaScale = Number.isFinite(heatingRateCMin) && heatingRateCMin > 0
+    ? Math.max(0.25, Math.min(3, heatingRateCMin / 10))
+    : 1;
   const sign = convention === 'endo_down' ? -1 : 1;
 
   const pts: DscPoint[] = [];
@@ -366,12 +370,12 @@ export function buildDscCurve(
         // Smooth baseline step (endothermic heat-capacity jump)
         const w = Math.max(1.5, ev.widthC);
         const stepVal = 0.5 * (1 + Math.tanh((tempC - ev.peakC) / w));
-        hf += sign * ev.amplitude * stepVal;
+        hf += sign * ev.amplitude * betaScale * stepVal;
       } else {
         const sigma = Math.max(1.5, ev.widthC * 0.85);
         const g = Math.exp(-0.5 * Math.pow((tempC - ev.peakC) / sigma, 2));
         const isEndo = ev.enthalpyJg >= 0;
-        hf += (isEndo ? sign : -sign) * ev.amplitude * g;
+        hf += (isEndo ? sign : -sign) * ev.amplitude * betaScale * g;
       }
     }
     pts.push({ tempC, heatFlow: Number(hf.toFixed(3)) });
@@ -399,6 +403,7 @@ function computeGordonTaylorTg(items: Array<{ tgC?: number; weight: number }>): 
 export function runPredictiveDsc(input: DscPredictiveInput): DscPredictiveResult {
   const tStartC = Number.isFinite(input.tStartC) ? input.tStartC : 25;
   const tEndC = Number.isFinite(input.tEndC) ? input.tEndC : 350;
+  const beta = Number.isFinite(input.heatingRateCMin) && input.heatingRateCMin > 0 ? input.heatingRateCMin : 10;
   const activeComps: DscMixtureComponent[] =
     input.components && input.components.length > 0
       ? input.components.filter(
@@ -408,7 +413,7 @@ export function runPredictiveDsc(input: DscPredictiveInput): DscPredictiveResult
 
   if (activeComps.length === 0) {
     const single = resolveSingleDscComponent(input.sampleName, input.canonicalSmiles, input.mw);
-    const curve = buildDscCurve(single.events, input.convention, tStartC, tEndC, 1);
+    const curve = buildDscCurve(single.events, input.convention, tStartC, tEndC, 1, beta);
     const taggedEvents = single.events.map((e) => ({
       ...e,
       sourceComponent: input.sampleName,
@@ -449,7 +454,7 @@ export function runPredictiveDsc(input: DscPredictiveInput): DscPredictiveResult
     const weight = Math.max(0.001, comp.ratio) / totalRatio;
     const weightPct = Number((weight * 100).toFixed(1));
     const single = resolveSingleDscComponent(comp.sampleName, comp.canonicalSmiles, comp.mw);
-    const unitCurve = buildDscCurve(single.events, input.convention, tStartC, tEndC, 1);
+    const unitCurve = buildDscCurve(single.events, input.convention, tStartC, tEndC, 1, beta);
     const scaledCurve = unitCurve.map((p) => ({
       tempC: p.tempC,
       heatFlow: Number((p.heatFlow * weight).toFixed(3)),
@@ -540,12 +545,14 @@ export function runPredictiveDsc(input: DscPredictiveInput): DscPredictiveResult
 }
 
 /**
- * Automatic peak / thermal event detection with onset/endset and trapezoidal ΔH estimation.
+ * Automatic peak / thermal event detection with robust median-anchored baseline,
+ * heating-rate-scaled ΔH integration, and Tg glass-transition step detection.
  */
 export function detectDscEvents(
   points: DscPoint[],
   convention: DscConvention,
-  minProminence = 0.25
+  minProminence = 0.25,
+  heatingRateCMin = 10
 ): DscDetectedEvent[] {
   const sorted = [...points]
     .filter((p) => Number.isFinite(p.tempC) && Number.isFinite(p.heatFlow))
@@ -557,50 +564,85 @@ export function detectDscEvents(
   const yMax = Math.max(...ys);
   if (yMax - yMin < 1e-4) return [];
 
+  // Robust global baseline (median is immune to narrow melting/decomposition peaks)
+  const ysSorted = [...ys].sort((a, b) => a - b);
+  const globalMedian = ysSorted[ysSorted.length >> 1];
+  const beta = Number.isFinite(heatingRateCMin) && heatingRateCMin > 0 ? heatingRateCMin : 10;
+  const secPerC = 60 / Math.max(0.5, beta); // (mW/mg)*°C * (60/β s/°C) = J/g
+
   const thr = Math.max(0.05, Number.isFinite(minProminence) ? minProminence : 0.25);
   const raw: DscDetectedEvent[] = [];
 
+  // 1. Sharp / broad Endotherm & Exotherm peak detection
   for (let i = 3; i < sorted.length - 3; i++) {
     const y = sorted[i].heatFlow;
-    const isLocalMax = y > sorted[i - 1].heatFlow && y >= sorted[i + 1].heatFlow && y > sorted[i - 2].heatFlow && y >= sorted[i + 2].heatFlow;
-    const isLocalMin = y < sorted[i - 1].heatFlow && y <= sorted[i + 1].heatFlow && y < sorted[i - 2].heatFlow && y <= sorted[i + 2].heatFlow;
+    const isLocalMax =
+      y > sorted[i - 1].heatFlow &&
+      y >= sorted[i + 1].heatFlow &&
+      y > sorted[i - 2].heatFlow &&
+      y >= sorted[i + 2].heatFlow;
+    const isLocalMin =
+      y < sorted[i - 1].heatFlow &&
+      y <= sorted[i + 1].heatFlow &&
+      y < sorted[i - 2].heatFlow &&
+      y <= sorted[i + 2].heatFlow;
     if (!isLocalMax && !isLocalMin) continue;
 
-    // Estimate local baseline from flanking window ±15 pts
-    const lIdx = Math.max(0, i - 18);
-    const rIdx = Math.min(sorted.length - 1, i + 18);
-    const baseAtPeak = sorted[lIdx].heatFlow + ((sorted[rIdx].heatFlow - sorted[lIdx].heatFlow) * (i - lIdx)) / Math.max(1, rIdx - lIdx);
-    const delta = y - baseAtPeak;
-    const prominence = Math.abs(delta);
-    if (prominence < thr) continue;
+    // Require local flank baseline AND global-median consistency so flat shoulders
+    // beside deep melting peaks never trigger phantom opposite-sign peaks.
+    const lIdx = Math.max(0, i - 22);
+    const rIdx = Math.min(sorted.length - 1, i + 22);
+    const localFlank =
+      sorted[lIdx].heatFlow +
+      ((sorted[rIdx].heatFlow - sorted[lIdx].heatFlow) * (i - lIdx)) / Math.max(1, rIdx - lIdx);
+    const deltaLocal = y - localFlank;
+    const deltaGlobal = y - globalMedian;
+    if (Math.abs(deltaLocal) < thr) continue;
+    if (Math.abs(deltaGlobal) < thr * 0.65) continue;
+    if (deltaLocal * deltaGlobal <= 0) continue;
 
-    // Avoid duplicate closely spaced peaks (< 8 °C)
-    if (raw.some((e) => Math.abs(e.peakC - sorted[i].tempC) < 8)) {
-      const prevIdx = raw.findIndex((e) => Math.abs(e.peakC - sorted[i].tempC) < 8);
-      if (prominence > raw[prevIdx].prominence) raw.splice(prevIdx, 1);
+    const prominence = Math.abs(deltaGlobal);
+    // Avoid duplicate closely spaced peaks (< 10 °C)
+    const dupIdx = raw.findIndex((e) => Math.abs(e.peakC - sorted[i].tempC) < 10);
+    if (dupIdx >= 0) {
+      if (prominence > raw[dupIdx].prominence) raw.splice(dupIdx, 1);
       else continue;
     }
 
-    const isEndo = convention === 'endo_down' ? delta < 0 : delta > 0;
+    const isEndo = convention === 'endo_down' ? deltaGlobal < 0 : deltaGlobal > 0;
     const eventType: DscDetectedEvent['eventType'] = isEndo ? 'Endotherm' : 'Exotherm';
 
-    // Half-height onset / endset bounds
+    // Trace peak bounds back toward global baseline (avoids cutting off wings or crossing zero)
     let lo = i;
-    while (lo > 0 && Math.abs(sorted[lo].heatFlow - baseAtPeak) > prominence * 0.15 && i - lo < 25) lo--;
+    while (lo > 0 && i - lo < 45) {
+      const prevD = Math.abs(sorted[lo].heatFlow - globalMedian);
+      if (prevD <= Math.max(0.05, prominence * 0.08)) break;
+      if ((sorted[lo].heatFlow - globalMedian) * deltaGlobal <= 0) break;
+      lo--;
+    }
     let hi = i;
-    while (hi < sorted.length - 1 && Math.abs(sorted[hi].heatFlow - baseAtPeak) > prominence * 0.15 && hi - i < 25) hi++;
+    while (hi < sorted.length - 1 && hi - i < 45) {
+      const nextD = Math.abs(sorted[hi].heatFlow - globalMedian);
+      if (nextD <= Math.max(0.05, prominence * 0.08)) break;
+      if ((sorted[hi].heatFlow - globalMedian) * deltaGlobal <= 0) break;
+      hi++;
+    }
 
-    // Trapezoidal enthalpy estimate (assume standard 10 °C/min -> 6 s/°C)
+    // Trapezoidal enthalpy integration relative to endpoint baseline
     let area = 0;
     for (let k = lo; k < hi; k++) {
       const dT = sorted[k + 1].tempC - sorted[k].tempC;
-      const b0 = sorted[lo].heatFlow + ((sorted[hi].heatFlow - sorted[lo].heatFlow) * (k - lo)) / Math.max(1, hi - lo);
-      const b1 = sorted[lo].heatFlow + ((sorted[hi].heatFlow - sorted[lo].heatFlow) * (k + 1 - lo)) / Math.max(1, hi - lo);
+      const b0 =
+        sorted[lo].heatFlow +
+        ((sorted[hi].heatFlow - sorted[lo].heatFlow) * (k - lo)) / Math.max(1, hi - lo);
+      const b1 =
+        sorted[lo].heatFlow +
+        ((sorted[hi].heatFlow - sorted[lo].heatFlow) * (k + 1 - lo)) / Math.max(1, hi - lo);
       const h0 = Math.abs(sorted[k].heatFlow - b0);
       const h1 = Math.abs(sorted[k + 1].heatFlow - b1);
       area += 0.5 * (h0 + h1) * dT;
     }
-    const enthalpyJg = Number((area * 6).toFixed(1)); // (mW/mg)*°C * (6 s/°C) = J/g
+    const enthalpyJg = Number((area * secPerC).toFixed(1));
 
     raw.push({
       id: `DE${raw.length + 1}`,
@@ -612,9 +654,57 @@ export function detectDscEvents(
       prominence: Number(prominence.toFixed(3)),
       enthalpyJg: isEndo ? enthalpyJg : -enthalpyJg,
       behavior: isEndo
-        ? `Endothermic event (ΔH ≈ ${enthalpyJg} J/g) — consistent with melting, desolvation, or polymorphic transition.`
-        : `Exothermic event (ΔH ≈ −${enthalpyJg} J/g) — consistent with crystallization or thermal decomposition.`,
+        ? `Endothermic event (ΔH ≈ ${enthalpyJg} J/g @ ${beta} °C/min) — consistent with melting, desolvation, or polymorphic transition.`
+        : `Exothermic event (ΔH ≈ −${enthalpyJg} J/g @ ${beta} °C/min) — consistent with crystallization or thermal decomposition.`,
       color: isEndo ? '#DC2626' : '#0284C7',
+    });
+  }
+
+  // 2. Glass-transition (Tg) baseline-step detection (far from sharp peaks)
+  const endoSign = convention === 'endo_down' ? -1 : 1;
+  const win = Math.min(12, Math.max(5, Math.floor(sorted.length / 25)));
+  const minStep = Math.max(0.14, thr * 0.4);
+  let bestTgIdx = -1;
+  let bestStep = 0;
+
+  for (let i = win + 2; i < sorted.length - win - 2; i++) {
+    const tC = sorted[i].tempC;
+    if (raw.some((e) => tC >= e.onsetC - 6 && tC <= e.endsetC + 6)) continue;
+    let preSum = 0;
+    let postSum = 0;
+    for (let k = i - win; k < i - 1; k++) preSum += sorted[k].heatFlow;
+    for (let k = i + 2; k <= i + win; k++) postSum += sorted[k].heatFlow;
+    const preAvg = preSum / Math.max(1, win - 1);
+    const postAvg = postSum / Math.max(1, win - 1);
+    const step = (postAvg - preAvg) * endoSign; // positive for endothermic Cp jump
+    if (step < minStep) continue;
+    // Require flat pre/post plateaus (real Tg baseline step, not tail of a peak)
+    const preSpread = Math.abs(sorted[i - 2].heatFlow - sorted[i - win].heatFlow);
+    const postSpread = Math.abs(sorted[i + win].heatFlow - sorted[i + 2].heatFlow);
+    if (preSpread > step * 0.65 || postSpread > step * 0.65) continue;
+    const yMid = sorted[i].heatFlow;
+    const loB = Math.min(preAvg, postAvg);
+    const hiB = Math.max(preAvg, postAvg);
+    if (yMid < loB - 0.05 || yMid > hiB + 0.05) continue;
+    if (step > bestStep) {
+      bestStep = step;
+      bestTgIdx = i;
+    }
+  }
+
+  if (bestTgIdx >= 0) {
+    const tgC = Number(sorted[bestTgIdx].tempC.toFixed(1));
+    raw.push({
+      id: `DE${raw.length + 1}`,
+      eventType: 'Tg-step',
+      onsetC: Number(sorted[Math.max(0, bestTgIdx - 4)].tempC.toFixed(1)),
+      peakC: tgC,
+      endsetC: Number(sorted[Math.min(sorted.length - 1, bestTgIdx + 4)].tempC.toFixed(1)),
+      heatFlowPeak: Number(sorted[bestTgIdx].heatFlow.toFixed(3)),
+      prominence: Number(bestStep.toFixed(3)),
+      enthalpyJg: 0,
+      behavior: `Endothermic glass-transition baseline step (ΔHF ≈ ${bestStep.toFixed(2)} mW/mg) near ${tgC} °C.`,
+      color: '#7C3AED',
     });
   }
 
@@ -682,42 +772,39 @@ export function compareDscEvents(
   };
 }
 
-/** Resample DSC curve onto uniform 25 -> 350 °C grid (step 2 °C). */
-function resampleDscGrid(points: DscPoint[], stepC = 2): number[] {
-  const sorted = [...points]
-    .filter((p) => Number.isFinite(p.tempC) && Number.isFinite(p.heatFlow))
-    .sort((a, b) => a.tempC - b.tempC);
-  const out: number[] = [];
-  if (sorted.length < 2) {
-    for (let t = 25; t <= 350; t += stepC) out.push(0);
-    return out;
-  }
-  for (let t = 25; t <= 350; t += stepC) {
-    if (t <= sorted[0].tempC) {
-      out.push(sorted[0].heatFlow);
-      continue;
-    }
-    if (t >= sorted[sorted.length - 1].tempC) {
-      out.push(sorted[sorted.length - 1].heatFlow);
-      continue;
-    }
-    let lo = 0;
-    let hi = sorted.length - 1;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (sorted[mid].tempC <= t) lo = mid;
-      else hi = mid;
-    }
-    const p0 = sorted[lo];
-    const p1 = sorted[hi];
-    const frac = p1.tempC === p0.tempC ? 0 : (t - p0.tempC) / (p1.tempC - p0.tempC);
-    out.push(p0.heatFlow + frac * (p1.heatFlow - p0.heatFlow));
-  }
-  return out;
+interface CachedDscRef {
+  name: string;
+  kind: 'API' | 'EXCIPIENT';
+  primaryTmC?: number;
+  downVec: number[];
+  upVec: number[];
+}
+
+const DSC_LIB_GRID_START = 25;
+const DSC_LIB_GRID_END = 350;
+const DSC_LIB_STEP = 2;
+
+let cachedDscLib: CachedDscRef[] | null = null;
+function getCachedDscLibrary(): CachedDscRef[] {
+  if (cachedDscLib) return cachedDscLib;
+  const entries: Array<{ name: string; kind: 'API' | 'EXCIPIENT'; events: DscThermalEvent[] }> = [
+    ...REFERENCE_DSC.map((r) => ({ name: r.label.split('(')[0].trim(), kind: 'API' as const, events: r.events })),
+    ...EXCIPIENT_DSC_PRESETS.map((e) => ({ name: e.label, kind: 'EXCIPIENT' as const, events: e.events })),
+  ];
+  cachedDscLib = entries.map((entry) => ({
+    name: entry.name,
+    kind: entry.kind,
+    primaryTmC: entry.events.find((e) => e.eventType === 'Tm')?.peakC,
+    downVec: buildDscCurve(entry.events, 'endo_down', DSC_LIB_GRID_START, DSC_LIB_GRID_END, DSC_LIB_STEP).map((p) => p.heatFlow),
+    upVec: buildDscCurve(entry.events, 'endo_up', DSC_LIB_GRID_START, DSC_LIB_GRID_END, DSC_LIB_STEP).map((p) => p.heatFlow),
+  }));
+  return cachedDscLib;
 }
 
 /**
  * HQI Thermal Library Search (0–1000) across all 11 curated APIs + 8 excipients.
+ * Uses cached reference vectors (~20× faster) and correlates strictly over the
+ * overlapping temperature span so partial scans (e.g., 25–150 °C) match accurately.
  */
 export function searchDscLibrary(
   points: DscPoint[],
@@ -725,30 +812,56 @@ export function searchDscLibrary(
   topK = 5
 ): DscLibraryHit[] {
   if (!points || points.length < 3) return [];
-  const qVec = resampleDscGrid(points, 2);
-  const n = qVec.length;
-  const qMean = qVec.reduce((s, v) => s + v, 0) / n;
+  const sorted = [...points]
+    .filter((p) => Number.isFinite(p.tempC) && Number.isFinite(p.heatFlow))
+    .sort((a, b) => a.tempC - b.tempC);
+  if (sorted.length < 3) return [];
+
+  const qMin = Math.max(DSC_LIB_GRID_START, sorted[0].tempC);
+  const qMax = Math.min(DSC_LIB_GRID_END, sorted[sorted.length - 1].tempC);
+  if (qMax - qMin < 10) return [];
+
+  const startIdx = Math.max(0, Math.ceil((qMin - DSC_LIB_GRID_START) / DSC_LIB_STEP));
+  const endIdx = Math.min(
+    Math.floor((DSC_LIB_GRID_END - DSC_LIB_GRID_START) / DSC_LIB_STEP),
+    Math.floor((qMax - DSC_LIB_GRID_START) / DSC_LIB_STEP)
+  );
+  const n = endIdx - startIdx + 1;
+  if (n < 5) return [];
+
+  // Interpolate query strictly inside [startIdx, endIdx]
+  const qVec = new Array<number>(n);
+  let qSum = 0;
+  let cursor = 0;
+  for (let i = 0; i < n; i++) {
+    const t = DSC_LIB_GRID_START + (startIdx + i) * DSC_LIB_STEP;
+    while (cursor < sorted.length - 2 && sorted[cursor + 1].tempC < t) cursor++;
+    const p0 = sorted[cursor];
+    const p1 = sorted[Math.min(sorted.length - 1, cursor + 1)];
+    const frac = p1.tempC === p0.tempC ? 0 : (t - p0.tempC) / (p1.tempC - p0.tempC);
+    const val = p0.heatFlow + frac * (p1.heatFlow - p0.heatFlow);
+    qVec[i] = val;
+    qSum += val;
+  }
+  const qMean = qSum / n;
   let qVar = 0;
-  for (let i = 0; i < n; i++) qVar += (qVec[i] - qMean) * (qVec[i] - qMean);
+  for (let i = 0; i < n; i++) {
+    const d = qVec[i] - qMean;
+    qVar += d * d;
+  }
   if (qVar <= 1e-12) return [];
 
-  const lib: Array<{ name: string; kind: 'API' | 'EXCIPIENT'; events: DscThermalEvent[] }> = [
-    ...REFERENCE_DSC.map((r) => ({ name: r.label.split('(')[0].trim(), kind: 'API' as const, events: r.events })),
-    ...EXCIPIENT_DSC_PRESETS.map((e) => ({ name: e.label, kind: 'EXCIPIENT' as const, events: e.events })),
-  ];
-
+  const lib = getCachedDscLibrary();
   const hits: DscLibraryHit[] = lib.map((entry) => {
-    const rPts = buildDscCurve(entry.events, convention, 25, 350, 2);
-    const rVec = rPts.map((p) => p.heatFlow);
-    const len = Math.min(n, rVec.length);
-    let rMean = 0;
-    for (let i = 0; i < len; i++) rMean += rVec[i];
-    rMean /= len;
+    const rFull = convention === 'endo_down' ? entry.downVec : entry.upVec;
+    let rSum = 0;
+    for (let i = 0; i < n; i++) rSum += rFull[startIdx + i];
+    const rMean = rSum / n;
     let num = 0;
     let rVar = 0;
-    for (let i = 0; i < len; i++) {
+    for (let i = 0; i < n; i++) {
       const dq = qVec[i] - qMean;
-      const dr = rVec[i] - rMean;
+      const dr = rFull[startIdx + i] - rMean;
       num += dq * dr;
       rVar += dr * dr;
     }
@@ -757,8 +870,14 @@ export function searchDscLibrary(
     const hqi = Math.round(Math.max(0, pearsonR) * 1000);
     const tier: DscLibraryHit['tier'] =
       hqi >= 850 ? 'EXACT' : hqi >= 680 ? 'STRONG' : hqi >= 480 ? 'MODERATE' : 'WEAK';
-    const primaryTmC = entry.events.find((e) => e.eventType === 'Tm')?.peakC;
-    return { name: entry.name, kind: entry.kind, hqi, pearsonR: Number(pearsonR.toFixed(3)), tier, primaryTmC };
+    return {
+      name: entry.name,
+      kind: entry.kind,
+      hqi,
+      pearsonR: Number(pearsonR.toFixed(3)),
+      tier,
+      primaryTmC: entry.primaryTmC,
+    };
   });
 
   return hits.sort((a, b) => b.hqi - a.hqi).slice(0, Math.max(1, topK));

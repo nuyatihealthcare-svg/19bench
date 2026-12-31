@@ -445,8 +445,8 @@ export const Module12DscWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
     [csvBasePoints, preprocessOpts.firstDerivative]
   );
   const csvEvents = useMemo(
-    () => detectDscEvents(csvBasePoints, assessment.csvConvention, assessment.minProminence),
-    [csvBasePoints, assessment.csvConvention, assessment.minProminence]
+    () => detectDscEvents(csvBasePoints, assessment.csvConvention, assessment.minProminence, assessment.predictive.heatingRateCMin),
+    [csvBasePoints, assessment.csvConvention, assessment.minProminence, assessment.predictive.heatingRateCMin]
   );
   const csvMatch = useMemo(() => compareDscEvents(pred.events, csvEvents, 12), [pred.events, csvEvents]);
   const csvLibraryHits = useMemo(
@@ -455,8 +455,8 @@ export const Module12DscWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
   );
 
   const imgEvents = useMemo(
-    () => detectDscEvents(assessment.imagePoints, 'endo_down', Math.max(0.2, assessment.minProminence * 0.7)),
-    [assessment.imagePoints, assessment.minProminence]
+    () => detectDscEvents(assessment.imagePoints, 'endo_down', Math.max(0.2, assessment.minProminence * 0.7), assessment.predictive.heatingRateCMin),
+    [assessment.imagePoints, assessment.minProminence, assessment.predictive.heatingRateCMin]
   );
   const imgMatch = useMemo(() => compareDscEvents(pred.events, imgEvents, 18), [pred.events, imgEvents]);
   const imgLibraryHits = useMemo(
@@ -909,6 +909,25 @@ export const Module12DscWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] font-mono font-bold">k = {subScale.toFixed(2)}</span>
                       <input type="range" min={0} max={1.5} step={0.05} value={subScale} onChange={(e) => setSubScale(Number(e.target.value))} className="flex-1" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cs = pred.componentCurves.find((c) => c.id === activeSubId);
+                          if (cs) setSubScale(Number((cs.weightPct / 100).toFixed(2)));
+                        }}
+                        className="px-2 py-0.5 rounded border border-slate-300 text-[10px] font-mono cursor-pointer"
+                        style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      >
+                        Match w/w
+                      </button>
+                      <label className="flex items-center gap-1 text-[10px] font-semibold cursor-pointer whitespace-nowrap" style={{ color: '#334155' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(assessment.predictive.showComponentOverlays)}
+                          onChange={(e) => updatePred({ showComponentOverlays: e.target.checked })}
+                        />
+                        Overlays
+                      </label>
                     </div>
                   </div>
                   {renderDscSvg(
@@ -1050,6 +1069,24 @@ export const Module12DscWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
               />
             </div>
 
+            <div className="flex gap-1.5">
+              {(['endo_down', 'endo_up'] as const).map((conv) => (
+                <button
+                  key={conv}
+                  type="button"
+                  onClick={() => commit({ ...assessment, csvConvention: conv })}
+                  className="flex-1 py-1 rounded text-[10.5px] font-bold border cursor-pointer"
+                  style={{
+                    backgroundColor: assessment.csvConvention === conv ? '#047857' : '#F8FAFC',
+                    color: assessment.csvConvention === conv ? '#FFFFFF' : '#334155',
+                    borderColor: assessment.csvConvention === conv ? '#047857' : '#CBD5E1',
+                  }}
+                >
+                  {conv === 'endo_down' ? 'Endo Down (↓)' : 'Endo Up (↑)'}
+                </button>
+              ))}
+            </div>
+
             <MatchVerdictCard match={csvMatch} label={assessment.predictive.sampleName} />
           </div>
 
@@ -1167,14 +1204,90 @@ export const Module12DscWorkbench: React.FC<Props> = ({ ledger, updateLedger }) 
             {imgBusy && <div className="text-xs font-mono" style={{ color: '#7C3AED' }}>Digitizing curve pixels…</div>}
 
             {assessment.imageConfig && (
-              <button
-                type="button"
-                onClick={() => runImageExtraction(assessment.imageConfig!)}
-                className="w-full py-1.5 rounded text-xs font-semibold cursor-pointer"
-                style={{ backgroundColor: '#7C3AED', color: '#FFFFFF' }}
-              >
-                Re-Extract Curve
-              </button>
+              <div className="space-y-2 border-t border-slate-200 pt-2">
+                <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
+                  <label className="block">
+                    <span className="font-semibold" style={{ color: '#475569' }}>T Start (°C)</span>
+                    <input
+                      type="number"
+                      className="w-full px-1.5 py-1 rounded border border-slate-300 font-mono"
+                      style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      value={assessment.imageConfig.xStartC}
+                      onChange={(e) => commit({ ...assessment, imageConfig: { ...assessment.imageConfig!, xStartC: Number(e.target.value) } })}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="font-semibold" style={{ color: '#475569' }}>T End (°C)</span>
+                    <input
+                      type="number"
+                      className="w-full px-1.5 py-1 rounded border border-slate-300 font-mono"
+                      style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      value={assessment.imageConfig.xEndC}
+                      onChange={(e) => commit({ ...assessment, imageConfig: { ...assessment.imageConfig!, xEndC: Number(e.target.value) } })}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="font-semibold" style={{ color: '#475569' }}>HF Min</span>
+                    <input
+                      type="number"
+                      className="w-full px-1.5 py-1 rounded border border-slate-300 font-mono"
+                      style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      value={assessment.imageConfig.yMin}
+                      onChange={(e) => commit({ ...assessment, imageConfig: { ...assessment.imageConfig!, yMin: Number(e.target.value) } })}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="font-semibold" style={{ color: '#475569' }}>HF Max</span>
+                    <input
+                      type="number"
+                      className="w-full px-1.5 py-1 rounded border border-slate-300 font-mono"
+                      style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                      value={assessment.imageConfig.yMax}
+                      onChange={(e) => commit({ ...assessment, imageConfig: { ...assessment.imageConfig!, yMax: Number(e.target.value) } })}
+                    />
+                  </label>
+                </div>
+                <div className="flex gap-1.5">
+                  {(['dark', 'colored'] as const).map((pol) => (
+                    <button
+                      key={pol}
+                      type="button"
+                      onClick={() => commit({ ...assessment, imageConfig: { ...assessment.imageConfig!, curvePolarity: pol } })}
+                      className="flex-1 py-1 rounded text-[10.5px] font-bold border cursor-pointer"
+                      style={{
+                        backgroundColor: assessment.imageConfig!.curvePolarity === pol ? '#7C3AED' : '#F8FAFC',
+                        color: assessment.imageConfig!.curvePolarity === pol ? '#FFFFFF' : '#334155',
+                        borderColor: assessment.imageConfig!.curvePolarity === pol ? '#7C3AED' : '#CBD5E1',
+                      }}
+                    >
+                      {pol === 'dark' ? 'Dark Curve' : 'Colored Curve'}
+                    </button>
+                  ))}
+                </div>
+                <div>
+                  <div className="flex justify-between text-[10.5px] font-semibold">
+                    <span style={{ color: '#475569' }}>Sensitivity</span>
+                    <span className="font-mono">{assessment.imageConfig.sensitivity}/10</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={10}
+                    step={1}
+                    value={assessment.imageConfig.sensitivity}
+                    onChange={(e) => commit({ ...assessment, imageConfig: { ...assessment.imageConfig!, sensitivity: Number(e.target.value) } })}
+                    className="w-full"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => runImageExtraction(assessment.imageConfig!)}
+                  className="w-full py-1.5 rounded text-xs font-semibold cursor-pointer"
+                  style={{ backgroundColor: '#7C3AED', color: '#FFFFFF' }}
+                >
+                  Re-Extract Curve
+                </button>
+              </div>
             )}
 
             <MatchVerdictCard match={imgMatch} label={assessment.predictive.sampleName} />
