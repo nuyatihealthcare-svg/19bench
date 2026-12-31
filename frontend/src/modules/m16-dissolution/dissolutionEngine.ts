@@ -11,12 +11,16 @@ import { runM15BridgeSimulation, createInitialModule15Assessment } from '../m15-
 
 function hashM16(payload: unknown): string {
   const s = JSON.stringify(payload);
-  let h = 0x811c9dc5;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
   for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
+    const c = s.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x01000193);
   }
-  return `m16-${(h >>> 0).toString(16).padStart(8, '0')}`;
+  return `m16-${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 function ols(xs: number[], ys: number[]): { slope: number; intercept: number; r2: number } {
@@ -79,14 +83,15 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
   let prevSum = 0;
   const corrected: M16CorrectedPoint[] = sorted.map((p, idx) => {
     const raw = Math.max(0, Math.min(120, p.testRawPct));
+    const refClamped = Math.max(0, Math.min(120, p.refPct));
     const corr = a.applyVolumeCorrection && idx > 0 ? Math.min(110, raw + (vs / vm) * prevSum) : raw;
     prevSum += raw;
     return {
       timeMin: p.timeMin,
       testRawPct: Number(raw.toFixed(2)),
       testCorrPct: Number(corr.toFixed(2)),
-      refPct: Number(Math.max(0, Math.min(120, p.refPct)).toFixed(2)),
-      absDiffPct: Number(Math.abs(corr - p.refPct).toFixed(2)),
+      refPct: Number(refClamped.toFixed(2)),
+      absDiffPct: Number(Math.abs(corr - refClamped).toFixed(2)),
     };
   });
 
@@ -227,8 +232,9 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
   {
     const wPts = pos.filter((p) => p.testCorrPct > 0.5 && p.testCorrPct < 99);
     const f = ols(wPts.map((p) => Math.log(p.timeMin)), wPts.map((p) => Math.log(-Math.log(1 - p.testCorrPct / 100))));
-    const beta = Math.max(0.1, f.slope);
-    const td = Math.exp(-f.intercept / beta);
+    const beta = Math.max(0.1, Number.isFinite(f.slope) ? f.slope : 0.1);
+    const tdRaw = Math.exp(-f.intercept / beta);
+    const td = Number.isFinite(tdRaw) ? Math.max(0.1, Math.min(1e6, tdRaw)) : 120;
     const pred = allTimes.map((t) => ({
       timeMin: t,
       pct: Number((t <= 0 ? 0 : Math.max(0, Math.min(100, 100 * (1 - Math.exp(-Math.pow(t / Math.max(0.1, td), beta)))))).toFixed(2)),
@@ -242,7 +248,7 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
     );
   }
 
-  const bestModel = [...models].sort((x, y) => y.r2 - x.r2)[0] || null;
+  const bestModel = [...models].sort((x, y) => (y.adjR2 !== x.adjR2 ? y.adjR2 - x.adjR2 : x.aic - y.aic))[0] || null;
   const activeGates: M16Gate[] = ['EXPERIMENTAL', sinkPass ? 'SINK_VERIFIED' : 'SINK_LIMITED'];
   if (a.coupledFromM15) activeGates.push('COUPLED_M15');
   if (similarityVerdict === 'SIMILAR') activeGates.push('SIMILAR_F2');
@@ -268,7 +274,7 @@ export function analyzeModule16Dissolution(a: Module16Assessment): M16Result {
     sinkPass,
     models,
     bestModel,
-    summary: `f₁ = ${f1.toFixed(2)}, f₂ = ${f2.toFixed(2)} (${similarityVerdict}) · Best fit: ${bestModel?.name || 'N/A'} (R²=${bestModel?.r2.toFixed(4) ?? '0'}) · Sink ${sinkRatio}×.`,
+    summary: `f₁ = ${f1.toFixed(2)}, f₂ = ${f2.toFixed(2)} (${similarityVerdict}) · Best fit: ${bestModel?.name || 'N/A'} (Adj R²=${bestModel?.adjR2.toFixed(4) ?? '0'}, R²=${bestModel?.r2.toFixed(4) ?? '0'}) · Sink ${sinkRatio}×.`,
   };
 }
 

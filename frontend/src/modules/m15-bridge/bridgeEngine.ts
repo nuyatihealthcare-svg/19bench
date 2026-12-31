@@ -15,12 +15,16 @@ export const M15_BATCH_COLORS = ['#0284C7', '#EA580C', '#10B981', '#7C3AED', '#D
 
 function hashM15(payload: unknown): string {
   const s = JSON.stringify(payload);
-  let h = 0x811c9dc5;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
   for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
+    const c = s.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x01000193);
   }
-  return `m15-${(h >>> 0).toString(16).padStart(8, '0')}`;
+  return `m15-${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 function interpCrossing(pts: M15CurvePoint[], targetPct: number): number | null {
@@ -53,16 +57,23 @@ export function runM15BridgeSimulation(params: M15BridgeParams): M15BridgeResult
   const surfBoost = M15_MEDIA_DEFAULTS[medium].surfactantBoost;
   const pH = Number.isFinite(params.mediumPh) ? Math.max(1, Math.min(9, params.mediumPh!)) : M15_MEDIA_DEFAULTS[medium].ph;
 
-  // Gentle Henderson–Hasselbalch shift around neutral pH 6.8 (clamped for safety)
+  // Gentle Henderson–Hasselbalch shift around neutral pH 6.8 (clamped for safety, handles amphoteric)
   const smi = params.canonicalSmiles || '';
   const looksAcidic = /C\(=O\)O(?!\w)|O=C\(O\)/.test(smi);
   const looksBasic = /N(?!\(=O\)|#C)/.test(smi) && !/C\(=O\)N/.test(smi);
   let phFactor = 1.0;
-  if (looksAcidic) phFactor = Math.max(0.35, Math.min(3.5, Math.pow(10, (pH - 6.8) * 0.18)));
-  else if (looksBasic) phFactor = Math.max(0.35, Math.min(3.5, Math.pow(10, (6.8 - pH) * 0.18)));
+  if (looksAcidic && looksBasic) {
+    phFactor = Math.max(0.5, Math.min(2.5, Math.pow(10, Math.abs(pH - 6.0) * 0.12)));
+  } else if (looksAcidic) {
+    phFactor = Math.max(0.35, Math.min(3.5, Math.pow(10, (pH - 6.8) * 0.18)));
+  } else if (looksBasic) {
+    phFactor = Math.max(0.35, Math.min(3.5, Math.pow(10, (6.8 - pH) * 0.18)));
+  }
 
-  const effectiveSolubilityMgMl = Number((baseCs * surfBoost * phFactor).toFixed(4));
-  const sinkRatio = Number(((effectiveSolubilityMgMl * volMl) / doseMg).toFixed(2));
+  // Keep full-precision positive Cs for physics math so ultra-low solubility never rounds to 0 -> 0/0 NaN
+  const csEffRaw = Math.max(1e-6, baseCs * surfBoost * phFactor);
+  const effectiveSolubilityMgMl = Number(csEffRaw.toFixed(6));
+  const sinkRatio = Number(((csEffRaw * volMl) / doseMg).toFixed(2));
   const sinkPass = sinkRatio >= 3;
   const maxTheoreticalPct = Math.min(100, sinkRatio * 100);
 
@@ -83,7 +94,7 @@ export function runM15BridgeSimulation(params: M15BridgeParams): M15BridgeResult
     if (i > 0) {
       const cNow = dissolvedMg / volMl;
       const availableMg = Math.max(0, doseMg * liberatedFrac - dissolvedMg);
-      const drivingForce = Math.max(0, (effectiveSolubilityMgMl - cNow) / effectiveSolubilityMgMl);
+      const drivingForce = Math.max(0, (csEffRaw - cNow) / Math.max(1e-9, csEffRaw));
       const dM = availableMg * (1 - Math.exp(-kDiss * stepMin * (0.4 + 0.6 * drivingForce)));
       dissolvedMg = Math.min(doseMg * (maxTheoreticalPct / 100), dissolvedMg + dM);
     }

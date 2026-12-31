@@ -170,6 +170,10 @@ export function calculateDisintegrationMetrics(
       dtCalc = Math.max(600, dtCalc * 1.4); // Slow oral dissolution
     } else if (formulation.dosageForm === 'pellets') {
       dtCalc = Math.max(45, dtCalc * 0.55); // High surface area MUPS
+    } else if (formulation.dosageForm === 'sugar-coated') {
+      dtCalc += coatingThickness > 0 ? coatingThickness * 1.4 : 180; // Multi-layer sugar coat dissolution lag
+    } else if (formulation.dosageForm === 'buccal') {
+      dtCalc = Math.max(900, dtCalc * 2.2); // Mucoadhesive sustained buccal erosion
     } else if (formulation.dosageForm === 'suppository') {
       dtCalc = Math.max(240, dtCalc * 0.9 + 180); // Melting/softening at 37 °C
     }
@@ -191,7 +195,12 @@ export function calculateDisintegrationMetrics(
 
     let conclusion = '';
     if (formulation.dosageForm === 'enteric-coated' && formulation.bufferType === '0.1N HCl (Acid Stage)') {
-      conclusion = 'Acid Stage Pass: Enteric coat remains intact across 2 h exposure in 0.1N HCl (switch to pH 6.8 to evaluate release).';
+      if (uspPass) {
+        conclusion = 'Acid Stage Pass: Enteric coat remains intact across 2 h exposure in 0.1N HCl (switch to pH 6.8 to evaluate release).';
+      } else {
+        const thick = coatingThickness > 0 ? Math.round(coatingThickness) : 55;
+        conclusion = `Acid Stage FAIL: Enteric coat (${thick} µm) breached prematurely at ${predictedDT} s (< 7200 s required in 0.1N HCl). Increase coating thickness to ≥ 45 µm.`;
+      }
     } else if (bondStrengthRatio < 1.0) {
       conclusion = 'Critical: Swelling stress is insufficient to overcome inter-particulate bond strength (EEPA adhesion mismatch). Raise superdisintegrant or lower compression force.';
     } else if (predictedDT < 30) {
