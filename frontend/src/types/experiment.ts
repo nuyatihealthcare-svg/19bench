@@ -557,6 +557,7 @@ export interface ExperimentLedger {
   m18: { selectedTable: 'solubility' | 'compatibility' | 'dissolution' | 'kinetics'; caption: string };
   module18_assessment?: import('./module18').Module18Assessment;
   m19: QuoteNote[];
+  module19_assessment?: import('./module19').Module19Assessment;
 }
 
 export interface LabManual {

@@ -184,12 +184,12 @@ export const MODULES_META: ModuleMeta[] = [
   },
   {
     id: 19,
-    shortTitle: 'Quotes & Audit Notes',
-    title: '19. Experiment Quotes & Framing Notes',
+    shortTitle: 'Dossier & Viva Hub',
+    title: '19. Manuscript, Viva Defense & Audit Dossier Hub',
     phase: 'Reporting',
-    formulaTitle: 'Viva, Manuscript & Audit Trail',
-    formulaLatex: '\\text{Ledger: } Experiment\\_ID \\rightarrow \\text{Steps 1–19}',
-    guideline: 'Capture viva defense answers, manuscript phrasing, and timestamped audit notes per step, then export the complete Experiment_ID report.',
+    formulaTitle: 'Capstone Synthesis & Master Audit Hash',
+    formulaLatex: '\\text{Dossier: } M1 \\rightarrow M19 \\;\\vert\\; \\text{Word / MD / LaTeX / JSON}',
+    guideline: 'Auto-draft Abstract, Methods, Results & Limitations from M1–M18, prepare context-aware Viva Q&A, manage pinned audit notes, and export the complete 19-module dossier.',
     computeBadge: 'Deterministic',
   },
 ];

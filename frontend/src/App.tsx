@@ -37,9 +37,7 @@ import { Module15BridgeWorkbench } from './modules/m15-bridge/Module15BridgeWork
 import { Module16DissolutionWorkbench } from './modules/m16-dissolution/Module16DissolutionWorkbench';
 import { Module17ChartsWorkbench } from './modules/m17-charts/Module17ChartsWorkbench';
 import { Module18TablesWorkbench } from './modules/m18-tables/Module18TablesWorkbench';
-import {
-  Module19QuotesNotes,
-} from './modules/Modules15to19';
+import { Module19DossierWorkbench } from './modules/m19-dossier/Module19DossierWorkbench';
 
 const MANUALS_STORAGE_KEY = '19bench_manuals_v1';
 const RESEARCHER_STORAGE_KEY = '19bench_researcher';
@@ -334,7 +332,7 @@ export function App() {
       case 16: return <Module16DissolutionWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 17: return <Module17ChartsWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 18: return <Module18TablesWorkbench ledger={ledger} updateLedger={updateLedger} />;
-      case 19: return <Module19QuotesNotes ledger={ledger} updateLedger={updateLedger} />;
+      case 19: return <Module19DossierWorkbench ledger={ledger} updateLedger={updateLedger} />;
       default: return null;
     }
   };
