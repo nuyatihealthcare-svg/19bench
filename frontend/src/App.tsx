@@ -35,8 +35,8 @@ import { Module13ParticleWorkbench } from './modules/m13-particle/Module13Partic
 import { Module14DisintegRxWorkbench } from './modules/m14-disintegrx/Module14DisintegRxWorkbench';
 import { Module15BridgeWorkbench } from './modules/m15-bridge/Module15BridgeWorkbench';
 import { Module16DissolutionWorkbench } from './modules/m16-dissolution/Module16DissolutionWorkbench';
+import { Module17ChartsWorkbench } from './modules/m17-charts/Module17ChartsWorkbench';
 import {
-  Module17OriginChart,
   Module18TablesBuilder,
   Module19QuotesNotes,
 } from './modules/Modules15to19';
@@ -332,7 +332,7 @@ export function App() {
       case 14: return <Module14DisintegRxWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 15: return <Module15BridgeWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 16: return <Module16DissolutionWorkbench ledger={ledger} updateLedger={updateLedger} />;
-      case 17: return <Module17OriginChart ledger={ledger} updateLedger={updateLedger} />;
+      case 17: return <Module17ChartsWorkbench ledger={ledger} updateLedger={updateLedger} />;
       case 18: return <Module18TablesBuilder ledger={ledger} updateLedger={updateLedger} />;
       case 19: return <Module19QuotesNotes ledger={ledger} updateLedger={updateLedger} />;
       default: return null;

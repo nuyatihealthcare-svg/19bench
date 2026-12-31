@@ -164,12 +164,12 @@ export const MODULES_META: ModuleMeta[] = [
   },
   {
     id: 17,
-    shortTitle: 'Origin-Style Charts',
-    title: '17. Origin-Style Charting Controls',
+    shortTitle: 'Figure Studio',
+    title: '17. Origin-Style Publication Figure Studio',
     phase: 'Reporting',
-    formulaTitle: 'Publication Figure Styling',
-    formulaLatex: '\\text{Presets: Nature / ACS / Elsevier / Minimal}',
-    guideline: 'Customize multi-series overlays, axis labels, error bars, log/linear scales, and journal presets synced to your active Experiment_ID.',
+    formulaTitle: 'Multi-Panel Figures, t-test/ANOVA & Journal Pre-Flight',
+    formulaLatex: 't = \\frac{\\bar{x}_1 - \\bar{x}_2}{\\sqrt{s_1^2/n_1 + s_2^2/n_2}}, \\quad F = \\frac{MS_{between}}{MS_{within}}',
+    guideline: 'Live-linked to M9–M16 + CSV/TSV. Build 7 chart types with real Welch t-test/ANOVA brackets, 95% CI, ICH Q1A t90, Bland–Altman, colorblind preview, 300/600 DPI PNG/SVG, and A/B/C/D multi-panel composer.',
     computeBadge: 'Deterministic',
   },
   {
