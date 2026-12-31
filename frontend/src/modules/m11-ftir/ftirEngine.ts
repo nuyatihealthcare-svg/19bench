@@ -97,6 +97,115 @@ const REFERENCE_FTIR: RefFtirEntry[] = [
       { id: 'B8', wavenumber: 837, rangeLabel: '855–820', group: 'para-Ar C–H oop', vibrationType: 'Out-of-plane ring bend', intensity: 's', depthPct: 56, widthCm: 20, behavior: 'Diagnostic strong band of 1,4-disubstituted (para) benzene.', color: '#0f766e' },
     ],
   },
+  {
+    key: 'ibuprofen',
+    label: 'Ibuprofen',
+    matches: ['ibuprofen', 'CC(C)Cc1ccc(C(C)C(=O)O)cc1'],
+    bands: [
+      { id: 'I1', wavenumber: 2955, rangeLabel: '2980–2860', group: 'Aliphatic C–H', vibrationType: 'sp³ C–H stretch (iBu/CH₃)', intensity: 'vs', depthPct: 68, widthCm: 54, behavior: 'Strong asymmetric/symmetric stretches of isobutyl and α-methyl groups.', color: '#475569' },
+      { id: 'I2', wavenumber: 1720, rangeLabel: '1735–1700', group: 'Carboxylic C=O', vibrationType: 'Acid C=O stretch', intensity: 'vs', depthPct: 78, widthCm: 24, behavior: 'Hallmark sharp intense carbonyl stretch of ibuprofen propionic acid.', color: '#dc2626' },
+      { id: 'I3', wavenumber: 1508, rangeLabel: '1520–1495', group: 'Aromatic C=C', vibrationType: 'Ring skeletal stretch', intensity: 'm', depthPct: 44, widthCm: 22, behavior: 'para-Disubstituted phenyl ring skeletal stretch.', color: '#16a34a' },
+      { id: 'I4', wavenumber: 1420, rangeLabel: '1435–1405', group: 'Acid O–H / C–H', vibrationType: 'In-plane O–H bend', intensity: 'm', depthPct: 46, widthCm: 24, behavior: 'Coupled C–O–H deformation of carboxylic acid dimer.', color: '#64748b' },
+      { id: 'I5', wavenumber: 1230, rangeLabel: '1245–1215', group: 'Carboxylic C–O', vibrationType: 'C–O stretch', intensity: 's', depthPct: 58, widthCm: 24, behavior: 'Strong C–O stretch of carboxylic acid.', color: '#2563eb' },
+      { id: 'I6', wavenumber: 935, rangeLabel: '955–915', group: 'Acid O–H oop', vibrationType: 'O–H out-of-plane bend', intensity: 'm', depthPct: 40, widthCm: 28, behavior: 'Dimeric carboxylic acid out-of-plane bend.', color: '#0284c7' },
+      { id: 'I7', wavenumber: 779, rangeLabel: '795–765', group: 'para-Ar C–H oop', vibrationType: 'Out-of-plane ring bend', intensity: 's', depthPct: 52, widthCm: 20, behavior: 'Diagnostic out-of-plane wag of 1,4-disubstituted aromatic ring.', color: '#0f766e' },
+    ],
+  },
+  {
+    key: 'caffeine',
+    label: 'Caffeine',
+    matches: ['caffeine', 'Cn1cnc2c1c(=O)n(C)c(=O)n2C'],
+    bands: [
+      { id: 'C1', wavenumber: 3112, rangeLabel: '3130–3090', group: 'Imidazole =C–H', vibrationType: 'Heteroaromatic C–H stretch', intensity: 'w', depthPct: 24, widthCm: 22, behavior: 'Sharp C–H stretch of imidazole ring H-8.', color: '#0d9488' },
+      { id: 'C2', wavenumber: 2954, rangeLabel: '2980–2920', group: 'N–CH₃ C–H', vibrationType: 'Methyl C–H stretch', intensity: 'm', depthPct: 34, widthCm: 36, behavior: 'Stretching of the three N-methyl substituents.', color: '#475569' },
+      { id: 'C3', wavenumber: 1700, rangeLabel: '1715–1685', group: 'Imide C=O (C-6)', vibrationType: 'Asym C=O stretch', intensity: 'vs', depthPct: 74, widthCm: 22, behavior: 'Strong sharp band from xanthine C-6 carbonyl.', color: '#dc2626' },
+      { id: 'C4', wavenumber: 1658, rangeLabel: '1675–1640', group: 'Amide C=O (C-2)', vibrationType: 'Conjugated C=O stretch', intensity: 'vs', depthPct: 76, widthCm: 24, behavior: 'Dominant C-2/C=N coupled xanthine carbonyl stretch.', color: '#ea580c' },
+      { id: 'C5', wavenumber: 1548, rangeLabel: '1565–1530', group: 'Imidazole C=C / C=N', vibrationType: 'Ring stretch', intensity: 's', depthPct: 56, widthCm: 22, behavior: 'Characteristic purine/xanthine ring stretch.', color: '#16a34a' },
+      { id: 'C6', wavenumber: 1240, rangeLabel: '1255–1220', group: 'C–N stretch', vibrationType: 'Tertiary amine C–N', intensity: 'm', depthPct: 44, widthCm: 22, behavior: 'N-methyl heterocycle C–N stretch.', color: '#2563eb' },
+      { id: 'C7', wavenumber: 746, rangeLabel: '760–730', group: 'Ring deformation', vibrationType: 'Purine oop bend', intensity: 's', depthPct: 50, widthCm: 20, behavior: 'Diagnostic xanthine ring out-of-plane deformation.', color: '#0f766e' },
+    ],
+  },
+  {
+    key: 'quercetin',
+    label: 'Quercetin',
+    matches: ['quercetin', 'O=c1c(O)c(-c2ccc(O)c(O)c2)oc2cc(O)cc(O)c12'],
+    bands: [
+      { id: 'Q1', wavenumber: 3406, rangeLabel: '3520–3200', group: 'Phenolic O–H', vibrationType: 'O–H stretch (H-bonded)', intensity: 'br', depthPct: 68, widthCm: 140, behavior: 'Strong broad envelope from five phenolic/enol –OH groups.', color: '#0284c7' },
+      { id: 'Q2', wavenumber: 1666, rangeLabel: '1680–1650', group: 'Flavone C=O', vibrationType: 'Conjugated ketone C=O', intensity: 's', depthPct: 64, widthCm: 24, behavior: 'C-4 carbonyl lowered by chelation with 5-OH.', color: '#ea580c' },
+      { id: 'Q3', wavenumber: 1612, rangeLabel: '1625–1595', group: 'Aromatic C=C', vibrationType: 'Ring skeletal stretch', intensity: 'vs', depthPct: 72, widthCm: 24, behavior: 'Strong flavonoid A/B-ring C=C stretching mode.', color: '#16a34a' },
+      { id: 'Q4', wavenumber: 1520, rangeLabel: '1535–1505', group: 'Aromatic C=C', vibrationType: 'B-ring stretch', intensity: 's', depthPct: 60, widthCm: 22, behavior: 'Catechol B-ring skeletal breathing vibration.', color: '#16a34a' },
+      { id: 'Q5', wavenumber: 1318, rangeLabel: '1335–1300', group: 'Phenolic C–O / O–H', vibrationType: 'In-plane bend / stretch', intensity: 's', depthPct: 58, widthCm: 24, behavior: 'Characteristic flavonol C–OH coupled vibration.', color: '#2563eb' },
+      { id: 'Q6', wavenumber: 1168, rangeLabel: '1185–1150', group: 'C–O–C (pyran)', vibrationType: 'Benzopyrone C–O–C', intensity: 's', depthPct: 62, widthCm: 24, behavior: 'Diagnostic flavone C-ring ether stretch.', color: '#2563eb' },
+      { id: 'Q7', wavenumber: 820, rangeLabel: '835–800', group: 'Ar C–H oop', vibrationType: 'Out-of-plane ring bend', intensity: 'm', depthPct: 44, widthCm: 20, behavior: 'B-ring 1,3,4-trisubstituted C–H wag.', color: '#0f766e' },
+    ],
+  },
+  {
+    key: 'resveratrol',
+    label: 'Resveratrol',
+    matches: ['resveratrol', 'Oc1ccc(/C=C/c2cc(O)cc(O)c2)cc1'],
+    bands: [
+      { id: 'R1', wavenumber: 3290, rangeLabel: '3450–3150', group: 'Phenolic O–H', vibrationType: 'O–H stretch (H-bonded)', intensity: 'br', depthPct: 66, widthCm: 145, behavior: 'Broad intense band from three intermolecularly H-bonded phenols.', color: '#0284c7' },
+      { id: 'R2', wavenumber: 1605, rangeLabel: '1620–1590', group: 'Aromatic C=C', vibrationType: 'Ring skeletal stretch', intensity: 's', depthPct: 62, widthCm: 24, behavior: 'Stilbene aryl C=C quadrant stretch.', color: '#16a34a' },
+      { id: 'R3', wavenumber: 1585, rangeLabel: '1595–1570', group: 'Alkene C=C', vibrationType: 'trans-Stilbene C=C', intensity: 's', depthPct: 60, widthCm: 20, behavior: 'Conjugated central double-bond stretch.', color: '#059669' },
+      { id: 'R4', wavenumber: 1512, rangeLabel: '1525–1495', group: 'Aromatic C=C', vibrationType: 'Ring skeletal stretch', intensity: 'vs', depthPct: 66, widthCm: 22, behavior: 'Strong para-hydroxyphenyl ring mode.', color: '#16a34a' },
+      { id: 'R5', wavenumber: 1152, rangeLabel: '1170–1135', group: 'Phenolic C–O', vibrationType: 'Ar–OH stretch', intensity: 's', depthPct: 58, widthCm: 24, behavior: 'Phenolic C–O stretching mode.', color: '#2563eb' },
+      { id: 'R6', wavenumber: 965, rangeLabel: '980–950', group: 'trans-C=C–H wag', vibrationType: 'Out-of-plane =CH bend', intensity: 'vs', depthPct: 64, widthCm: 18, behavior: 'Hallmark sharp peak confirming trans-resveratrol isomer.', color: '#059669' },
+      { id: 'R7', wavenumber: 830, rangeLabel: '845–815', group: 'para-Ar C–H oop', vibrationType: 'Out-of-plane ring bend', intensity: 's', depthPct: 54, widthCm: 20, behavior: 'Diagnostic 1,4-disubstituted B-ring wag.', color: '#0f766e' },
+    ],
+  },
+  {
+    key: 'metformin',
+    label: 'Metformin',
+    matches: ['metformin', 'CN(C)C(=N)NC(=N)N'],
+    bands: [
+      { id: 'MF1', wavenumber: 3370, rangeLabel: '3400–3340', group: 'Primary N–H (asym)', vibrationType: 'N–H stretch', intensity: 's', depthPct: 60, widthCm: 36, behavior: 'Asymmetric stretching of biguanide –NH₂ groups.', color: '#7c3aed' },
+      { id: 'MF2', wavenumber: 3172, rangeLabel: '3210–3130', group: 'Primary N–H (sym)', vibrationType: 'N–H stretch', intensity: 'br', depthPct: 64, widthCm: 72, behavior: 'Symmetric H-bonded biguanide N–H stretch.', color: '#7c3aed' },
+      { id: 'MF3', wavenumber: 1626, rangeLabel: '1645–1605', group: 'Imine C=N', vibrationType: 'C=N stretch', intensity: 'vs', depthPct: 76, widthCm: 26, behavior: 'Dominant guanidine C=N stretching band.', color: '#ea580c' },
+      { id: 'MF4', wavenumber: 1568, rangeLabel: '1585–1550', group: 'N–H bend / C=N', vibrationType: 'NH₂ scissoring', intensity: 'vs', depthPct: 74, widthCm: 26, behavior: 'Strong NH₂ in-plane bending coupled with C=N.', color: '#7c3aed' },
+      { id: 'MF5', wavenumber: 1475, rangeLabel: '1490–1455', group: 'N(CH₃)₂ bend', vibrationType: 'CH₃ deformation', intensity: 'm', depthPct: 48, widthCm: 22, behavior: 'Dimethylamino methyl bending vibration.', color: '#64748b' },
+      { id: 'MF6', wavenumber: 1063, rangeLabel: '1080–1045', group: 'C–N stretch', vibrationType: 'Biguanide C–N', intensity: 'm', depthPct: 44, widthCm: 24, behavior: 'Skeletal C–N stretching of biguanide core.', color: '#2563eb' },
+    ],
+  },
+  {
+    key: 'diclofenac',
+    label: 'Diclofenac',
+    matches: ['diclofenac', 'O=C(O)Cc1ccccc1Nc1c(Cl)cccc1Cl'],
+    bands: [
+      { id: 'D1', wavenumber: 3386, rangeLabel: '3410–3360', group: 'Secondary N–H', vibrationType: 'Diaryl N–H stretch', intensity: 'm', depthPct: 44, widthCm: 28, behavior: 'Sharp secondary amine –NH– stretch bridging the two aryl rings.', color: '#7c3aed' },
+      { id: 'D2', wavenumber: 1694, rangeLabel: '1710–1675', group: 'Carboxylic C=O', vibrationType: 'Acid C=O stretch', intensity: 'vs', depthPct: 76, widthCm: 24, behavior: 'Strong carboxylic acid carbonyl (shifts to ~1575 cm⁻¹ as Na salt).', color: '#dc2626' },
+      { id: 'D3', wavenumber: 1575, rangeLabel: '1590–1560', group: 'Aromatic C=C', vibrationType: 'Ring skeletal stretch', intensity: 's', depthPct: 64, widthCm: 24, behavior: 'Phenyl ring C=C stretch (overlaps carboxylate in diclofenac Na).', color: '#16a34a' },
+      { id: 'D4', wavenumber: 1506, rangeLabel: '1520–1490', group: 'Aromatic C=C', vibrationType: 'Dichloroaryl stretch', intensity: 's', depthPct: 58, widthCm: 22, behavior: '2,6-Dichlorophenyl ring breathing mode.', color: '#16a34a' },
+      { id: 'D5', wavenumber: 1283, rangeLabel: '1300–1265', group: 'C–N / C–O stretch', vibrationType: 'Ar–N stretch', intensity: 's', depthPct: 52, widthCm: 22, behavior: 'Diphenylamine C–N stretching band.', color: '#2563eb' },
+      { id: 'D6', wavenumber: 746, rangeLabel: '765–730', group: 'C–Cl / Ar oop', vibrationType: 'C–Cl + oop bend', intensity: 's', depthPct: 60, widthCm: 22, behavior: 'Strong combined C–Cl stretch and ortho-aryl C–H bend.', color: '#6d28d9' },
+    ],
+  },
+  {
+    key: 'berberine',
+    label: 'Berberine',
+    matches: ['berberine'],
+    bands: [
+      { id: 'BR1', wavenumber: 2920, rangeLabel: '2960–2840', group: 'Aliphatic C–H', vibrationType: 'CH₂ / OCH₃ stretch', intensity: 'm', depthPct: 36, widthCm: 48, behavior: 'Methylenedioxy, methoxy, and isoquinoline –CH₂– stretches.', color: '#475569' },
+      { id: 'BR2', wavenumber: 1600, rangeLabel: '1620–1585', group: 'Iminium C=N⁺ / C=C', vibrationType: 'Quaternary C=N⁺ stretch', intensity: 'vs', depthPct: 74, widthCm: 24, behavior: 'Diagnostic protoberberine iminium ring stretch.', color: '#ea580c' },
+      { id: 'BR3', wavenumber: 1506, rangeLabel: '1520–1490', group: 'Aromatic C=C', vibrationType: 'Isoquinoline ring stretch', intensity: 'vs', depthPct: 72, widthCm: 22, behavior: 'Strong aromatic quadrant stretching vibration.', color: '#16a34a' },
+      { id: 'BR4', wavenumber: 1272, rangeLabel: '1290–1255', group: 'Aryl C–O', vibrationType: 'Methoxy C–O stretch', intensity: 's', depthPct: 60, widthCm: 24, behavior: 'Dimethoxyaryl C–O stretching band.', color: '#2563eb' },
+      { id: 'BR5', wavenumber: 1036, rangeLabel: '1055–1020', group: '–OCH₂O– ether', vibrationType: 'Methylenedioxy C–O–C', intensity: 's', depthPct: 62, widthCm: 22, behavior: 'Diagnostic symmetric C–O–C stretch of dioxole ring.', color: '#2563eb' },
+      { id: 'BR6', wavenumber: 822, rangeLabel: '840–805', group: 'Ar C–H oop', vibrationType: 'Out-of-plane ring bend', intensity: 'm', depthPct: 44, widthCm: 20, behavior: 'Aromatic C–H out-of-plane bending mode.', color: '#0f766e' },
+    ],
+  },
+  {
+    key: 'atorvastatin',
+    label: 'Atorvastatin',
+    matches: ['atorvastatin'],
+    bands: [
+      { id: 'AT1', wavenumber: 3364, rangeLabel: '3410–3320', group: 'Amide N–H / O–H', vibrationType: 'N–H & O–H stretch', intensity: 'br', depthPct: 58, widthCm: 80, behavior: 'Overlapping dihydroxy acid –OH and phenylamide –NH– stretches.', color: '#0284c7' },
+      { id: 'AT2', wavenumber: 2960, rangeLabel: '2990–2870', group: 'Aliphatic C–H', vibrationType: 'iPr / CH₂ stretch', intensity: 'm', depthPct: 42, widthCm: 50, behavior: 'Isopropyl and heptanoic acid chain C–H stretching.', color: '#475569' },
+      { id: 'AT3', wavenumber: 1650, rangeLabel: '1665–1635', group: 'Amide I C=O', vibrationType: 'Amide C=O stretch', intensity: 'vs', depthPct: 74, widthCm: 24, behavior: 'Sharp strong pyrrole-carboxamide carbonyl band.', color: '#ea580c' },
+      { id: 'AT4', wavenumber: 1578, rangeLabel: '1595–1560', group: 'Amide II / Ar C=C', vibrationType: 'N–H bend + ring stretch', intensity: 's', depthPct: 62, widthCm: 24, behavior: 'Strong secondary amide II coupled with aromatic C=C.', color: '#7c3aed' },
+      { id: 'AT5', wavenumber: 1510, rangeLabel: '1525–1495', group: 'p-F-phenyl C=C', vibrationType: 'Ring skeletal stretch', intensity: 's', depthPct: 60, widthCm: 22, behavior: '4-Fluorophenyl ring skeletal vibration.', color: '#16a34a' },
+      { id: 'AT6', wavenumber: 1218, rangeLabel: '1235–1200', group: 'C–F halogen', vibrationType: 'Ar–F stretch', intensity: 'vs', depthPct: 68, widthCm: 24, behavior: 'Strong sharp aryl C–F stretching vibration.', color: '#6d28d9' },
+      { id: 'AT7', wavenumber: 842, rangeLabel: '860–825', group: 'para-Ar C–H oop', vibrationType: 'Out-of-plane ring bend', intensity: 'm', depthPct: 48, widthCm: 20, behavior: 'Diagnostic 1,4-disubstituted fluorophenyl C–H wag.', color: '#0f766e' },
+    ],
+  },
 ];
 
 function predictBandsFromSmiles(smiles: string): FtirBandPrediction[] {
@@ -117,35 +226,66 @@ function predictBandsFromSmiles(smiles: string): FtirBandPrediction[] {
     bands.push({ id: `B${idx++}`, wavenumber, rangeLabel, group, vibrationType, intensity, depthPct, widthCm, behavior, color });
   };
 
-  const hasCooh = /C\(=O\)O(?!\w)/.test(s) || /C\(=O\)\[O-\]/.test(s);
-  const hasOh = /O(?!\=)/.test(s) && !hasCooh && (/O\)|\(O\)|^O|O$/.test(s) || /c\d*O/.test(s));
-  const hasNh = /N(?!\(=O\)|\[O-\])/.test(s);
+  // Strip nitro, nitrile, imine, and sulfonyl oxygen/nitrogen tokens before checking plain O-H / N-H
+  const hasNitro = /\[N\+\]\(=O\)\[O-\]|O=\[N\+\]\(\[O-\]\)|N\(=O\)=O/.test(s);
+  const hasNitrile = /C#N|N#C/.test(s);
+  const hasAlkyne = /C#C/.test(s);
+  const hasImine = /C=N|N=C/.test(s);
+  const hasPhosphonyl = /P\(=O\)|O=P/.test(s);
+  const hasSulfonyl = /S\(=O\)\(=O\)|O=S\(=O\)/.test(s);
+  const hasCooh = /C\(=O\)O(?!\w)|C\(=O\)\[O-\]|O=C\(O\)/.test(s);
+  const hasAldehyde = /^O=C(?!\()|\[CH\]=O|C\(=O\)\[H\]|(?<![A-Za-z])C=O$/.test(s);
+  const hasEster = /C\(=O\)OC|OC\(=O\)|O=C\(OC/.test(s);
+  const hasAmide = !hasImine && /C\(=O\)N|NC\(=O\)|O=C\(N/.test(s);
+  const hasKetone = /C\(=O\)C|O=C\(C/.test(s) && !hasCooh && !hasEster && !hasAmide && !hasAldehyde;
   const hasArom = (s.match(/[cnos]/g) || []).length >= 5;
   const hasAliph = /C/.test(s);
-  const hasNitrile = /C#N/.test(s);
-  const hasEster = /C\(=O\)OC|OC\(=O\)/.test(s);
-  const hasAmide = /C\(=O\)N|NC\(=O\)/.test(s);
-  const hasKetone = /C\(=O\)C/.test(s) && !hasCooh && !hasEster && !hasAmide;
-  const hasNitro = /\[N\+\]\(=O\)\[O-\]|N\(=O\)=O/.test(s);
-  const hasEther = /COC|cOC|OCc/.test(s);
-  const hasAlkene = /C=C|\/C=C\//.test(s);
+  const hasEther = /COC|cOC|OCc|OCC/.test(s);
+  const hasAlkene = /C=C|\/C=C\\|\/C=C\//.test(s);
+  const hasF = /F/.test(s);
   const hasCl = /Cl/.test(s);
   const hasBr = /Br/.test(s);
-  const hasSulfonyl = /S\(=O\)\(=O\)/.test(s);
+  const hasI = /I/.test(s);
+
+  // Clean string with nitro/phosphonyl/sulfonyl oxygens and nitrile/imine/tertiary-N removed
+  const sNoNitro = s
+    .replace(/\[N\+\]\(=O\)\[O-\]/g, '')
+    .replace(/O=\[N\+\]\(\[O-\]\)/g, '')
+    .replace(/N\(=O\)=O/g, '')
+    .replace(/P\(=O\)|O=P/g, 'P')
+    .replace(/S\(=O\)\(=O\)|O=S\(=O\)/g, 'S');
+  const hasOh = !hasCooh && (/O\)|\(O\)|^O(?!=)|O$|c\d*O/.test(sNoNitro));
+
+  // Distinguish real N-H (primary/secondary amine or amide) vs tertiary amine (CN(C)C), nitro, nitrile, imine
+  const sForNh = sNoNitro
+    .replace(/C#N|N#C/g, '')
+    .replace(/C=N|N=C/g, '')
+    .replace(/[A-Za-z0-9]N\([^)]+\)[A-Za-z0-9]/g, '');
+  const hasNh =
+    /\[NH2?\]|\[nH\]/.test(s) ||
+    hasAmide ||
+    (!hasNitro && !hasImine && !hasNitrile && /N(?!\()/.test(sForNh) && !/CN\(C\)C/.test(s));
 
   if (hasOh) add(3390, '3550–3200', 'O–H (hydroxyl)', 'O–H stretch (H-bonded)', 'br', 52, 110, 'Broad O–H stretching absorption driven by hydrogen bonding.', '#0284c7');
   if (hasCooh) add(3020, '3250–2550', 'Carboxylic O–H', 'O–H dimer stretch', 'br', 44, 210, 'Broad carboxylic acid dimer O–H stretch overlapping C–H.', '#0284c7');
-  if (hasNh) add(3310, '3420–3240', 'N–H (amine/amide)', 'N–H stretch', 'm', 42, 42, 'Medium-to-strong N–H stretching mode of amine or amide group.', '#7c3aed');
+  if (hasNh) add(3310, '3420–3240', 'N–H (amine/amide)', 'N–H stretch', 'm', 42, 42, 'Medium-to-strong N–H stretching mode of primary/secondary amine or amide.', '#7c3aed');
   if (hasArom) add(3055, '3100–3000', 'Aromatic =C–H', 'sp² C–H stretch', 'w', 20, 26, 'Weak sharp band above 3000 cm⁻¹ diagnostic of aromatic C–H.', '#0d9488');
   if (hasAliph) add(2930, '2980–2840', 'Aliphatic C–H', 'sp³ C–H stretch', 'm', 34, 48, 'Alkyl –CH₃ / –CH₂– symmetric and asymmetric stretches.', '#475569');
-  if (hasNitrile) add(2238, '2260–2210', 'Nitrile –C≡N', 'C≡N stretch', 'm', 44, 18, 'Sharp diagnostic triple-bond stretch in silent IR region.', '#9333ea');
+  if (hasAldehyde) {
+    add(2820, '2850–2790', 'Aldehyde C–H', 'Fermi doublet (upper)', 'm', 32, 22, 'Diagnostic aldehyde C–H Fermi doublet band (paired with ~2720 cm⁻¹).', '#0891b2');
+    add(2720, '2750–2690', 'Aldehyde C–H', 'Fermi doublet (lower)', 'm', 30, 22, 'Signature aldehyde C–H stretch confirming –CHO group.', '#0891b2');
+  }
+  if (hasNitrile) add(2238, '2260–2210', 'Nitrile –C≡N', 'C≡N stretch', 'm', 46, 18, 'Sharp diagnostic triple-bond stretch in silent IR region.', '#9333ea');
+  if (hasAlkyne) add(2122, '2150–2100', 'Alkyne –C≡C–', 'C≡C triple-bond stretch', 'w', 28, 18, 'Sharp alkyne triple-bond stretch in the 2100–2260 cm⁻¹ window.', '#a855f7');
   if (hasEster) add(1740, '1760–1720', 'Ester C=O', 'Ester C=O stretch', 'vs', 70, 26, 'Very strong dipole carbonyl band indicative of ester linkage.', '#e11d48');
+  if (hasAldehyde) add(1708, '1730–1690', 'Aldehyde C=O', 'Aldehyde C=O stretch', 'vs', 72, 24, 'Strong sharp aldehyde carbonyl stretch (lowered ~1700 if aryl-conjugated).', '#dc2626');
   if (hasCooh) add(1705, '1725–1685', 'Carboxylic C=O', 'Acid C=O stretch', 'vs', 68, 28, 'Very strong carboxylic acid carbonyl stretching band.', '#dc2626');
   if (hasKetone) add(1685, '1715–1660', 'Ketone C=O', 'Ketone C=O stretch', 'vs', 68, 26, 'Strong ketone carbonyl stretch (lowered if conjugated).', '#dc2626');
   if (hasAmide) {
     add(1652, '1680–1630', 'Amide I C=O', 'Amide C=O stretch', 'vs', 70, 26, 'Strong Amide I band from amide carbonyl stretching.', '#ea580c');
     add(1550, '1575–1525', 'Amide II (N–H)', 'N–H bend + C–N stretch', 's', 52, 24, 'Amide II coupling band confirming secondary amide.', '#7c3aed');
   }
+  if (hasImine) add(1640, '1665–1615', 'Imine C=N', 'C=N stretch', 's', 54, 24, 'Diagnostic medium-to-strong imine/Schiff-base C=N stretching band.', '#ea580c');
   if (hasArom) {
     add(1600, '1615–1585', 'Aromatic C=C', 'Ring skeletal stretch', 'm', 48, 24, 'Primary aromatic ring C=C breathing vibration.', '#16a34a');
     add(1505, '1520–1485', 'Aromatic C=C', 'Ring skeletal stretch', 's', 56, 24, 'Secondary aromatic ring stretch confirming benzenoid core.', '#16a34a');
@@ -158,13 +298,19 @@ function predictBandsFromSmiles(smiles: string): FtirBandPrediction[] {
     add(1325, '1350–1300', 'Sulfonyl S=O (asym)', 'Asymmetric S=O stretch', 's', 58, 24, 'Strong asymmetric sulfone/sulfonamide stretching band.', '#d97706');
     add(1152, '1170–1130', 'Sulfonyl S=O (sym)', 'Symmetric S=O stretch', 's', 56, 22, 'Strong symmetric sulfonyl stretching band.', '#d97706');
   }
+  if (hasPhosphonyl) {
+    add(1255, '1285–1220', 'Phosphonyl P=O', 'P=O stretch', 'vs', 66, 28, 'Strong characteristic phosphoryl P=O stretch of phosphonates/phosphates.', '#0284c7');
+    add(1030, '1060–1000', 'P–O–C ester', 'Asym P–O–C stretch', 's', 60, 26, 'Strong phosphate/phosphonate ester P–O–C stretch.', '#2563eb');
+  }
   if (hasAliph) add(1450, '1470–1425', 'Aliphatic C–H bend', 'Scissoring / bend', 'm', 30, 26, 'In-plane bending deformation of methyl/methylene groups.', '#64748b');
   if (hasEther || hasEster || hasOh) add(1235, '1275–1180', 'C–O / C–O–C', 'C–O stretch', 's', 54, 28, 'Strong C–O stretching mode of ether, ester, or phenol.', '#2563eb');
   if (hasEther) add(1045, '1080–1020', 'C–O–C (sym)', 'Symmetric ether stretch', 'm', 42, 24, 'Symmetric alkoxy/ether C–O–C stretch.', '#2563eb');
   if (hasAlkene) add(968, '985–950', 'trans-C=C–H wag', 'Out-of-plane =CH bend', 'm', 36, 20, 'Out-of-plane bending of trans-alkene protons.', '#059669');
   if (hasArom) add(815, '850–740', 'Aromatic C–H oop', 'Out-of-plane ring bend', 's', 48, 24, 'Diagnostic aromatic substitution pattern bend.', '#0f766e');
+  if (hasF) add(1180, '1250–1100', 'C–F halogen', 'C–F stretch', 'vs', 60, 28, 'Very strong carbon-fluorine stretch common in fluorinated APIs.', '#6d28d9');
   if (hasCl) add(720, '785–540', 'C–Cl halogen', 'C–Cl stretch', 'm', 40, 26, 'Carbon-chlorine stretching mode in fingerprint region.', '#6d28d9');
   if (hasBr) add(620, '690–515', 'C–Br halogen', 'C–Br stretch', 'm', 38, 26, 'Carbon-bromine stretching mode in fingerprint region.', '#6d28d9');
+  if (hasI) add(560, '610–490', 'C–I halogen', 'C–I stretch', 'm', 34, 26, 'Heavy-atom carbon-iodine stretch near low-wavenumber limit.', '#6d28d9');
 
   return bands.sort((a, b) => b.wavenumber - a.wavenumber);
 }
