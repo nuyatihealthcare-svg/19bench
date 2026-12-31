@@ -150,6 +150,8 @@ export interface M13RunResult {
   ldMetrics?: M13SpineMetrics;
   dlsIntensity?: number[];
   ntaNumber?: number[];
+  uploadedCsvCurve?: number[];
+  uploadedCsvMetrics?: M13SpineMetrics;
   morphology: M13MorphologySummary;
   couplings: M13PhysicochemicalCouplings;
   reconciliation: M13ReconciliationItem[];

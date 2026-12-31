@@ -283,8 +283,43 @@ export const Module13ParticleWorkbench: React.FC<Props> = ({ ledger, updateLedge
     { label: 'PBM Intensity (Mie)', color: '#DC2626', values: run.pbmIntensity },
     ...(run.ldVolume ? [{ label: 'Laser Diff. (Vol)', color: '#10B981', dashed: true, values: run.ldVolume }] : []),
     ...(run.dlsIntensity ? [{ label: 'DLS Cumulants', color: '#EA580C', dashed: true, values: run.dlsIntensity }] : []),
+    ...(run.uploadedCsvCurve ? [{ label: `CSV (${assessment.uploadedCsvName || 'Upload'})`, color: '#0D9488', values: run.uploadedCsvCurve }] : []),
     ...(run.morphology.totalCount > 0 ? [{ label: 'Microscopy ECD (q₀)', color: '#7C3AED', values: run.morphology.combinedCurveNum }] : []),
   ];
+
+  const loadPreset = (preset: 'sln' | 'emulsion' | 'powder') => {
+    if (preset === 'sln') {
+      const base = createInitialModule13Assessment(ledger);
+      setPasteDiam(base.particles.map((p) => p.ecdNm).join(', '));
+      commit(base);
+    } else if (preset === 'emulsion') {
+      const diams = [165, 182, 194, 210, 224, 240, 260, 275, 290, 315, 340, 520];
+      setPasteDiam(diams.join(', '));
+      commit({
+        ...assessment,
+        sampleName: 'Lipid Nanoemulsion (Creaming Check)',
+        pbm: { ...assessment.pbm, initialMedianNm: 220, initialSigmaG: 1.35, particleDensityGcm3: 0.91, fluidDensityGcm3: 0.998, viscosityMpas: 0.95, aggregationAlpha: 0.25, durationMin: 90 },
+        dls: { ...assessment.dls, enabled: true, calibrated: true, zAvgNm: 285, pdi: 0.26, zetaMv: -34 },
+        ld: { ...assessment.ld, enabled: true, calibrated: true, d10Um: 0.14, d50Um: 0.26, d90Um: 0.58, obscurationPct: 12.5 },
+        particles: buildParticlesFromDiameters(diams),
+        imageVerified: true,
+      });
+    } else {
+      const diams = [4200, 6800, 9500, 12500, 16000, 21000, 28000, 36000, 48000, 75000, 140000];
+      setPasteDiam(diams.join(', '));
+      commit({
+        ...assessment,
+        sampleName: 'Spray-Dried Botanical Powder (USP <1174>)',
+        pbm: { ...assessment.pbm, initialMedianNm: 18000, initialSigmaG: 1.65, growthRateNmMin: 0, shearRateSInv: 50, aggregationAlpha: 0.05, breakageRate: 0.01, durationMin: 30, particleDensityGcm3: 1.42, fluidDensityGcm3: 0.997, viscosityMpas: 0.89 },
+        dls: { ...assessment.dls, enabled: false, calibrated: false },
+        ld: { ...assessment.ld, enabled: true, calibrated: true, d10Um: 7.5, d50Um: 24.0, d90Um: 68.0, obscurationPct: 15.8 },
+        nta: { ...assessment.nta, enabled: false, calibrated: false },
+        particles: buildParticlesFromDiameters(diams),
+        imageVerified: true,
+        powderQc: { ...assessment.powderQc, bulkDensityGcm3: 0.36, tapDensityGcm3: 0.49, trueDensityGcm3: 1.42, moisturePct: 4.8 },
+      });
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -346,6 +381,24 @@ export const Module13ParticleWorkbench: React.FC<Props> = ({ ledger, updateLedge
               </button>
             );
           })}
+          <div className="flex items-center gap-1 ml-auto">
+            <span className="text-[10px] font-semibold mr-1" style={{ color: '#64748B' }}>Presets:</span>
+            {[
+              { id: 'sln' as const, label: 'Curcumin SLN' },
+              { id: 'emulsion' as const, label: 'Nanoemulsion' },
+              { id: 'powder' as const, label: 'Botanical Powder' },
+            ].map((pr) => (
+              <button
+                key={pr.id}
+                type="button"
+                onClick={() => loadPreset(pr.id)}
+                className="px-2 py-1 rounded border border-slate-300 text-[10px] font-semibold cursor-pointer"
+                style={{ backgroundColor: '#FFFFFF', color: '#334155' }}
+              >
+                {pr.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -471,6 +524,7 @@ export const Module13ParticleWorkbench: React.FC<Props> = ({ ledger, updateLedge
                     { name: 'PBM Volume (q₃)', m: run.pbmMetricsVol },
                     { name: 'PBM Intensity (Mie)', m: run.pbmMetricsInt },
                     ...(run.ldMetrics ? [{ name: 'Laser Diffraction (Vol)', m: run.ldMetrics }] : []),
+                    ...(run.uploadedCsvMetrics ? [{ name: `Uploaded CSV (${assessment.uploadedCsvName || 'File'})`, m: run.uploadedCsvMetrics }] : []),
                     ...(run.morphology.totalCount > 0 ? [{ name: 'Microscopy ECD (Num)', m: run.morphology.metrics }] : []),
                   ].map((row, idx) => (
                     <tr key={row.name} style={{ backgroundColor: idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC', color: '#0F172A' }}>
@@ -721,6 +775,71 @@ export const Module13ParticleWorkbench: React.FC<Props> = ({ ledger, updateLedge
               <MorphologyScatterSvg particles={assessment.particles} />
             </div>
           </div>
+          {assessment.particles.length > 0 && (
+            <div className="lg:col-span-12 rounded-xl border border-slate-300 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold">Particle Morphology Descriptors ({assessment.particles.length} particles)</h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCsv(
+                      [
+                        ['ID', 'ECD_nm', 'FeretMax_nm', 'FeretMin_nm', 'AspectRatio', 'Circularity', 'Solidity', 'Class'],
+                        ...assessment.particles.map((p) => [
+                          p.id, p.ecdNm, p.feretMaxNm, p.feretMinNm, p.aspectRatio, p.circularity, p.solidity, p.isAggregate ? 'Aggregate' : 'Primary',
+                        ]),
+                      ],
+                      'M13_Morphology_Particles.csv'
+                    )
+                  }
+                  className="px-2.5 py-1 rounded text-[10.5px] font-mono flex items-center gap-1 cursor-pointer"
+                  style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}
+                >
+                  <Download className="w-3.5 h-3.5" /> Download Table (CSV)
+                </button>
+              </div>
+              <div className="overflow-x-auto max-h-56">
+                <table className="w-full text-[11px] border-collapse">
+                  <thead>
+                    <tr style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}>
+                      <th className="px-2 py-1 text-left">ID</th>
+                      <th className="px-2 py-1 text-right">ECD (nm)</th>
+                      <th className="px-2 py-1 text-right">Feret Max</th>
+                      <th className="px-2 py-1 text-right">Feret Min</th>
+                      <th className="px-2 py-1 text-right">AR</th>
+                      <th className="px-2 py-1 text-right">Circularity</th>
+                      <th className="px-2 py-1 text-right">Solidity</th>
+                      <th className="px-2 py-1 text-center">Class</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {assessment.particles.slice(0, 60).map((p, i) => (
+                      <tr key={p.id} style={{ backgroundColor: i % 2 === 0 ? '#FFFFFF' : '#F8FAFC', color: '#0F172A' }}>
+                        <td className="px-2 py-1 font-mono font-bold">{p.id}</td>
+                        <td className="px-2 py-1 text-right font-mono">{p.ecdNm}</td>
+                        <td className="px-2 py-1 text-right font-mono">{p.feretMaxNm}</td>
+                        <td className="px-2 py-1 text-right font-mono">{p.feretMinNm}</td>
+                        <td className="px-2 py-1 text-right font-mono">{p.aspectRatio}</td>
+                        <td className="px-2 py-1 text-right font-mono">{p.circularity}</td>
+                        <td className="px-2 py-1 text-right font-mono">{p.solidity}</td>
+                        <td className="px-2 py-1 text-center">
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[9.5px] font-bold"
+                            style={{
+                              backgroundColor: p.isAggregate ? '#FEE2E2' : '#DCFCE7',
+                              color: p.isAggregate ? '#991B1B' : '#166534',
+                            }}
+                          >
+                            {p.isAggregate ? 'Aggregate' : 'Primary'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

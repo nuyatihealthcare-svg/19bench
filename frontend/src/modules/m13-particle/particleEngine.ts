@@ -456,9 +456,25 @@ export function computePhysicochemicalCouplings(
   };
 }
 
+/** Bin weighted CSV (sizeNm, weight) pairs onto the canonical 128-bin log spine. */
+export function binWeightedPairsOntoSpine(
+  pairs: Array<{ sizeNm: number; weight: number }>
+): number[] {
+  const bins = new Array<number>(M13_SPINE_BINS).fill(0);
+  for (const p of pairs) {
+    if (!Number.isFinite(p.sizeNm) || !Number.isFinite(p.weight) || p.sizeNm <= 0 || p.weight <= 0) continue;
+    const lg = Math.log10(p.sizeNm);
+    const idx = Math.floor((lg - M13_LOG_MIN) / M13_DLOG);
+    if (idx >= 0 && idx < M13_SPINE_BINS) bins[idx] += p.weight;
+    else if (idx < 0) bins[0] += p.weight;
+    else bins[M13_SPINE_BINS - 1] += p.weight;
+  }
+  return normalizeHist(bins);
+}
+
 /**
  * Execute the complete canonical Module 13 reconciliation pipeline with
- * content-addressed provenance caching.
+ * content-addressed provenance caching over ALL particles and CSV points.
  */
 export function runModule13Pipeline(
   assessment: Module13Assessment,
@@ -469,11 +485,11 @@ export function runModule13Pipeline(
     dls: assessment.dls,
     ld: assessment.ld,
     nta: assessment.nta,
-    pLen: assessment.particles.length,
-    pSig: assessment.particles.slice(0, 8).map((p) => [p.ecdNm, p.aspectRatio, p.circularity]),
+    pAll: assessment.particles.map((p) => [p.ecdNm, p.aspectRatio, p.circularity, p.isAggregate ? 1 : 0]),
     imgV: assessment.imageVerified,
     powder: assessment.powderQc,
-    csvLen: assessment.uploadedCsvPairs?.length || 0,
+    csvBasis: assessment.uploadedCsvBasis || 'volume',
+    csvAll: assessment.uploadedCsvPairs ? assessment.uploadedCsvPairs.map((c) => [c.sizeNm, c.weight]) : [],
   };
   const provenanceHash = computeM13Hash(hashInput);
   const cached = RUN_CACHE.get(provenanceHash);
@@ -509,6 +525,15 @@ export function runModule13Pipeline(
   const ntaNumber =
     assessment.nta.enabled && assessment.nta.meanNm > 0
       ? makeLogNormalOnSpine(assessment.nta.modeNm || assessment.nta.meanNm, 1.28)
+      : undefined;
+
+  const uploadedCsvCurve =
+    assessment.uploadedCsvPairs && assessment.uploadedCsvPairs.length > 0
+      ? binWeightedPairsOntoSpine(assessment.uploadedCsvPairs)
+      : undefined;
+  const uploadedCsvMetrics =
+    uploadedCsvCurve && uploadedCsvCurve.some((v) => v > 0)
+      ? computeDistributionMetrics(uploadedCsvCurve, assessment.uploadedCsvBasis || 'volume')
       : undefined;
 
   // 3. Microscopy / Stereology
@@ -595,7 +620,14 @@ export function runModule13Pipeline(
     });
   }
 
-  if (Math.abs(couplings.stokesD90UmS) > 10) {
+  if (couplings.stokesD50UmS < -0.01 || couplings.stokesD90UmS < -0.05) {
+    reconciliation.push({
+      code: 'CREAMING_RISK',
+      severity: 'INFO',
+      title: `Buoyant Creaming Risk (D50 ≈ ${couplings.stokesD50UmS} µm/s)`,
+      detail: 'Particle/droplet density is lower than fluid density (Δρ < 0) — emulsion droplets migrate upward and may cream during storage.',
+    });
+  } else if (Math.abs(couplings.stokesD90UmS) > 10) {
     reconciliation.push({
       code: 'SETTLING_RISK',
       severity: 'INFO',
@@ -625,6 +657,8 @@ export function runModule13Pipeline(
     ldMetrics,
     dlsIntensity,
     ntaNumber,
+    uploadedCsvCurve: uploadedCsvCurve && uploadedCsvCurve.some((v) => v > 0) ? uploadedCsvCurve : undefined,
+    uploadedCsvMetrics,
     morphology,
     couplings,
     reconciliation,
