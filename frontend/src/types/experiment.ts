@@ -547,6 +547,7 @@ export interface ExperimentLedger {
   m13: ParticleSizeData;
   module13_assessment?: import('./module13').Module13Assessment;
   m14: DissolutionData;
+  module14_assessment?: import('./module14').Module14Assessment;
   m15: DisintegrationSimData;
   m16: DissolutionSimData;
   m17: OriginChartConfig;

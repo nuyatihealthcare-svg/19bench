@@ -37,6 +37,7 @@ import {
   searchDscLibrary,
 } from '../modules/m12-dsc/dscEngine';
 import { runModule13Pipeline } from '../modules/m13-particle/particleEngine';
+import { calculateDisintegrationMetrics } from '../modules/m14-disintegrx/disintegrxEngine';
 
 export function downloadBlob(content: string | Blob, filename: string, mimeType: string) {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
@@ -2165,6 +2166,28 @@ function buildAcademicExperimentHTML(
               <table>
                 <thead><tr><th>Basis / Source</th><th>D10 (nm)</th><th>D50 (nm)</th><th>D90 (nm)</th><th>Span</th><th>D[3,2] (nm)</th><th>PDI</th></tr></thead>
                 <tbody>${rows}</tbody>
+              </table>`;
+          })()
+        : ''
+    }
+
+    ${
+      ledger.module14_assessment
+        ? (() => {
+            const m14 = ledger.module14_assessment!;
+            const res = calculateDisintegrationMetrics(m14.formulation, {
+              actualDT: m14.actualDT,
+              assayConfirmed: m14.assayConfirmed,
+            });
+            return `<h3>4F. Module 14 &mdash; DisintegRx Virtual Disintegration Lab</h3>
+              <p><strong>${esc(m14.formulation.name)}</strong> (${esc(m14.formulation.dosageForm)}, ${esc(m14.formulation.bufferType)}): Predicted DT = <strong>${res.predictedDT} s</strong> vs USP &lang;701&rang; limit &le; ${res.uspLimitSec} s (<strong>${res.uspPass ? 'PASS' : 'FAIL'}</strong>). Gates: <code>${esc(res.activeGates.join(', '))}</code> &middot; Hash: <code>${esc(res.provenanceHash)}</code>.</p>
+              <table>
+                <thead><tr><th>Metric</th><th>Value</th><th>Notes</th></tr></thead>
+                <tbody>
+                  <tr><td>Swelling Stress / Bond Ratio</td><td>${res.swellingStress} MPa / <strong>${res.bondStrengthRatio}</strong></td><td>&ge; 1.0 enables rapid rupture</td></tr>
+                  <tr><td>Pore Stability / Porosity</td><td>${res.poreStabilityIndex} / ${m14.formulation.porosity}%</td><td>Particle D50 = ${m14.formulation.particleSize} &mu;m</td></tr>
+                  <tr><td>Superdisintegrant / Aging Drift</td><td>${res.superdisintegrantPct}% / +${res.agingDrift} s</td><td>${esc(res.conclusion)}</td></tr>
+                </tbody>
               </table>`;
           })()
         : ''
