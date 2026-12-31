@@ -29,6 +29,12 @@ export type M17DataGate = 'CALIBRATED' | 'SIMULATED' | 'EXPERIMENTAL' | 'CUSTOM_
 
 export type M17PanelLayout = '1x2' | '2x2' | '1+2';
 
+export type M17UiTheme = 'paper' | 'dark' | 'contrast';
+
+export type M17CanvasBg = '#FFFFFF' | '#FFFDF7' | 'transparent';
+
+export type M17AspectPreset = '16:9' | '4:3' | '2:1';
+
 export interface M17Point {
   x: number;
   y: number;
@@ -173,6 +179,9 @@ export interface M17FigureConfig {
   series: M17Series[];
   refLines: M17RefLine[];
   customCsv: string;
+  canvasBg?: M17CanvasBg;
+  fontFamilyOverride?: string;
+  aspectPreset?: M17AspectPreset;
 }
 
 export interface M17SavedFigure {
@@ -187,6 +196,7 @@ export interface M17SavedFigure {
 export interface Module17Assessment {
   version: number;
   activeTab: 'studio' | 'stats' | 'preflight' | 'composer';
+  uiTheme?: M17UiTheme;
   activeFigure: M17FigureConfig;
   savedFigures: M17SavedFigure[];
   composerLayout: M17PanelLayout;

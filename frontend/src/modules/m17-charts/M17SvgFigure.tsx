@@ -80,6 +80,8 @@ export const M17SvgFigure: React.FC<Props> = ({
   panelLabel,
 }) => {
   const preset = M17_JOURNAL_PRESETS[config.preset] || M17_JOURNAL_PRESETS.Nature;
+  const resolvedFont = config.fontFamilyOverride?.trim() || preset.fontFamily;
+  const resolvedBg = config.canvasBg || '#FFFFFF';
   const vis = config.series.filter((s) => s.visible && s.points.length > 0);
   const useBox = config.boxFrame || preset.boxFrame;
   const showDual = config.chartType === 'dual_y' && vis.some((s) => s.axis === 'right');
@@ -449,9 +451,11 @@ export const M17SvgFigure: React.FC<Props> = ({
       ref={svgRef}
       xmlns="http://www.w3.org/2000/svg"
       viewBox={`0 0 ${width} ${height}`}
-      style={{ width: '100%', height: 'auto', backgroundColor: '#FFFFFF', fontFamily: preset.fontFamily, display: 'block' }}
+      style={{ width: '100%', height: 'auto', backgroundColor: resolvedBg === 'transparent' ? 'transparent' : resolvedBg, fontFamily: resolvedFont, display: 'block' }}
     >
-      <rect x={0} y={0} width={width} height={height} fill="#FFFFFF" />
+      {resolvedBg !== 'transparent' && (
+        <rect x={0} y={0} width={width} height={height} fill={resolvedBg} />
+      )}
       {panelLabel && (
         <text x={14} y={24} fontSize={16} fontWeight={800} fill="#0F172A">{panelLabel}</text>
       )}

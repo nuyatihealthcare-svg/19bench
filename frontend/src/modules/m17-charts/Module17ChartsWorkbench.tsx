@@ -6,12 +6,15 @@ import {
   Eye,
   FileSpreadsheet,
   LayoutGrid,
+  Palette,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Undo2,
   Upload,
   AlertTriangle,
   XCircle,
@@ -20,14 +23,18 @@ import type { ExperimentLedger } from '../../types/experiment';
 import {
   M17_JOURNAL_PRESETS,
   M17_SOURCE_META,
+  type M17AspectPreset,
+  type M17CanvasBg,
   type M17ChartType,
   type M17ColorMode,
   type M17DataSource,
   type M17FigureConfig,
   type M17JournalPreset,
+  type M17LineStyle,
   type M17MarkerShape,
   type M17PanelLayout,
   type M17SavedFigure,
+  type M17UiTheme,
   type Module17Assessment,
 } from '../../types/module17';
 import {
@@ -121,12 +128,17 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
   const [toast, setToast] = useState<string | null>(null);
   const [refInput, setRefInput] = useState({ axis: 'y' as 'x' | 'y', value: '85', label: 'Spec 85%' });
   const [csvError, setCsvError] = useState<string | null>(null);
+  const [canvasZoom, setCanvasZoom] = useState<75 | 100 | 125>(100);
+  const [history, setHistory] = useState<M17FigureConfig[]>([]);
 
   const assessment: Module17Assessment = useMemo(
     () => ledger.module17_assessment ?? createInitialModule17Assessment(ledger),
     [ledger]
   );
   const cfg = assessment.activeFigure;
+  const uiTheme: M17UiTheme = assessment.uiTheme || 'paper';
+  const aspectDims =
+    cfg.aspectPreset === '4:3' ? { w: 720, h: 520 } : cfg.aspectPreset === '2:1' ? { w: 860, h: 430 } : { w: 760, h: 440 };
 
   const commit = (next: Module17Assessment) => {
     updateLedger((prev) => ({
@@ -135,8 +147,19 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
     }));
   };
 
-  const patchFig = (patch: Partial<M17FigureConfig>) => {
+  const patchFig = (patch: Partial<M17FigureConfig>, pushUndo = true) => {
+    if (pushUndo) {
+      setHistory((prev) => [...prev.slice(-14), JSON.parse(JSON.stringify(cfg))]);
+    }
     commit({ ...assessment, activeFigure: { ...cfg, ...patch } });
+  };
+
+  const undoFig = () => {
+    if (!history.length) return;
+    const prevCfg = history[history.length - 1];
+    setHistory((h) => h.slice(0, -1));
+    commit({ ...assessment, activeFigure: prevCfg });
+    flash('Undid last figure change.');
   };
 
   const flash = (msg: string) => {
@@ -318,47 +341,74 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
   const passCount = preflight.filter((c) => c.status === 'pass').length;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-m17-theme={uiTheme}>
       {/* Header Banner */}
-      <div
-        className="rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3"
-        style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
-      >
+      <div className="m17-card rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">MODULE 17 / 19</span>
             <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">{cfg.dataGate}</span>
             <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-slate-100 text-slate-700">{provenanceHash}</span>
           </div>
-          <h2 className="text-lg font-bold mt-1" style={{ color: '#0F172A' }}>
+          <h2 className="text-lg font-bold mt-1">
             Origin-Style Publication Figure Studio
           </h2>
-          <p className="text-xs text-slate-600">
+          <p className="text-xs m17-muted">
             Live-linked to M9–M16 · Real t-test/ANOVA & 95% CI · Journal Pre-Flight · Colorblind Preview · Multi-Panel A/B/C/D Composer
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* UI Theme Switcher */}
+          <div className="m17-subcard inline-flex items-center gap-1 px-2 py-1 rounded-lg border">
+            <Palette className="w-3.5 h-3.5 m17-muted" />
+            {([['paper', 'Paper'], ['dark', 'Dark'], ['contrast', 'Contrast']] as Array<[M17UiTheme, string]>).map(([id, lbl]) => (
+              <button
+                key={id}
+                onClick={() => commit({ ...assessment, uiTheme: id })}
+                className={`px-2 py-0.5 rounded text-[11px] font-semibold transition ${
+                  uiTheme === id ? 'bg-sky-600 text-white' : 'm17-muted hover:opacity-80'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={undoFig}
+            disabled={!history.length}
+            title="Undo last figure edit"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800 disabled:opacity-40"
+          >
+            <Undo2 className="w-3.5 h-3.5" /> Undo
+          </button>
+          <button
+            onClick={() => { applySource(cfg.source); flash('Reset active figure from source.'); }}
+            title="Reset to source defaults"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Reset
+          </button>
           <button
             onClick={saveFigure}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700"
           >
-            <Save className="w-3.5 h-3.5" /> Save Figure ({assessment.savedFigures.length})
+            <Save className="w-3.5 h-3.5" /> Save ({assessment.savedFigures.length})
           </button>
           <button
             onClick={() => exportSvgElement(svgRef.current, `${ledger.experiment_id}_m17.svg`)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800"
           >
             <Download className="w-3.5 h-3.5" /> SVG
           </button>
           <button
             onClick={() => exportSvgAsPng(svgRef.current, `${ledger.experiment_id}_m17_300dpi.png`, 3)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800"
           >
-            <Download className="w-3.5 h-3.5" /> 300 DPI PNG
+            <Download className="w-3.5 h-3.5" /> 300 DPI
           </button>
           <button
             onClick={() => exportSvgAsPng(svgRef.current, `${ledger.experiment_id}_m17_600dpi.png`, 6)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800"
           >
             <Download className="w-3.5 h-3.5" /> 600 DPI
           </button>
@@ -399,8 +449,8 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
       {assessment.activeTab === 'studio' && (
         <div className="space-y-4">
           {/* Quick Source Pills */}
-          <div className="rounded-xl border border-slate-200 p-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+          <div className="m17-card rounded-xl border p-3">
+            <div className="text-[11px] font-bold uppercase tracking-wider m17-muted mb-2">
               Live Data Source Pull (Sync from Active Experiment Ledger)
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -411,7 +461,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
                     key={src}
                     onClick={() => applySource(src)}
                     className={`px-2.5 py-1 rounded-md text-xs font-semibold border ${
-                      active ? 'bg-sky-600 text-white border-sky-600' : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
+                      active ? 'bg-sky-600 text-white border-sky-600' : 'm17-subcard hover:opacity-85'
                     }`}
                   >
                     {M17_SOURCE_META[src].short}
@@ -420,7 +470,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
               })}
               <button
                 onClick={() => applySource(cfg.source)}
-                className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border border-emerald-400 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
               >
                 <RefreshCw className="w-3 h-3" /> Refresh
               </button>
@@ -428,23 +478,73 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Main White Figure Canvas */}
+            {/* Main Figure Canvas */}
             <div className="lg:col-span-8 space-y-3">
-              <div className="rounded-xl border border-slate-300 overflow-hidden shadow-sm" style={{ backgroundColor: '#FFFFFF' }}>
-                <M17SvgFigure
-                  svgRef={svgRef}
-                  config={cfg}
-                  experimentId={ledger.experiment_id}
-                  provenanceHash={provenanceHash}
-                  regression={regression}
-                  groupStats={groupStats}
-                  boxSummaries={boxSummaries}
-                  blandAltman={blandAltman}
-                />
+              {/* Canvas Flexibility Bar */}
+              <div className="m17-card rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold m17-muted">Ratio:</span>
+                  {(['16:9', '4:3', '2:1'] as M17AspectPreset[]).map((ar) => (
+                    <button
+                      key={ar}
+                      onClick={() => patchFig({ aspectPreset: ar })}
+                      className={`px-2 py-0.5 rounded border font-semibold ${
+                        (cfg.aspectPreset || '16:9') === ar ? 'bg-sky-600 text-white border-sky-600' : 'm17-subcard'
+                      }`}
+                    >
+                      {ar}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold m17-muted">Canvas:</span>
+                  {([['#FFFFFF', 'White'], ['#FFFDF7', 'Ivory'], ['transparent', 'Transp']] as Array<[M17CanvasBg, string]>).map(([bg, lbl]) => (
+                    <button
+                      key={bg}
+                      onClick={() => patchFig({ canvasBg: bg })}
+                      className={`px-2 py-0.5 rounded border font-semibold ${
+                        (cfg.canvasBg || '#FFFFFF') === bg ? 'bg-sky-600 text-white border-sky-600' : 'm17-subcard'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold m17-muted">Zoom:</span>
+                  {([75, 100, 125] as Array<75 | 100 | 125>).map((z) => (
+                    <button
+                      key={z}
+                      onClick={() => setCanvasZoom(z)}
+                      className={`px-2 py-0.5 rounded border font-semibold ${
+                        canvasZoom === z ? 'bg-sky-600 text-white border-sky-600' : 'm17-subcard'
+                      }`}
+                    >
+                      {z}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-300 overflow-auto shadow-sm" style={{ backgroundColor: cfg.canvasBg === 'transparent' ? '#F8FAFC' : (cfg.canvasBg || '#FFFFFF') }}>
+                <div style={{ width: `${canvasZoom}%`, minWidth: '100%', maxWidth: canvasZoom === 125 ? '125%' : '100%', margin: '0 auto' }}>
+                  <M17SvgFigure
+                    svgRef={svgRef}
+                    config={cfg}
+                    experimentId={ledger.experiment_id}
+                    provenanceHash={provenanceHash}
+                    regression={regression}
+                    groupStats={groupStats}
+                    boxSummaries={boxSummaries}
+                    blandAltman={blandAltman}
+                    width={aspectDims.w}
+                    height={aspectDims.h}
+                  />
+                </div>
               </div>
 
               {/* Auto Caption Bar */}
-              <div className="rounded-xl border border-slate-200 p-3 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div className="m17-card rounded-xl border border-slate-200 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-800">Auto-Generated Reviewer-Ready Figure Caption</span>
                   <div className="flex gap-1.5">
@@ -473,7 +573,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
             </div>
 
             {/* Right Origin-Style Inspector */}
-            <div className="lg:col-span-4 space-y-3 rounded-xl border border-slate-200 p-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+            <div className="m17-card lg:col-span-4 space-y-3 rounded-xl border border-slate-200 p-3">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-600">Origin-Style Inspector</div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -567,16 +667,62 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
               {/* DPI & Font Size */}
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">DPI Target</label>
-                  <select className="w-full px-2 py-1 border border-slate-300 rounded text-xs bg-white text-slate-900" value={cfg.dpi} onChange={(e) => patchFig({ dpi: Number(e.target.value) as 150 | 300 | 600 })}>
+                  <label className="block text-[11px] font-semibold m17-muted mb-0.5">DPI Target</label>
+                  <select className="w-full px-2 py-1 border rounded text-xs" value={cfg.dpi} onChange={(e) => patchFig({ dpi: Number(e.target.value) as 150 | 300 | 600 })}>
                     <option value={150}>150 DPI (Draft)</option>
                     <option value={300}>300 DPI (Journal)</option>
                     <option value={600}>600 DPI (Line Art)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Font Size (pt)</label>
-                  <input type="number" min={6} max={14} className="w-full px-2 py-1 border border-slate-300 rounded text-xs bg-white text-slate-900" value={cfg.fontSizePt} onChange={(e) => patchFig({ fontSizePt: Number(e.target.value) || 9 })} />
+                  <label className="block text-[11px] font-semibold m17-muted mb-0.5">Font Size (pt)</label>
+                  <input type="number" min={6} max={14} className="w-full px-2 py-1 border rounded text-xs" value={cfg.fontSizePt} onChange={(e) => patchFig({ fontSizePt: Number(e.target.value) || 9 })} />
+                </div>
+              </div>
+
+              {/* Font Family Override */}
+              <div>
+                <label className="block text-[11px] font-semibold m17-muted mb-0.5">Journal Font Family</label>
+                <select
+                  className="w-full px-2 py-1 border rounded text-xs"
+                  value={cfg.fontFamilyOverride || ''}
+                  onChange={(e) => patchFig({ fontFamilyOverride: e.target.value || undefined })}
+                >
+                  <option value="">Preset Default ({M17_JOURNAL_PRESETS[cfg.preset].label})</option>
+                  <option value="Arial, Helvetica, sans-serif">Arial / Helvetica (Sans)</option>
+                  <option value="Inter, system-ui, sans-serif">Inter (Modern Sans)</option>
+                  <option value="Times New Roman, Georgia, serif">Times New Roman (Serif)</option>
+                  <option value="Courier New, monospace">Monospace</option>
+                </select>
+              </div>
+
+              {/* Manual Axis Bounds */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold m17-muted">Axis Bounds (blank = Auto)</span>
+                  {(cfg.xMin != null || cfg.xMax != null || cfg.yMin != null || cfg.yMax != null) && (
+                    <button
+                      onClick={() => patchFig({ xMin: undefined, xMax: undefined, yMin: undefined, yMax: undefined })}
+                      className="text-[10px] font-bold text-sky-600 hover:underline"
+                    >
+                      Auto Reset
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {([['xMin', 'X min'], ['xMax', 'X max'], ['yMin', 'Y min'], ['yMax', 'Y max']] as const).map(([key, ph]) => (
+                    <input
+                      key={key}
+                      type="number"
+                      placeholder={ph}
+                      className="w-full px-1.5 py-0.5 border rounded text-[11px]"
+                      value={cfg[key] ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        patchFig({ [key]: raw === '' ? undefined : Number(raw) } as Partial<M17FigureConfig>);
+                      }}
+                    />
+                  ))}
                 </div>
               </div>
 
@@ -611,12 +757,26 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
                       }}
                     />
                     <select
+                      value={s.lineStyle}
+                      onChange={(e) => {
+                        const next = cfg.series.map((x, i) => (i === idx ? { ...x, lineStyle: e.target.value as M17LineStyle } : x));
+                        patchFig({ series: next });
+                      }}
+                      title="Line style"
+                      className="px-1 py-0.5 border rounded"
+                    >
+                      <option value="solid">—</option>
+                      <option value="dashed">- -</option>
+                      <option value="dotted">···</option>
+                    </select>
+                    <select
                       value={s.marker}
                       onChange={(e) => {
                         const next = cfg.series.map((x, i) => (i === idx ? { ...x, marker: e.target.value as M17MarkerShape } : x));
                         patchFig({ series: next });
                       }}
-                      className="px-1 py-0.5 border border-slate-200 rounded bg-white text-slate-900"
+                      title="Marker shape"
+                      className="px-1 py-0.5 border rounded"
                     >
                       <option value="circle">●</option>
                       <option value="square">■</option>
@@ -679,7 +839,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
       {assessment.activeTab === 'stats' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* CSV / TSV Import */}
-          <div className="rounded-xl border border-slate-200 p-4 space-y-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+          <div className="m17-card rounded-xl border border-slate-200 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold">CSV / TSV Data Input</h3>
               <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-semibold cursor-pointer hover:bg-slate-50">
@@ -707,7 +867,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
           {/* Statistical Analysis Readout */}
           <div className="space-y-3">
             {/* Group Stats (t-test / ANOVA) */}
-            <div className="rounded-xl border border-slate-200 p-4 space-y-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+            <div className="m17-card rounded-xl border border-slate-200 p-4 space-y-2">
               <h3 className="text-sm font-bold">Hypothesis Testing (Welch t-test / 1-Way ANOVA)</h3>
               <p className="text-xs text-slate-700">{groupStats.note}</p>
               {groupStats.pairwise.length > 0 && (
@@ -737,7 +897,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
             </div>
 
             {/* Regression & ICH Q1A t90 */}
-            <div className="rounded-xl border border-slate-200 p-4 space-y-1.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+            <div className="m17-card rounded-xl border border-slate-200 p-4 space-y-1.5">
               <h3 className="text-sm font-bold">OLS Regression & ICH Q1A Shelf-Life (t₉₀)</h3>
               {regression ? (
                 <div className="text-xs space-y-1 text-slate-700">
@@ -752,7 +912,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
             </div>
 
             {/* Bland-Altman */}
-            <div className="rounded-xl border border-slate-200 p-4 space-y-1.5" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+            <div className="m17-card rounded-xl border border-slate-200 p-4 space-y-1.5">
               <h3 className="text-sm font-bold">Bland–Altman Method Agreement</h3>
               {blandAltman ? (
                 <div className="text-xs text-slate-700">
@@ -769,7 +929,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
       {/* TAB 3: PRE-FLIGHT & GALLERY */}
       {assessment.activeTab === 'preflight' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="rounded-xl border border-slate-200 p-4 space-y-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+          <div className="m17-card rounded-xl border border-slate-200 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold">Journal Submission Pre-Flight Check ({passCount}/{preflight.length})</h3>
               <button
@@ -798,7 +958,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 p-4 space-y-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+          <div className="m17-card rounded-xl border border-slate-200 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold">Saved Figure Gallery ({assessment.savedFigures.length})</h3>
               <button onClick={saveFigure} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 text-white text-xs font-semibold">
@@ -846,7 +1006,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
       {/* TAB 4: MULTI-PANEL COMPOSER (A / B / C / D) */}
       {assessment.activeTab === 'composer' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+          <div className="m17-card rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3">
             <input
               className="flex-1 min-w-[220px] px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white text-slate-900"
               value={assessment.composerTitle}
@@ -875,7 +1035,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {(assessment.composerLayout === '1x2' ? [0, 1] : [0, 1, 2, 3]).map((slotIdx) => (
-              <div key={slotIdx} className="rounded-lg border border-slate-200 p-2" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+              <div key={slotIdx} className="m17-card rounded-lg border border-slate-200 p-2">
                 <label className="block text-[11px] font-bold mb-1">Panel {String.fromCharCode(65 + slotIdx)}</label>
                 <select
                   className="w-full px-2 py-1 border border-slate-300 rounded text-xs bg-white text-slate-900"
@@ -898,7 +1058,7 @@ export const Module17ChartsWorkbench: React.FC<Props> = ({ ledger, updateLedger 
           <div
             ref={composerRef}
             className="rounded-xl border border-slate-300 p-4 space-y-2"
-            style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+            
           >
             <div className="text-center text-sm font-bold">{assessment.composerTitle}</div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

@@ -30,7 +30,7 @@
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
-  input:not([type="range"]):not([type="file"]),
+  input:not([type="range"]):not([type="file"]):not([type="color"]),
   select,
   textarea {
     background-color: rgba(7, 11, 20, 0.85) !important;
@@ -38,7 +38,7 @@
     color: #F8FAFC !important;
   }
 
-  input:not([type="range"]):not([type="file"])::placeholder,
+  input:not([type="range"]):not([type="file"]):not([type="color"])::placeholder,
   textarea::placeholder {
     color: #64748B !important;
   }
