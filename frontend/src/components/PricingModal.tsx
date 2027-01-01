@@ -225,7 +225,16 @@ export const PricingModal: React.FC<PricingModalProps> = ({ open, onClose, onPas
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
               Server-verified HMAC-SHA256 signatures · {currency === 'INR' ? 'UPI, RuPay, Visa, Mastercard, NetBanking' : 'International Visa, Mastercard, Amex'}
             </span>
-            <span>{currency === 'INR' ? 'Made in India · Student-First Pricing' : 'Founding Launch Pricing · No auto-renewal'}</span>
+            <span className="flex flex-wrap items-center gap-2">
+              <a href="/legal.html#privacy" target="_blank" rel="noreferrer" className="hover:text-white underline underline-offset-2">Privacy</a>
+              <span>·</span>
+              <a href="/legal.html#terms" target="_blank" rel="noreferrer" className="hover:text-white underline underline-offset-2">Terms</a>
+              <span>·</span>
+              <a href="/legal.html#refund" target="_blank" rel="noreferrer" className="hover:text-white underline underline-offset-2">Refund</a>
+              <span>·</span>
+              <a href="/legal.html#contact" target="_blank" rel="noreferrer" className="hover:text-white underline underline-offset-2">Contact</a>
+              <span className="hidden sm:inline">· {currency === 'INR' ? 'Made in India · Student-First Pricing' : 'Founding Launch Pricing · No auto-renewal'}</span>
+            </span>
           </div>
         </div>
       </div>

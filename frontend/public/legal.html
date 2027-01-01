@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>19Bench — Legal, Privacy, Terms &amp; Refund Policy</title>
+    <style>
+      :root {
+        --bg: #0f172a;
+        --card: #1e293b;
+        --border: #334155;
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+        --accent: #f59e0b;
+        --link: #38bdf8;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.65;
+      }
+      header {
+        border-bottom: 1px solid var(--border);
+        background: rgba(15, 23, 42, 0.92);
+        position: sticky;
+        top: 0;
+        backdrop-filter: blur(8px);
+      }
+      .wrap {
+        max-width: 880px;
+        margin: 0 auto;
+        padding: 16px 20px;
+      }
+      .nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .brand {
+        font-weight: 800;
+        font-size: 1.05rem;
+        color: #fff;
+        text-decoration: none;
+        letter-spacing: -0.01em;
+      }
+      .brand span { color: var(--accent); }
+      nav a {
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 0.875rem;
+        margin-left: 14px;
+      }
+      nav a:hover { color: #fff; }
+      main { padding: 28px 20px 64px; }
+      section {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 24px 28px;
+        margin-bottom: 20px;
+        scroll-margin-top: 72px;
+      }
+      h1 {
+        font-size: 1.75rem;
+        margin: 0 0 6px;
+        color: #fff;
+      }
+      h2 {
+        font-size: 1.2rem;
+        margin: 0 0 10px;
+        color: var(--accent);
+      }
+      p, li { color: var(--text); font-size: 0.95rem; }
+      .muted { color: var(--muted); font-size: 0.875rem; }
+      ul { padding-left: 20px; }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+        font-size: 0.9rem;
+      }
+      th, td {
+        border: 1px solid var(--border);
+        padding: 10px 12px;
+        text-align: left;
+      }
+      th {
+        background: #0f172a;
+        color: #fff;
+      }
+      a.inline { color: var(--link); }
+      footer {
+        text-align: center;
+        color: var(--muted);
+        font-size: 0.85rem;
+        padding-bottom: 40px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap nav">
+        <a class="brand" href="/">19<span>Bench</span></a>
+        <nav aria-label="Legal navigation">
+          <a href="#privacy">Privacy</a>
+          <a href="#terms">Terms</a>
+          <a href="#refund">Refunds</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#contact">Contact</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <h1>19Bench Policies &amp; Compliance</h1>
+      <p class="muted">Last updated: January 2027 · Applicable to 19bench.com and all 19Bench digital pass plans.</p>
+
+      <section id="privacy">
+        <h2>Privacy Policy</h2>
+        <p>19Bench respects your privacy and collects only the minimum information required to operate your account, verify time-based passes, and maintain security.</p>
+        <ul>
+          <li><strong>Research Data:</strong> Your formulation experiments, calculations, and lab manuals are stored locally in your browser (localStorage) unless you explicitly export them.</li>
+          <li><strong>Account &amp; Pass Verification:</strong> When you start a 48-hour trial or purchase a pass, we process your email address, payment order ID, and pass expiry status to grant and verify access.</li>
+          <li><strong>Payments:</strong> All payment transactions are processed securely by Razorpay. 19Bench never stores your card number, CVV, UPI PIN, or bank credentials.</li>
+          <li><strong>Third-Party APIs:</strong> Optional chemical lookups (such as PubChem, Crossref, or OpenAlex) transmit only the query term you enter (e.g., drug name or SMILES).</li>
+          <li><strong>Data Retention &amp; Deletion:</strong> To request removal of your pass record email, contact <a class="inline" href="mailto:support@19bench.com">support@19bench.com</a>.</li>
+        </ul>
+      </section>
+
+      <section id="terms">
+        <h2>Terms &amp; Conditions</h2>
+        <p>By accessing or using 19Bench (<a class="inline" href="https://19bench.com">https://19bench.com</a>), you agree to the following terms:</p>
+        <ul>
+          <li><strong>Scientific &amp; Educational Use:</strong> 19Bench is a computational formulation, analytical, and documentation workbench. Predictive, simulated, and heuristic outputs are intended for research triage and education and must be validated by wet-lab experiments and standard regulatory protocols.</li>
+          <li><strong>Account &amp; Pass License:</strong> Each paid pass grants non-transferable, time-limited access to 19Bench export and full workstation features for the selected duration. Passes do not auto-renew.</li>
+          <li><strong>Trial Expiry:</strong> After the 48-hour free trial expires, saved local experiments remain viewable in read-only mode, while exports (PDF, Word, JSON) require an active pass.</li>
+          <li><strong>Acceptable Use:</strong> Attempting to reverse-engineer, redistribute, scrape, abuse rate limits, or disrupt the service is prohibited.</li>
+          <li><strong>Updates:</strong> We may update features, security protections, or these terms from time to time. Continued use after updates constitutes acceptance.</li>
+        </ul>
+      </section>
+
+      <section id="refund">
+        <h2>Refund &amp; Cancellation Policy</h2>
+        <p>19Bench offers prepaid, time-limited digital access passes with <strong>no recurring subscription or automatic renewal</strong>.</p>
+        <ul>
+          <li><strong>Free Trial First:</strong> Every user receives a 48-hour free trial to evaluate the platform before making a purchase.</li>
+          <li><strong>No Auto-Renewal / Cancellations:</strong> Because passes are one-time prepaid recharges, there is nothing to cancel and no future automatic billing.</li>
+          <li><strong>Refund Eligibility:</strong> Once a digital pass is activated, fees are generally non-refundable. However, we will promptly issue a full refund or manual pass credit within <strong>7 days</strong> for:
+            <ul>
+              <li>Duplicate or accidental double charges.</li>
+              <li>Failed activation where payment was deducted by Razorpay but the pass did not unlock.</li>
+            </ul>
+          </li>
+          <li><strong>How to Request a Refund:</strong> Email <a class="inline" href="mailto:support@19bench.com">support@19bench.com</a> with your Razorpay Payment ID, registered email address, and date of payment. Approved refunds are processed back to the original payment method within 5–7 business days.</li>
+        </ul>
+      </section>
+
+      <section id="pricing">
+        <h2>Pricing Summary</h2>
+        <p>All plans unlock full 19Bench export and workstation capabilities for the duration shown. No auto-renewal.</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Plan</th>
+              <th>Duration</th>
+              <th>India (INR)</th>
+              <th>International (USD)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Free Trial</td><td>48 Hours</td><td>&#8377;0</td><td>$0</td></tr>
+            <tr><td>Sprint Pass</td><td>7 Days</td><td>&#8377;99</td><td>$5</td></tr>
+            <tr><td>Standard Pass</td><td>30 Days</td><td>&#8377;249</td><td>$15</td></tr>
+            <tr><td>Semester Pass</td><td>90 Days</td><td>&#8377;599</td><td>$35</td></tr>
+            <tr><td>Annual Pass</td><td>365 Days</td><td>&#8377;1,499</td><td>$99</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="contact">
+        <h2>Contact Us</h2>
+        <p>For billing support, pass activation help, academic/institutional inquiries, or privacy requests:</p>
+        <ul>
+          <li><strong>Support Email:</strong> <a class="inline" href="mailto:support@19bench.com">support@19bench.com</a></li>
+          <li><strong>Website:</strong> <a class="inline" href="https://19bench.com">https://19bench.com</a></li>
+          <li><strong>Location:</strong> India</li>
+          <li><strong>Response Time:</strong> Typically within 24–48 business hours.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer>
+      &copy; 2027 19Bench · Made in India · Secured with Razorpay
+    </footer>
+  </body>
+</html>

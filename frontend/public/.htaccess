@@ -1,0 +1,31 @@
+# 19Bench Production Security Headers & SPA Routing (Hostinger Apache)
+Options -Indexes
+
+<IfModule mod_headers.c>
+  Header always set X-Frame-Options "DENY"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com https://pubchem.ncbi.nlm.nih.gov https://api.crossref.org https://api.openalex.org https://eutils.ncbi.nlm.nih.gov; frame-src https://api.razorpay.com https://checkout.razorpay.com;"
+</IfModule>
+
+# Block access to hidden/dotfiles (.git, .env, .htaccess, etc.)
+<FilesMatch "^\.">
+  Require all denied
+</FilesMatch>
+
+# Block direct access to SQL dumps or backup files anywhere
+<FilesMatch "\.(sql|bak|env|log|ini|sh)$">
+  Require all denied
+</FilesMatch>
+
+# SPA Fallback (do not rewrite /api or existing files)
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{REQUEST_URI} ^/api/ [OR]
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+  RewriteRule ^ index.html [L]
+</IfModule>

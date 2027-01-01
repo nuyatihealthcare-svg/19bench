@@ -4,6 +4,7 @@ require_once __DIR__ . '/db.php';
 
 $cfg = load_19bench_config();
 send_cors($cfg);
+enforce_rate_limit('check_pass', 20, 60);
 
 $body = read_json_body();
 $email = normalize_email((string)($body['email'] ?? ''));

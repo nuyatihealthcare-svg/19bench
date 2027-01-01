@@ -420,9 +420,27 @@ export function App() {
             description: ledger.description,
           }))
         }
-        onExportPDF={() => exportAcademicResultPDF(ledger, activeManual, researcher)}
-        onExportJSON={() => exportLedgerJSON(ledger)}
-        onExportWord={() => exportWordHtmlReport(ledger)}
+        onExportPDF={() => {
+          if (passState.status === 'expired') {
+            setPricingOpen(true);
+            return;
+          }
+          exportAcademicResultPDF(ledger, activeManual, researcher);
+        }}
+        onExportJSON={() => {
+          if (passState.status === 'expired') {
+            setPricingOpen(true);
+            return;
+          }
+          exportLedgerJSON(ledger);
+        }}
+        onExportWord={() => {
+          if (passState.status === 'expired') {
+            setPricingOpen(true);
+            return;
+          }
+          exportWordHtmlReport(ledger);
+        }}
         onOpenPasses={() => setPricingOpen(true)}
         passesLabel={passChipLabel}
         onOpenGuide={() => setFormulaOpen(true)}

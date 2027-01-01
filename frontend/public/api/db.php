@@ -54,3 +54,24 @@ function normalize_email(string $raw): string {
   }
   return $email;
 }
+
+/** Lightweight per-IP sliding-window rate limiter to deter trial/order abuse. */
+function enforce_rate_limit(string $bucket, int $maxReq = 15, int $windowSec = 60): void {
+  $ip = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+  $key = preg_replace('/[^a-zA-Z0-9_-]/', '_', $bucket . '_' . hash('sha256', (string)$ip));
+  $file = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '19b_rl_' . $key . '.json';
+  $now = time();
+  $hits = [];
+  if (file_exists($file)) {
+    $raw = @file_get_contents($file);
+    $parsed = $raw ? json_decode($raw, true) : null;
+    if (is_array($parsed)) {
+      $hits = array_values(array_filter($parsed, fn($t) => is_int($t) && ($now - $t) < $windowSec));
+    }
+  }
+  if (count($hits) >= $maxReq) {
+    json_response(['ok' => false, 'error' => 'Too many requests. Please wait a minute and try again.'], 429);
+  }
+  $hits[] = $now;
+  @file_put_contents($file, json_encode($hits), LOCK_EX);
+}
