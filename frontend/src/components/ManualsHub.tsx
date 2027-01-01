@@ -68,7 +68,7 @@ export const ManualsHub: React.FC<ManualsHubProps> = ({
   onCreateExperiment,
   onOpenExperiment,
   onDeleteExperiment,
-  onLoadSampleExperiment,
+  onLoadSampleExperiment: _onLoadSampleExperiment,
   onBackToLanding,
 }) => {
   const [search, setSearch] = useState('');
@@ -270,7 +270,7 @@ export const ManualsHub: React.FC<ManualsHubProps> = ({
                 </div>
               </div>
 
-              {/* Search & Quick Sample */}
+              {/* Search */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="relative flex-1 min-w-[220px]">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -281,12 +281,6 @@ export const ManualsHub: React.FC<ManualsHubProps> = ({
                     onChange={(e) => setSearch(e.target.value)}
                   />
                 </div>
-                <button
-                  onClick={() => onLoadSampleExperiment(selectedManual.id)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#f97316]/15 border border-[#f97316]/35 text-[#fed7aa] text-xs font-semibold hover:bg-[#f97316]/25 transition"
-                >
-                  <FlaskConical className="w-3.5 h-3.5 text-amber-400" /> Add Demo Curcumin Experiment
-                </button>
               </div>
 
               {/* Experiment Cards */}

@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Download,
   FileText,
-  FlaskConical,
   FolderKanban,
   Menu,
   Printer,
@@ -29,7 +28,6 @@ interface ModuleWorkstationFrameProps {
   onGoLanding: () => void;
   onGoManuals: () => void;
   onSelectExperiment: (expId: string) => void;
-  onLoadSample: () => void;
   onExportPDF: () => void;
   onExportJSON: () => void;
   onExportWord: () => void;
@@ -55,7 +53,6 @@ export const ModuleWorkstationFrame: React.FC<ModuleWorkstationFrameProps> = ({
   onGoLanding,
   onGoManuals,
   onSelectExperiment,
-  onLoadSample,
   onExportPDF,
   onExportJSON,
   onExportWord,
@@ -121,7 +118,6 @@ export const ModuleWorkstationFrame: React.FC<ModuleWorkstationFrameProps> = ({
               View
             </button>
             <button type="button" onClick={onGoManuals} className="ws-menu-item">Manuals</button>
-            <button type="button" onClick={onLoadSample} className="ws-menu-item">Tools</button>
             <button type="button" onClick={onExportPDF} className="ws-menu-item">Export</button>
             <button type="button" onClick={onOpenPasses} className="ws-menu-item">Passes</button>
             <button type="button" onClick={onOpenGuide} className="ws-menu-item">Help</button>
@@ -174,9 +170,6 @@ export const ModuleWorkstationFrame: React.FC<ModuleWorkstationFrameProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={onLoadSample} className="ws-btn px-2.5 py-1 inline-flex items-center gap-1.5">
-              <FlaskConical className="w-3.5 h-3.5 text-[#F5A623]" /> Load Sample
-            </button>
             <button type="button" onClick={onExportPDF} className="ws-btn px-2.5 py-1 inline-flex items-center gap-1.5">
               <Printer className="w-3.5 h-3.5 text-[#7ae5ee]" /> Result PDF
             </button>

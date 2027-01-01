@@ -411,15 +411,6 @@ export function App() {
         onGoLanding={() => setView('landing')}
         onGoManuals={() => setView('manuals')}
         onSelectExperiment={(expId) => setActiveExpId(expId)}
-        onLoadSample={() =>
-          updateLedger(() => ({
-            ...SAMPLE_CURCUMIN_LEDGER,
-            experiment_id: ledger.experiment_id,
-            manual_id: activeManual?.id,
-            title: ledger.title,
-            description: ledger.description,
-          }))
-        }
         onExportPDF={() => {
           if (passState.status === 'expired') {
             setPricingOpen(true);

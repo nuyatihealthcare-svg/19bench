@@ -346,19 +346,20 @@ export const createDefaultManuals = (): LabManual[] => {
   const now = new Date().toISOString();
   return [
     {
-      id: 'MAN-2026-01',
-      title: 'Solid Lipid Nanoparticles & Bioavailability Enhancement',
+      id: 'MAN-2027-01',
+      title: 'My Formulation Manual',
       description:
-        'Master formulation manual documenting preformulation screening, Box-Behnken DOE optimization, solid-state characterization, and in-vitro dissolution kinetics for poorly water-soluble BCS Class II/IV actives.',
+        'Start fresh by creating experiments and recording preformulation, DOE, analytical, dissolution, and publication outputs across Modules 1–19.',
       created_at: now,
       updated_at: now,
       experiments: [
-        {
-          ...SAMPLE_CURCUMIN_LEDGER,
-          manual_id: 'MAN-2026-01',
-          description:
-            'Preparation and characterization of Compritol 888 ATO-based Curcumin SLNs stabilized by Tween-80/Poloxamer-188 binary surfactant system.',
-        },
+        createEmptyLedger(
+          'EXP-2027-01',
+          'Untitled Formulation Experiment',
+          '',
+          '',
+          'MAN-2027-01'
+        ),
       ],
     },
   ];
