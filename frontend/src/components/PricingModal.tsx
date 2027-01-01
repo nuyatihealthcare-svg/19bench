@@ -225,7 +225,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ open, onClose, onPas
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
               Server-verified HMAC-SHA256 signatures · {currency === 'INR' ? 'UPI, RuPay, Visa, Mastercard, NetBanking' : 'International Visa, Mastercard, Amex'}
             </span>
-            <span>Founding Launch Pricing · No auto-renewal</span>
+            <span>{currency === 'INR' ? 'Made in India · Student-First Pricing' : 'Founding Launch Pricing · No auto-renewal'}</span>
           </div>
         </div>
       </div>

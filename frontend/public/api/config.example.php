@@ -19,31 +19,31 @@ return [
   'trial_seconds' => 48 * 3600,
 
   // Server-authoritative pass catalog (NEVER trust client prices!)
-  // Subunits: INR in paise (₹99 = 9900), USD in cents ($3 = 300)
+  // Subunits: INR in paise (₹99 = 9900), USD in cents ($5 = 500)
   'plans' => [
     'pass_7d' => [
       'label' => '7-Day Sprint Pass',
       'days' => 7,
       'INR' => 9900,
-      'USD' => 300,
+      'USD' => 500,
     ],
     'pass_30d' => [
       'label' => '30-Day Monthly Pass',
       'days' => 30,
       'INR' => 24900,
-      'USD' => 900,
+      'USD' => 1500,
     ],
     'pass_90d' => [
       'label' => '90-Day Semester Pass',
       'days' => 90,
       'INR' => 59900,
-      'USD' => 1900,
+      'USD' => 3500,
     ],
     'pass_365d' => [
       'label' => '365-Day Annual Pass',
       'days' => 365,
       'INR' => 149900,
-      'USD' => 4900,
+      'USD' => 9900,
     ],
   ],
 ];

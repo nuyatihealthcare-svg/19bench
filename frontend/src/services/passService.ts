@@ -29,7 +29,7 @@ export const PASS_PLANS: PassPlan[] = [
     days: 7,
     badge: 'Urgent Deadline',
     inr: 99,
-    usd: 3,
+    usd: 5,
     features: ['All 19 modules unlocked', 'Full PDF / PPTX / Word / XLSX / ZIP', 'M17 600 DPI & M18 LaTeX exports'],
   },
   {
@@ -38,7 +38,7 @@ export const PASS_PLANS: PassPlan[] = [
     days: 30,
     badge: 'Active Project',
     inr: 249,
-    usd: 9,
+    usd: 15,
     features: ['Everything in 7-Day Sprint', 'Unlimited saved batches & figures', 'Stackable pass days on renewal'],
   },
   {
@@ -48,8 +48,8 @@ export const PASS_PLANS: PassPlan[] = [
     badge: 'Best Value ⭐',
     highlight: true,
     inr: 599,
-    usd: 19,
-    features: ['Full M.Pharm / PhD semester', 'Only ₹200/mo (~$6.30/mo)', 'Full M19 proposal & Viva hub'],
+    usd: 35,
+    features: ['Full M.Pharm / PhD semester', 'Only ₹200/mo (~$11.67/mo)', 'Full M19 proposal & Viva hub'],
   },
   {
     code: 'pass_365d',
@@ -57,8 +57,8 @@ export const PASS_PLANS: PassPlan[] = [
     days: 365,
     badge: 'Faculty / Lab',
     inr: 1499,
-    usd: 49,
-    features: ['Year-round R&D & teaching access', 'Only ₹125/mo (~$4.08/mo)', 'Priority feature updates'],
+    usd: 99,
+    features: ['Year-round R&D & teaching access', 'Only ₹125/mo (~$8.25/mo)', 'Priority feature updates'],
   },
 ];
 
