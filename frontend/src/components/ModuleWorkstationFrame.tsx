@@ -34,6 +34,7 @@ interface ModuleWorkstationFrameProps {
   onExportJSON: () => void;
   onExportWord: () => void;
   onOpenPasses: () => void;
+  passesLabel?: string;
   onOpenGuide: () => void;
   onPrevStep: () => void;
   onNextStep: () => void;
@@ -59,6 +60,7 @@ export const ModuleWorkstationFrame: React.FC<ModuleWorkstationFrameProps> = ({
   onExportJSON,
   onExportWord,
   onOpenPasses,
+  passesLabel,
   onOpenGuide,
   onPrevStep,
   onNextStep,
@@ -185,7 +187,7 @@ export const ModuleWorkstationFrame: React.FC<ModuleWorkstationFrameProps> = ({
               <FileText className="w-3.5 h-3.5 text-[#7ae5ee]" /> Word
             </button>
             <button type="button" onClick={onOpenPasses} className="ws-btn-amber px-2.5 py-1 inline-flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5" /> Passes
+              <Sparkles className="w-3.5 h-3.5" /> {passesLabel || 'Passes'}
             </button>
           </div>
         </div>

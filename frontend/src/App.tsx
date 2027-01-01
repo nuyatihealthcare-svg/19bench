@@ -10,6 +10,7 @@ import {
 import type { ExperimentLedger, LabManual, ResearcherProfile } from './types/experiment';
 import { FormulaDrawer } from './components/FormulaDrawer';
 import { PricingModal } from './components/PricingModal';
+import { formatRemainingShort, loadStoredPassState, type PassState } from './services/passService';
 import { SmartHoverGuide } from './components/SmartHoverGuide';
 import { LandingHero } from './components/LandingHero';
 import { ManualsHub } from './components/ManualsHub';
@@ -101,6 +102,15 @@ export function App() {
 
   const [formulaOpen, setFormulaOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
+  const [passState, setPassState] = useState<PassState>(() => loadStoredPassState());
+  const passChipLabel =
+    passState.status === 'active'
+      ? `Pass · ${formatRemainingShort(passState.remainingSec)}`
+      : passState.status === 'trial'
+      ? `Trial · ${formatRemainingShort(passState.remainingSec)}`
+      : passState.status === 'expired'
+      ? 'Expired'
+      : 'Passes';
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'local' | 'synced'>('local');
 
@@ -414,6 +424,7 @@ export function App() {
         onExportJSON={() => exportLedgerJSON(ledger)}
         onExportWord={() => exportWordHtmlReport(ledger)}
         onOpenPasses={() => setPricingOpen(true)}
+        passesLabel={passChipLabel}
         onOpenGuide={() => setFormulaOpen(true)}
         onPrevStep={() => setActiveStep((s) => Math.max(1, s - 1))}
         onNextStep={() => setActiveStep((s) => Math.min(19, s + 1))}
@@ -553,7 +564,7 @@ export function App() {
       </aside>
 
       <FormulaDrawer open={formulaOpen} onClose={() => setFormulaOpen(false)} meta={currentMeta} />
-      <PricingModal open={pricingOpen} onClose={() => setPricingOpen(false)} />
+      <PricingModal open={pricingOpen} onClose={() => setPricingOpen(false)} onPassUpdated={(st) => setPassState(st)} />
       <SmartHoverGuide />
     </>
   );
