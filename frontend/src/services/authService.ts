@@ -196,3 +196,33 @@ export async function logoutSession(): Promise<void> {
     }
   }
 }
+
+export async function requestPasswordReset(email: string): Promise<AuthResult> {
+  const { data } = await postJson('auth_forgot.php', { email });
+  if (!data?.ok) {
+    return { ok: false, error: data?.error || 'Could not send reset code.' };
+  }
+  return {
+    ok: true,
+    email: String(data.email || email.trim().toLowerCase()),
+    message: data.message || 'If an account exists, a 6-digit recovery code has been sent.',
+  };
+}
+
+export async function resetPasswordWithOtp(
+  email: string,
+  code: string,
+  newPassword: string
+): Promise<AuthResult> {
+  const { data } = await postJson('auth_reset_password.php', { email, code, newPassword });
+  if (!data?.ok || !data?.token || !data?.user) {
+    return {
+      ok: false,
+      error: data?.error || 'Could not reset password. Please check your code.',
+    };
+  }
+  const session: AuthSession = { token: String(data.token), user: data.user as AuthUser };
+  const pass = normalizePass(data.pass);
+  persistAuth(session, pass);
+  return { ok: true, session, pass, message: data.message };
+}

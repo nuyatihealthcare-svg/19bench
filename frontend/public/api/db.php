@@ -149,7 +149,7 @@ function extract_bearer_token(): string {
   return '';
 }
 
-function issue_email_otp(PDO $pdo, array $cfg, string $email, string $fullName): bool {
+function issue_email_otp(PDO $pdo, array $cfg, string $email, string $fullName, string $purpose = 'verify'): bool {
   // Invalidate any previous unconsumed codes for this email
   $upd = $pdo->prepare('UPDATE email_otps SET consumed = 1 WHERE email = ? AND consumed = 0');
   $upd->execute([$email]);
@@ -161,14 +161,25 @@ function issue_email_otp(PDO $pdo, array $cfg, string $email, string $fullName):
   $ins->execute([$email, $hash, $exp->format('Y-m-d H:i:s')]);
 
   $from = trim((string)($cfg['mail_from'] ?? 'no-reply@19bench.com'));
-  $subject = 'Your 19Bench Verification Code: ' . $code;
   $safeName = preg_replace('/[\r\n]+/', ' ', $fullName) ?: 'Researcher';
-  $body = "Hello {$safeName},\n\n"
-    . "Your 19Bench email verification code is:\n\n"
-    . "    {$code}\n\n"
-    . "This code expires in 15 minutes. Enter it on 19bench.com to verify your email and unlock your 48-hour free trial.\n\n"
-    . "If you did not request this code, you can safely ignore this email.\n\n"
-    . "— 19Bench Formulation & Analytical AI\nhttps://19bench.com\n";
+
+  if ($purpose === 'reset') {
+    $subject = 'Reset Your 19Bench Password — Code: ' . $code;
+    $body = "Hello {$safeName},\n\n"
+      . "We received a request to reset your 19Bench password. Use this 6-digit recovery code:\n\n"
+      . "    {$code}\n\n"
+      . "This code expires in 15 minutes. Enter it on 19bench.com along with your new password.\n\n"
+      . "If you did not request a password reset, you can safely ignore this email — your account stays secure.\n\n"
+      . "— 19Bench Formulation & Analytical AI\nhttps://19bench.com\n";
+  } else {
+    $subject = 'Your 19Bench Verification Code: ' . $code;
+    $body = "Hello {$safeName},\n\n"
+      . "Your 19Bench email verification code is:\n\n"
+      . "    {$code}\n\n"
+      . "This code expires in 15 minutes. Enter it on 19bench.com to verify your email and unlock your 48-hour free trial.\n\n"
+      . "If you did not request this code, you can safely ignore this email.\n\n"
+      . "— 19Bench Formulation & Analytical AI\nhttps://19bench.com\n";
+  }
 
   $headers = [
     'MIME-Version: 1.0',

@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  KeyRound,
   Lock,
   MailCheck,
   RefreshCw,
@@ -14,7 +15,9 @@ import {
 import {
   loginAccount,
   registerAccount,
+  requestPasswordReset,
   resendEmailOtp,
+  resetPasswordWithOtp,
   verifyEmailOtp,
   type AccountType,
   type AuthSession,
@@ -36,12 +39,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onAuthenticated,
 }) => {
-  const [mode, setMode] = useState<'login' | 'register' | 'verify'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'register' | 'verify' | 'forgot' | 'reset'>(initialMode);
   const [accountType, setAccountType] = useState<AccountType>(initialAccountType);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [phone, setPhone] = useState('');
   const [designation, setDesignation] = useState('');
@@ -192,6 +196,64 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
+  const handleForgot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setInfo('');
+    if (!email.trim()) {
+      setError('Please enter your registered email address.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await requestPasswordReset(email.trim());
+      if (res.ok) {
+        setVerifyEmail(res.email || email.trim().toLowerCase());
+        setOtpCode('');
+        setNewPassword('');
+        setMode('reset');
+        setInfo(res.message || 'If an account exists, a 6-digit recovery code has been sent.');
+        setResendCooldown(30);
+      } else {
+        setError(res.error || 'Could not send reset code.');
+      }
+    } catch {
+      setError('Could not reach the server. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setInfo('');
+    const digits = otpCode.replace(/\D+/g, '');
+    if (digits.length !== 6) {
+      setError('Please enter the 6-digit recovery code.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await resetPasswordWithOtp(verifyEmail, digits, newPassword);
+      if (res.ok && res.session) {
+        onAuthenticated(res.session, res.pass);
+        return;
+      }
+      setError(res.error || 'Could not reset password.');
+    } catch {
+      setError('Could not reset password right now. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const showAuthTabs = mode === 'login' || mode === 'register';
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
       <div className="lab-glass-card rounded-2xl border border-white/15 bg-[#0B1220] p-6 max-w-lg w-full space-y-4 my-auto shadow-2xl">
@@ -204,6 +266,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <h2 className="text-lg font-display font-bold text-white">
               {mode === 'verify'
                 ? 'Verify Your Email'
+                : mode === 'forgot'
+                ? 'Forgot Password?'
+                : mode === 'reset'
+                ? 'Set a New Password'
                 : mode === 'register'
                 ? 'Create Your 19Bench Account'
                 : 'Sign In to 19Bench'}
@@ -211,6 +277,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <p className="text-xs text-slate-400 mt-0.5">
               {mode === 'verify'
                 ? `Enter the 6-digit code sent to ${verifyEmail} to activate your 48-hour free trial.`
+                : mode === 'forgot'
+                ? 'Enter your registered email to receive a 6-digit password recovery code.'
+                : mode === 'reset'
+                ? `Enter the 6-digit code sent to ${verifyEmail} and choose a new password.`
                 : 'Sign in with a verified email to access all 19 modules and activate your 48-hour free access.'}
             </p>
           </div>
@@ -225,7 +295,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </div>
 
         {/* Account Type Switcher (Single vs Institutional) */}
-        {mode !== 'verify' && (
+        {showAuthTabs && (
           <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-900/90 border border-white/10">
             <button
               type="button"
@@ -259,7 +329,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         )}
 
         {/* Mode Tabs (Sign In vs Create Account) */}
-        {mode !== 'verify' && (
+        {showAuthTabs && (
           <div className="flex items-center gap-4 border-b border-white/10 text-xs font-semibold">
             <button
               type="button"
@@ -327,9 +397,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                Password
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[11px] font-semibold text-slate-300">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot');
+                    setError('');
+                    setInfo('');
+                  }}
+                  className="text-[11px] text-amber-400 hover:text-amber-300 font-semibold"
+                >
+                  Forgot password?
+                </button>
+              </div>
               <div className="relative">
                 <input
                   type={showPwd ? 'text' : 'password'}
@@ -571,6 +654,150 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 type="button"
                 disabled={resendCooldown > 0 || busy}
                 onClick={handleResend}
+                className="inline-flex items-center gap-1 text-amber-400 hover:text-amber-300 disabled:text-slate-500 font-semibold"
+              >
+                <RefreshCw className="w-3 h-3" />
+                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* FORGOT PASSWORD FORM */}
+        {mode === 'forgot' && (
+          <form onSubmit={handleForgot} className="space-y-4">
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3.5 text-xs text-amber-100">
+              Forgot your password? Enter your registered email and we&apos;ll send you a 6-digit code to revive your account and set a new password.
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                Registered Email Address
+              </label>
+              <input
+                type="email"
+                required
+                autoFocus
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full rounded-xl bg-slate-900 border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 text-xs font-bold shadow-[0_0_20px_rgba(245,158,11,0.35)] transition disabled:opacity-50 inline-flex items-center justify-center gap-2"
+            >
+              <MailCheck className="w-4 h-4" />
+              {busy ? 'Sending Recovery Code...' : 'Send 6-Digit Recovery Code'}
+            </button>
+
+            <div className="text-center text-[11px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError('');
+                  setInfo('');
+                }}
+                className="text-slate-400 hover:text-white underline underline-offset-2"
+              >
+                Back to Sign In
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* RESET PASSWORD WITH OTP FORM */}
+        {mode === 'reset' && (
+          <form onSubmit={handleReset} className="space-y-4">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
+                6-Digit Recovery Code
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                autoFocus
+                required
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                placeholder="000000"
+                className="w-full text-center tracking-[0.55em] font-mono text-xl rounded-xl bg-slate-900 border border-white/20 px-4 py-3 text-white placeholder-slate-600 focus:outline-none focus:border-amber-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                New Password (min 8 chars)
+              </label>
+              <div className="relative">
+                <input
+                  type={showPwd ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Enter new password"
+                  className="w-full rounded-xl bg-slate-900 border border-white/15 pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPwd((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  aria-label={showPwd ? 'Hide password' : 'Show password'}
+                >
+                  {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy || otpCode.length !== 6 || newPassword.length < 8}
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 text-xs font-bold transition disabled:opacity-50 inline-flex items-center justify-center gap-2"
+            >
+              <KeyRound className="w-4 h-4" />
+              {busy ? 'Resetting Password...' : 'Reset Password & Sign In'}
+            </button>
+
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('forgot');
+                  setError('');
+                  setInfo('');
+                }}
+                className="hover:text-white underline underline-offset-2"
+              >
+                Change email
+              </button>
+              <button
+                type="button"
+                disabled={resendCooldown > 0 || busy}
+                onClick={async () => {
+                  if (resendCooldown > 0 || busy) return;
+                  setError('');
+                  setInfo('');
+                  setBusy(true);
+                  try {
+                    const res = await requestPasswordReset(verifyEmail);
+                    if (res.ok) {
+                      setInfo(res.message || 'If an account exists, a fresh recovery code has been sent.');
+                      setResendCooldown(30);
+                    } else {
+                      setError(res.error || 'Could not resend code.');
+                    }
+                  } catch {
+                    setError('Could not resend code right now.');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
                 className="inline-flex items-center gap-1 text-amber-400 hover:text-amber-300 disabled:text-slate-500 font-semibold"
               >
                 <RefreshCw className="w-3 h-3" />
