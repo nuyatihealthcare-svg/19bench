@@ -58,6 +58,20 @@ try {
       $insUser = $pdo->prepare('INSERT INTO user_passes (email, trial_started_at, pass_plan_code, pass_expires_at) VALUES (?, ?, ?, ?)');
       $insUser->execute([$email, $now->format('Y-m-d H:i:s'), $order['plan_code'], $newExp->format('Y-m-d H:i:s')]);
     }
+
+    // If this was an institutional seat pack (inst_25 .. inst_500), update seat_limit & issue join code
+    $allPlans = get_all_plans($cfg);
+    $paidPlan = $allPlans[(string)$order['plan_code']] ?? null;
+    if ($paidPlan && isset($paidPlan['seats'])) {
+      $seats = (int)$paidPlan['seats'];
+      $iuStmt = $pdo->prepare('SELECT id, institution_name, full_name FROM users WHERE email = ? LIMIT 1');
+      $iuStmt->execute([$email]);
+      $iu = $iuStmt->fetch();
+      if ($iu) {
+        $pdo->prepare("UPDATE users SET account_type = 'institution', seat_count = ? WHERE id = ?")->execute([$seats, (int)$iu['id']]);
+        ensure_institution_join_code($pdo, (int)$iu['id'], (string)($iu['institution_name'] ?: $iu['full_name']), $seats);
+      }
+    }
   }
 
   $finalStmt = $pdo->prepare('SELECT email, trial_started_at, pass_plan_code, pass_expires_at FROM user_passes WHERE email = ? LIMIT 1');

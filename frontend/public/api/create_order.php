@@ -14,13 +14,15 @@ $currency = strtoupper((string)($body['currency'] ?? 'INR'));
 if (!in_array($currency, ['INR', 'USD'], true)) {
   json_response(['ok' => false, 'error' => 'Unsupported currency. Use INR or USD.'], 400);
 }
-if (!isset($cfg['plans'][$planCode])) {
+$allPlans = get_all_plans($cfg);
+if (!isset($allPlans[$planCode])) {
   json_response(['ok' => false, 'error' => 'Invalid pass plan selected.'], 400);
 }
 
-$plan = $cfg['plans'][$planCode];
+$plan = $allPlans[$planCode];
 $amountSubunits = (int)$plan[$currency];
 $days = (int)$plan['days'];
+$seats = (int)($plan['seats'] ?? 1);
 $receipt = '19b_' . substr(hash('sha256', $email . microtime(true)), 0, 18);
 
 // Create authoritative order with Razorpay REST API

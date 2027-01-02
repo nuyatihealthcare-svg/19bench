@@ -116,8 +116,20 @@ function ensure_and_format_pass(PDO $pdo, array $cfg, string $email): array {
   }
 
   $expiresAt = new DateTimeImmutable($row['pass_expires_at'], new DateTimeZone('UTC'));
-  $remainingSec = max(0, $expiresAt->getTimestamp() - $now->getTimestamp());
   $planCode = (string)$row['pass_plan_code'];
+  $instName = '';
+
+  $instPass = resolve_inherited_institution_pass($pdo, $email);
+  if ($instPass) {
+    $instExp = new DateTimeImmutable($instPass['pass_expires_at'], new DateTimeZone('UTC'));
+    if ($instExp->getTimestamp() > $expiresAt->getTimestamp()) {
+      $expiresAt = $instExp;
+      $planCode = (string)$instPass['pass_plan_code'];
+      $instName = (string)($instPass['institution_name'] ?? '');
+    }
+  }
+
+  $remainingSec = max(0, $expiresAt->getTimestamp() - $now->getTimestamp());
   $status = $remainingSec <= 0
     ? 'expired'
     : ($planCode === 'trial_48h' ? 'trial' : 'active');
@@ -129,6 +141,7 @@ function ensure_and_format_pass(PDO $pdo, array $cfg, string $email): array {
     'trialStartedAt' => $row['trial_started_at'] . 'Z',
     'expiresAt' => $expiresAt->format('c'),
     'remainingSec' => $remainingSec,
+    'institutionName' => $instName,
   ];
 }
 
@@ -190,4 +203,96 @@ function issue_email_otp(PDO $pdo, array $cfg, string $email, string $fullName, 
   ];
   return @mail($email, $subject, $body, implode("\r\n", $headers));
 }
+
+function get_institution_seat_plans(): array {
+  return [
+    'inst_25'  => ['label' => 'Institution · 25 Seats (Annual)',  'days' => 365, 'seats' => 25,  'INR' => 1747500,  'USD' => 72500],
+    'inst_50'  => ['label' => 'Institution · 50 Seats (Annual)',  'days' => 365, 'seats' => 50,  'INR' => 2995000,  'USD' => 125000],
+    'inst_75'  => ['label' => 'Institution · 75 Seats (Annual)',  'days' => 365, 'seats' => 75,  'INR' => 4117500,  'USD' => 165000],
+    'inst_100' => ['label' => 'Institution · 100 Seats (Annual)', 'days' => 365, 'seats' => 100, 'INR' => 4990000,  'USD' => 190000],
+    'inst_150' => ['label' => 'Institution · 150 Seats (Annual)', 'days' => 365, 'seats' => 150, 'INR' => 6735000,  'USD' => 255000],
+    'inst_200' => ['label' => 'Institution · 200 Seats (Annual)', 'days' => 365, 'seats' => 200, 'INR' => 7980000,  'USD' => 300000],
+    'inst_300' => ['label' => 'Institution · 300 Seats (Annual)', 'days' => 365, 'seats' => 300, 'INR' => 10470000, 'USD' => 390000],
+    'inst_500' => ['label' => 'Institution · 500 Seats (Annual)', 'days' => 365, 'seats' => 500, 'INR' => 14950000, 'USD' => 550000],
+  ];
+}
+
+function get_all_plans(array $cfg): array {
+  $base = is_array($cfg['plans'] ?? null) ? $cfg['plans'] : [];
+  return array_merge($base, get_institution_seat_plans());
+}
+
+function generate_join_code(string $institutionName): string {
+  $slug = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $institutionName) ?: 'LAB');
+  $prefix = substr($slug, 0, 5);
+  $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  $rand = '';
+  for ($i = 0; $i < 4; $i++) {
+    $rand .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+  }
+  return "19B-{$prefix}-{$rand}";
+}
+
+function ensure_institution_join_code(PDO $pdo, int $instUserId, string $instName, int $seatLimit): array {
+  $stmt = $pdo->prepare('SELECT * FROM institution_join_codes WHERE institution_user_id = ? LIMIT 1');
+  $stmt->execute([$instUserId]);
+  $row = $stmt->fetch();
+  if ($row) {
+    if ($seatLimit > 0 && (int)$row['seat_limit'] !== $seatLimit) {
+      $pdo->prepare('UPDATE institution_join_codes SET seat_limit = ? WHERE id = ?')->execute([$seatLimit, (int)$row['id']]);
+      $row['seat_limit'] = $seatLimit;
+    }
+    return $row;
+  }
+  $code = generate_join_code($instName);
+  $ins = $pdo->prepare('INSERT INTO institution_join_codes (institution_user_id, join_code, seat_limit, is_active) VALUES (?, ?, ?, 1)');
+  $ins->execute([$instUserId, $code, max(1, $seatLimit)]);
+  return [
+    'institution_user_id' => $instUserId,
+    'join_code' => $code,
+    'seat_limit' => max(1, $seatLimit),
+    'is_active' => 1,
+  ];
+}
+
+function require_auth_user(PDO $pdo): array {
+  $token = extract_bearer_token();
+  if ($token === '') {
+    json_response(['ok' => false, 'error' => 'Please sign in first.'], 401);
+  }
+  $hash = hash('sha256', $token);
+  $stmt = $pdo->prepare(
+    'SELECT u.*, s.expires_at AS session_expires_at FROM user_sessions s INNER JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? LIMIT 1'
+  );
+  $stmt->execute([$hash]);
+  $row = $stmt->fetch();
+  if (!$row) {
+    json_response(['ok' => false, 'error' => 'Session expired. Please sign in again.'], 401);
+  }
+  $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+  $sessExp = new DateTimeImmutable($row['session_expires_at'], new DateTimeZone('UTC'));
+  if ($sessExp->getTimestamp() < $now->getTimestamp()) {
+    $pdo->prepare('DELETE FROM user_sessions WHERE token_hash = ?')->execute([$hash]);
+    json_response(['ok' => false, 'error' => 'Session expired. Please sign in again.'], 401);
+  }
+  if ((int)$row['email_verified'] !== 1) {
+    json_response(['ok' => false, 'error' => 'Email verification required.'], 403);
+  }
+  return $row;
+}
+
+function resolve_inherited_institution_pass(PDO $pdo, string $studentEmail): ?array {
+  $stmt = $pdo->prepare(
+    'SELECT ip.pass_plan_code, ip.pass_expires_at, iu.institution_name, iu.department
+     FROM users su
+     INNER JOIN institution_members im ON im.student_user_id = su.id
+     INNER JOIN users iu ON iu.id = im.institution_user_id
+     INNER JOIN user_passes ip ON ip.email = iu.email
+     WHERE su.email = ? LIMIT 1'
+  );
+  $stmt->execute([$studentEmail]);
+  $row = $stmt->fetch();
+  return $row ?: null;
+}
+
 

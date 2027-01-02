@@ -226,3 +226,51 @@ export async function resetPasswordWithOtp(
   persistAuth(session, pass);
   return { ok: true, session, pass, message: data.message };
 }
+
+export interface InstitutionMember {
+  full_name: string;
+  email: string;
+  designation?: string;
+  joined_at: string;
+}
+
+export interface InstitutionConsoleData {
+  ok: boolean;
+  error?: string;
+  joinCode?: string;
+  seatLimit?: number;
+  seatsUsed?: number;
+  isActive?: boolean;
+  members?: InstitutionMember[];
+  pass?: PassState;
+}
+
+export async function fetchInstitutionConsole(
+  token: string,
+  action?: 'regenerate'
+): Promise<InstitutionConsoleData> {
+  const { data } = await postJson('institution_manage.php', action ? { action } : {}, token);
+  if (!data?.ok) {
+    return { ok: false, error: data?.error || 'Could not load institution seat console.' };
+  }
+  return {
+    ok: true,
+    joinCode: String(data.joinCode || ''),
+    seatLimit: Number(data.seatLimit || 25),
+    seatsUsed: Number(data.seatsUsed || 0),
+    isActive: Boolean(data.isActive),
+    members: Array.isArray(data.members) ? data.members : [],
+    pass: normalizePass(data.pass),
+  };
+}
+
+export async function redeemJoinCode(token: string, joinCode: string): Promise<AuthResult> {
+  const { data } = await postJson('institution_join.php', { joinCode }, token);
+  if (!data?.ok) {
+    return { ok: false, error: data?.error || 'Could not redeem join code.' };
+  }
+  const pass = normalizePass(data.pass);
+  const current = loadStoredAuth();
+  if (current && pass) persistAuth(current, pass);
+  return { ok: true, pass, message: data.message || 'Joined institution successfully!' };
+}

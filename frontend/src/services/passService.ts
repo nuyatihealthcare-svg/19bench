@@ -1,5 +1,17 @@
 export type PassCurrency = 'INR' | 'USD';
-export type PassPlanCode = 'pass_7d' | 'pass_30d' | 'pass_90d' | 'pass_365d';
+export type PassPlanCode =
+  | 'pass_7d'
+  | 'pass_30d'
+  | 'pass_90d'
+  | 'pass_365d'
+  | 'inst_25'
+  | 'inst_50'
+  | 'inst_75'
+  | 'inst_100'
+  | 'inst_150'
+  | 'inst_200'
+  | 'inst_300'
+  | 'inst_500';
 export type PassStatus = 'unregistered' | 'trial' | 'active' | 'expired';
 
 export interface PassState {
@@ -9,6 +21,7 @@ export interface PassState {
   expiresAt: string | null;
   remainingSec: number;
   serverVerified: boolean;
+  institutionName?: string;
 }
 
 export interface PassPlan {
@@ -21,6 +34,29 @@ export interface PassPlan {
   usd: number;
   features: string[];
 }
+
+export interface InstitutionSeatPlan {
+  code: PassPlanCode;
+  seats: number;
+  days: number;
+  inr: number;
+  usd: number;
+  inrPerSeat: number;
+  usdPerSeat: number;
+  discountPct: number;
+  badge?: string;
+}
+
+export const INSTITUTION_SEAT_PLANS: InstitutionSeatPlan[] = [
+  { code: 'inst_25',  seats: 25,  days: 365, inr: 17475,  usd: 725,  inrPerSeat: 699, usdPerSeat: 29, discountPct: 53 },
+  { code: 'inst_50',  seats: 50,  days: 365, inr: 29950,  usd: 1250, inrPerSeat: 599, usdPerSeat: 25, discountPct: 60 },
+  { code: 'inst_75',  seats: 75,  days: 365, inr: 41175,  usd: 1650, inrPerSeat: 549, usdPerSeat: 22, discountPct: 63 },
+  { code: 'inst_100', seats: 100, days: 365, inr: 49900,  usd: 1900, inrPerSeat: 499, usdPerSeat: 19, discountPct: 67, badge: 'Popular Dept' },
+  { code: 'inst_150', seats: 150, days: 365, inr: 67350,  usd: 2550, inrPerSeat: 449, usdPerSeat: 17, discountPct: 70 },
+  { code: 'inst_200', seats: 200, days: 365, inr: 79800,  usd: 3000, inrPerSeat: 399, usdPerSeat: 15, discountPct: 73 },
+  { code: 'inst_300', seats: 300, days: 365, inr: 104700, usd: 3900, inrPerSeat: 349, usdPerSeat: 13, discountPct: 77 },
+  { code: 'inst_500', seats: 500, days: 365, inr: 149500, usd: 5500, inrPerSeat: 299, usdPerSeat: 11, discountPct: 80, badge: 'Best Campus Value' },
+];
 
 export const PASS_PLANS: PassPlan[] = [
   {

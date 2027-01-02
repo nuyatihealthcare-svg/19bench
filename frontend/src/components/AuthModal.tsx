@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   loginAccount,
+  redeemJoinCode,
   registerAccount,
   requestPasswordReset,
   resendEmailOtp,
@@ -22,7 +23,11 @@ import {
   type AccountType,
   type AuthSession,
 } from '../services/authService';
-import type { PassState } from '../services/passService';
+import {
+  INSTITUTION_SEAT_PLANS,
+  detectDefaultCurrency,
+  type PassState,
+} from '../services/passService';
 
 interface AuthModalProps {
   open: boolean;
@@ -51,7 +56,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [designation, setDesignation] = useState('');
   const [institute, setInstitute] = useState('');
   const [department, setDepartment] = useState('');
-  const [seatCount, setSeatCount] = useState('10');
+  const [seatCount, setSeatCount] = useState('25');
+  const [joinCode, setJoinCode] = useState('');
 
   const [verifyEmail, setVerifyEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
@@ -165,7 +171,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const res = await verifyEmailOtp(verifyEmail, digits);
       if (res.ok && res.session) {
-        onAuthenticated(res.session, res.pass);
+        let finalPass = res.pass;
+        if (accountType === 'individual' && joinCode.trim()) {
+          const jRes = await redeemJoinCode(res.session.token, joinCode.trim());
+          if (jRes.ok && jRes.pass) finalPass = jRes.pass;
+        }
+        onAuthenticated(res.session, finalPass);
         return;
       }
       setError(res.error || 'Invalid or expired code.');
@@ -551,21 +562,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {accountType === 'institution' ? (
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                    Team / Student Seats
+                    Select Seat Tier (Annual)
                   </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10000}
+                  <select
                     value={seatCount}
                     onChange={(e) => setSeatCount(e.target.value)}
                     className="w-full rounded-xl bg-slate-900 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
-                  />
+                  >
+                    {INSTITUTION_SEAT_PLANS.map((tier) => {
+                      const isInr = detectDefaultCurrency() === 'INR';
+                      const label = isInr
+                        ? `${tier.seats} Seats — ₹${tier.inr.toLocaleString('en-IN')}/yr (₹${tier.inrPerSeat}/seat)`
+                        : `${tier.seats} Seats — $${tier.usd.toLocaleString('en-US')}/yr ($${tier.usdPerSeat}/seat)`;
+                      return (
+                        <option key={tier.code} value={String(tier.seats)}>
+                          {label}
+                        </option>
+                      );
+                    })}
+                  </select>
                 </div>
               ) : (
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                    Phone / Designation (optional)
+                    Designation (optional)
                   </label>
                   <input
                     type="text"
@@ -578,7 +598,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               )}
             </div>
 
-            {accountType === 'institution' && (
+            {accountType === 'individual' ? (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                  College / Department Join Code <span className="text-slate-500 font-normal">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                  placeholder="e.g., 19B-NIPER-4K8P"
+                  className="w-full rounded-xl bg-slate-900 border border-white/15 px-3 py-2 text-xs text-amber-200 font-mono placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+            ) : (
               <div>
                 <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                   Contact Phone (optional)
