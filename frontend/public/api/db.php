@@ -206,14 +206,14 @@ function issue_email_otp(PDO $pdo, array $cfg, string $email, string $fullName, 
 
 function get_institution_seat_plans(): array {
   return [
-    'inst_25'  => ['label' => 'Institution · 25 Seats (Annual)',  'days' => 365, 'seats' => 25,  'INR' => 1747500,  'USD' => 72500],
-    'inst_50'  => ['label' => 'Institution · 50 Seats (Annual)',  'days' => 365, 'seats' => 50,  'INR' => 2995000,  'USD' => 125000],
-    'inst_75'  => ['label' => 'Institution · 75 Seats (Annual)',  'days' => 365, 'seats' => 75,  'INR' => 4117500,  'USD' => 165000],
-    'inst_100' => ['label' => 'Institution · 100 Seats (Annual)', 'days' => 365, 'seats' => 100, 'INR' => 4990000,  'USD' => 190000],
-    'inst_150' => ['label' => 'Institution · 150 Seats (Annual)', 'days' => 365, 'seats' => 150, 'INR' => 6735000,  'USD' => 255000],
-    'inst_200' => ['label' => 'Institution · 200 Seats (Annual)', 'days' => 365, 'seats' => 200, 'INR' => 7980000,  'USD' => 300000],
-    'inst_300' => ['label' => 'Institution · 300 Seats (Annual)', 'days' => 365, 'seats' => 300, 'INR' => 10470000, 'USD' => 390000],
-    'inst_500' => ['label' => 'Institution · 500 Seats (Annual)', 'days' => 365, 'seats' => 500, 'INR' => 14950000, 'USD' => 550000],
+    'inst_25'  => ['label' => 'Institution · 25 Seats (Annual)',  'days' => 365, 'seats' => 25,  'INR' => 997500,  'USD' => 45000],
+    'inst_50'  => ['label' => 'Institution · 50 Seats (Annual)',  'days' => 365, 'seats' => 50,  'INR' => 1745000, 'USD' => 75000],
+    'inst_75'  => ['label' => 'Institution · 75 Seats (Annual)',  'days' => 365, 'seats' => 75,  'INR' => 2242500, 'USD' => 97500],
+    'inst_100' => ['label' => 'Institution · 100 Seats (Annual)', 'days' => 365, 'seats' => 100, 'INR' => 2490000, 'USD' => 110000],
+    'inst_150' => ['label' => 'Institution · 150 Seats (Annual)', 'days' => 365, 'seats' => 150, 'INR' => 3285000, 'USD' => 135000],
+    'inst_200' => ['label' => 'Institution · 200 Seats (Annual)', 'days' => 365, 'seats' => 200, 'INR' => 3980000, 'USD' => 160000],
+    'inst_300' => ['label' => 'Institution · 300 Seats (Annual)', 'days' => 365, 'seats' => 300, 'INR' => 5070000, 'USD' => 210000],
+    'inst_500' => ['label' => 'Institution · 500 Seats (Annual)', 'days' => 365, 'seats' => 500, 'INR' => 7450000, 'USD' => 300000],
   ];
 }
 

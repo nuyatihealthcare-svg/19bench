@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowRight,
+  Building2,
   Check,
   Clock,
   Cpu,
@@ -12,12 +13,13 @@ import {
   UserCheck,
 } from 'lucide-react';
 import {
+  INSTITUTION_SEAT_PLANS,
   PASS_PLANS,
   detectDefaultCurrency,
   type PassCurrency,
   type PassState,
 } from '../services/passService';
-import type { AuthSession } from '../services/authService';
+import type { AccountType, AuthSession } from '../services/authService';
 import { AuthModal } from './AuthModal';
 
 interface LandingHeroProps {
@@ -69,10 +71,16 @@ const PHASES = [
 export const LandingHero: React.FC<LandingHeroProps> = ({ onAuthenticated }) => {
   const [showSignIn, setShowSignIn] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authAccountType, setAuthAccountType] = useState<AccountType>('individual');
+  const [pricingTab, setPricingTab] = useState<'individual' | 'institution'>('individual');
   const [currency, setCurrency] = useState<PassCurrency>(() => detectDefaultCurrency());
 
-  const openAuth = (mode: 'login' | 'register' = 'login') => {
+  const openAuth = (
+    mode: 'login' | 'register' = 'login',
+    accountType: AccountType = 'individual'
+  ) => {
     setAuthMode(mode);
+    setAuthAccountType(accountType);
     setShowSignIn(true);
   };
 
@@ -361,67 +369,164 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onAuthenticated }) => 
           </button>
         </div>
 
-        {/* 4 Pass Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {PASS_PLANS.map((plan) => {
-            const price = currency === 'INR' ? plan.inr : plan.usd;
-            const sym = currency === 'INR' ? '₹' : '$';
-            return (
-              <div
-                key={plan.code}
-                className={`rounded-2xl p-5 flex flex-col justify-between border transition ${
-                  plan.highlight
-                    ? 'bg-gradient-to-b from-amber-500/15 to-[#0D1424]/90 border-amber-400/70 shadow-[0_0_32px_rgba(245,158,11,0.18)]'
-                    : 'lab-glass-card border-white/10 hover:border-amber-400/40'
-                }`}
-              >
-                <div>
-                  <span
-                    className={`inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
-                      plan.highlight
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'bg-white/10 text-sky-300 border border-white/10'
-                    }`}
-                  >
-                    {plan.badge}
-                  </span>
-                  <h3 className="text-base font-display font-bold text-white mt-3">
-                    {plan.name}
-                  </h3>
-                  <div className="mt-2 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-display font-extrabold text-white">
-                      {sym}{price}
-                    </span>
-                    <span className="text-xs text-slate-400">/ {plan.days} days</span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    One-time recharge · No auto-debit
-                  </p>
-                  <ul className="mt-4 space-y-2.5">
-                    {plan.features.map((f) => (
-                      <li key={f} className="flex items-start gap-2 text-xs text-slate-200">
-                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+        {/* Individual vs Institutional Tabs */}
+        <div className="flex flex-wrap items-center gap-2 mb-6">
+          <button
+            type="button"
+            onClick={() => setPricingTab('individual')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
+              pricingTab === 'individual'
+                ? 'bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.3)]'
+                : 'bg-[#0D1424]/80 text-slate-300 border border-white/15 hover:text-white'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" /> Individual Passes
+          </button>
+          <button
+            type="button"
+            onClick={() => setPricingTab('institution')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
+              pricingTab === 'institution'
+                ? 'bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.3)]'
+                : 'bg-[#0D1424]/80 text-slate-300 border border-white/15 hover:text-white'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5" /> Institutional Seats (25–500)
+          </button>
+        </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowSignIn(true)}
-                  className={`mt-5 w-full py-2.5 rounded-xl text-xs font-bold transition ${
+        {pricingTab === 'individual' ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {PASS_PLANS.map((plan) => {
+              const price = currency === 'INR' ? plan.inr : plan.usd;
+              const sym = currency === 'INR' ? '₹' : '$';
+              return (
+                <div
+                  key={plan.code}
+                  className={`rounded-2xl p-5 flex flex-col justify-between border transition ${
                     plan.highlight
-                      ? 'bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 hover:shadow-[0_0_24px_rgba(245,158,11,0.45)]'
-                      : 'bg-white hover:bg-slate-200 text-slate-950'
+                      ? 'bg-gradient-to-b from-amber-500/15 to-[#0D1424]/90 border-amber-400/70 shadow-[0_0_32px_rgba(245,158,11,0.18)]'
+                      : 'lab-glass-card border-white/10 hover:border-amber-400/40'
                   }`}
                 >
-                  Choose {plan.name}
-                </button>
-              </div>
-            );
-          })}
-        </div>
+                  <div>
+                    <span
+                      className={`inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                        plan.highlight
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-white/10 text-sky-300 border border-white/10'
+                      }`}
+                    >
+                      {plan.badge}
+                    </span>
+                    <h3 className="text-base font-display font-bold text-white mt-3">
+                      {plan.name}
+                    </h3>
+                    <div className="mt-2 flex items-baseline gap-1.5">
+                      <span className="text-3xl font-display font-extrabold text-white">
+                        {sym}{price}
+                      </span>
+                      <span className="text-xs text-slate-400">/ {plan.days} days</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      One-time recharge · No auto-debit
+                    </p>
+                    <ul className="mt-4 space-y-2.5">
+                      {plan.features.map((f) => (
+                        <li key={f} className="flex items-start gap-2 text-xs text-slate-200">
+                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                          <span>{f}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openAuth('register', 'individual')}
+                    className={`mt-5 w-full py-2.5 rounded-xl text-xs font-bold transition ${
+                      plan.highlight
+                        ? 'bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 hover:shadow-[0_0_24px_rgba(245,158,11,0.45)]'
+                        : 'bg-white hover:bg-slate-200 text-slate-950'
+                    }`}
+                  >
+                    Choose {plan.name}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {INSTITUTION_SEAT_PLANS.map((tier) => {
+              const total = currency === 'INR' ? tier.inr : tier.usd;
+              const perSeat = currency === 'INR' ? tier.inrPerSeat : tier.usdPerSeat;
+              const sym = currency === 'INR' ? '₹' : '$';
+              const totalFmt = currency === 'INR' ? total.toLocaleString('en-IN') : total.toLocaleString('en-US');
+              return (
+                <div
+                  key={tier.code}
+                  className={`rounded-2xl p-5 flex flex-col justify-between border transition ${
+                    tier.badge
+                      ? 'bg-gradient-to-b from-amber-500/15 to-[#0D1424]/90 border-amber-400/70 shadow-[0_0_32px_rgba(245,158,11,0.18)]'
+                      : 'lab-glass-card border-white/10 hover:border-amber-400/40'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                        Save {tier.discountPct}%
+                      </span>
+                      {tier.badge && (
+                        <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500 text-slate-950">
+                          {tier.badge}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-lg font-display font-bold text-white mt-3">
+                      {tier.seats} Seats
+                    </h3>
+                    <div className="mt-1.5 flex items-baseline gap-1.5">
+                      <span className="text-2xl font-display font-extrabold text-white">
+                        {sym}{totalFmt}
+                      </span>
+                      <span className="text-xs text-slate-400">/ year</span>
+                    </div>
+                    <p className="text-[11px] text-amber-300 font-semibold mt-0.5">
+                      {sym}{perSeat} / student / year
+                    </p>
+                    <ul className="mt-3.5 space-y-2">
+                      <li className="flex items-start gap-2 text-xs text-slate-200">
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                        <span>Department Join Code</span>
+                      </li>
+                      <li className="flex items-start gap-2 text-xs text-slate-200">
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                        <span>All 19 Modules + Exports</span>
+                      </li>
+                      <li className="flex items-start gap-2 text-xs text-slate-200">
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                        <span>Live Seat Counter &amp; Roster</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openAuth('register', 'institution')}
+                    className={`mt-5 w-full py-2.5 rounded-xl text-xs font-bold transition ${
+                      tier.badge
+                        ? 'bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 hover:shadow-[0_0_24px_rgba(245,158,11,0.45)]'
+                        : 'bg-white hover:bg-slate-200 text-slate-950'
+                    }`}
+                  >
+                    Select {tier.seats} Seats
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
           <span className="inline-flex items-center gap-1.5">
@@ -448,6 +553,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onAuthenticated }) => 
       <AuthModal
         open={showSignIn}
         initialMode={authMode}
+        initialAccountType={authAccountType}
         onClose={() => setShowSignIn(false)}
         onAuthenticated={(session, pass) => {
           setShowSignIn(false);
