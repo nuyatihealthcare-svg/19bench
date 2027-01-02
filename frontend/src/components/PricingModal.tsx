@@ -348,7 +348,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ open, onClose, onPas
                         className={`mt-4 w-full py-2 rounded-lg text-xs font-bold transition disabled:opacity-50 ${
                           plan.highlight
                             ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                            : 'bg-white hover:bg-slate-200 text-slate-950'
+                            : 'bg-[#f1f5f9] hover:bg-[#ffffff] text-[#0f172a] border border-white/20'
                         }`}
                       >
                         {busyPlan === plan.code ? 'Opening Razorpay...' : `Pay ${sym}${price} via Razorpay`}
@@ -445,7 +445,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ open, onClose, onPas
                         className={`mt-3 w-full py-2 rounded-lg text-[11px] font-bold transition disabled:opacity-50 ${
                           tier.badge
                             ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                            : 'bg-white hover:bg-slate-200 text-slate-950'
+                            : 'bg-[#f1f5f9] hover:bg-[#ffffff] text-[#0f172a] border border-white/20'
                         }`}
                       >
                         {busyPlan === tier.code ? 'Opening Razorpay...' : `Pay ${sym}${totalFmt}`}

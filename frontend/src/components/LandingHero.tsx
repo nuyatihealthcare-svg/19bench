@@ -447,7 +447,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onAuthenticated }) => 
                     className={`mt-5 w-full py-2.5 rounded-xl text-xs font-bold transition ${
                       plan.highlight
                         ? 'bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 hover:shadow-[0_0_24px_rgba(245,158,11,0.45)]'
-                        : 'bg-white hover:bg-slate-200 text-slate-950'
+                        : 'bg-[#f1f5f9] hover:bg-[#ffffff] text-[#0f172a] border border-white/20'
                     }`}
                   >
                     Choose {plan.name}
@@ -517,7 +517,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onAuthenticated }) => 
                     className={`mt-5 w-full py-2.5 rounded-xl text-xs font-bold transition ${
                       tier.badge
                         ? 'bg-gradient-to-r from-[#F59E0B] to-[#FB923C] text-slate-950 hover:shadow-[0_0_24px_rgba(245,158,11,0.45)]'
-                        : 'bg-white hover:bg-slate-200 text-slate-950'
+                        : 'bg-[#f1f5f9] hover:bg-[#ffffff] text-[#0f172a] border border-white/20'
                     }`}
                   >
                     Select {tier.seats} Seats
