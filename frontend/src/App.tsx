@@ -11,6 +11,12 @@ import type { ExperimentLedger, LabManual, ResearcherProfile } from './types/exp
 import { FormulaDrawer } from './components/FormulaDrawer';
 import { PricingModal } from './components/PricingModal';
 import { formatRemainingShort, loadStoredPassState, type PassState } from './services/passService';
+import {
+  clearStoredAuth,
+  fetchSession,
+  loadStoredAuth,
+  type AuthSession,
+} from './services/authService';
 import { SmartHoverGuide } from './components/SmartHoverGuide';
 import { LandingHero } from './components/LandingHero';
 import { ManualsHub } from './components/ManualsHub';
@@ -100,9 +106,30 @@ export function App() {
     }
   });
 
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() => loadStoredAuth());
   const [formulaOpen, setFormulaOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
   const [passState, setPassState] = useState<PassState>(() => loadStoredPassState());
+
+  useEffect(() => {
+    const existing = loadStoredAuth();
+    if (!existing) return;
+    let active = true;
+    fetchSession(existing.token).then((res) => {
+      if (!active) return;
+      if (res.ok && res.session) {
+        setAuthSession(res.session);
+        if (res.pass) setPassState(res.pass);
+      } else {
+        clearStoredAuth();
+        setAuthSession(null);
+        setView('landing');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const passChipLabel =
     passState.status === 'active'
       ? `Pass · ${formatRemainingShort(passState.remainingSec)}`
@@ -347,29 +374,23 @@ export function App() {
     }
   };
 
-  if (view === 'landing') {
+  if (view === 'landing' || !authSession?.user?.emailVerified) {
     return (
       <LandingHero
-        onEnterLab={(_withSample, name, initialStep) => {
-          if (name) {
-            try {
-              const saved = localStorage.getItem(RESEARCHER_STORAGE_KEY);
-              if (saved) setResearcher(JSON.parse(saved));
-            } catch {
-              // ignore
-            }
-          }
-          // After Researcher Sign In (no specific step clicked), land on Lab Manuals Hub
-          if (name && !initialStep) {
-            setView('manuals');
-            return;
-          }
-          if (initialStep) {
-            setActiveStep(initialStep);
-            setView('workbench');
-          } else {
-            setView('manuals');
-          }
+        onAuthenticated={(session, pass) => {
+          setAuthSession(session);
+          setResearcher({
+            name: session.user.name,
+            email: session.user.email,
+            phone: session.user.phone || '',
+            institute: session.user.institute || '',
+            designation:
+              session.user.designation ||
+              (session.user.accountType === 'institution' ? 'Institutional Lab' : 'Researcher'),
+            signedInAt: new Date().toISOString(),
+          });
+          if (pass) setPassState(pass);
+          setView('manuals');
         }}
       />
     );

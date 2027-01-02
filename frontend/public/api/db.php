@@ -18,7 +18,7 @@ function send_cors(array $cfg): void {
     header("Access-Control-Allow-Origin: {$allowed}");
   }
   header('Access-Control-Allow-Methods: POST, OPTIONS');
-  header('Access-Control-Allow-Headers: Content-Type');
+  header('Access-Control-Allow-Headers: Content-Type, Authorization');
   header('Content-Type: application/json; charset=utf-8');
   if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(204);
@@ -75,3 +75,108 @@ function enforce_rate_limit(string $bucket, int $maxReq = 15, int $windowSec = 6
   $hits[] = $now;
   @file_put_contents($file, json_encode($hits), LOCK_EX);
 }
+
+function sanitize_user_payload(array $u): array {
+  return [
+    'id' => (int)$u['id'],
+    'accountType' => (string)$u['account_type'],
+    'email' => (string)$u['email'],
+    'name' => (string)$u['full_name'],
+    'phone' => (string)($u['phone'] ?? ''),
+    'designation' => (string)($u['designation'] ?? ''),
+    'institute' => (string)($u['institution_name'] ?? ''),
+    'department' => (string)($u['department'] ?? ''),
+    'seatCount' => (int)($u['seat_count'] ?? 1),
+    'emailVerified' => ((int)($u['email_verified'] ?? 0)) === 1,
+  ];
+}
+
+function ensure_and_format_pass(PDO $pdo, array $cfg, string $email): array {
+  $stmt = $pdo->prepare('SELECT email, trial_started_at, pass_plan_code, pass_expires_at FROM user_passes WHERE email = ? LIMIT 1');
+  $stmt->execute([$email]);
+  $row = $stmt->fetch();
+  $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+
+  if (!$row) {
+    $trialSec = (int)($cfg['trial_seconds'] ?? 48 * 3600);
+    $expires = $now->modify("+{$trialSec} seconds");
+    $ins = $pdo->prepare('INSERT INTO user_passes (email, trial_started_at, pass_plan_code, pass_expires_at) VALUES (?, ?, ?, ?)');
+    $ins->execute([
+      $email,
+      $now->format('Y-m-d H:i:s'),
+      'trial_48h',
+      $expires->format('Y-m-d H:i:s'),
+    ]);
+    $row = [
+      'email' => $email,
+      'trial_started_at' => $now->format('Y-m-d H:i:s'),
+      'pass_plan_code' => 'trial_48h',
+      'pass_expires_at' => $expires->format('Y-m-d H:i:s'),
+    ];
+  }
+
+  $expiresAt = new DateTimeImmutable($row['pass_expires_at'], new DateTimeZone('UTC'));
+  $remainingSec = max(0, $expiresAt->getTimestamp() - $now->getTimestamp());
+  $planCode = (string)$row['pass_plan_code'];
+  $status = $remainingSec <= 0
+    ? 'expired'
+    : ($planCode === 'trial_48h' ? 'trial' : 'active');
+
+  return [
+    'email' => $email,
+    'status' => $status,
+    'planCode' => $planCode,
+    'trialStartedAt' => $row['trial_started_at'] . 'Z',
+    'expiresAt' => $expiresAt->format('c'),
+    'remainingSec' => $remainingSec,
+  ];
+}
+
+function create_user_session(PDO $pdo, int $userId): string {
+  $token = bin2hex(random_bytes(32));
+  $hash = hash('sha256', $token);
+  $exp = (new DateTimeImmutable('now', new DateTimeZone('UTC')))->modify('+30 days');
+  $ins = $pdo->prepare('INSERT INTO user_sessions (user_id, token_hash, expires_at) VALUES (?, ?, ?)');
+  $ins->execute([$userId, $hash, $exp->format('Y-m-d H:i:s')]);
+  return $token;
+}
+
+function extract_bearer_token(): string {
+  $hdr = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+  if (preg_match('/^Bearer\s+([a-f0-9]{64})$/i', trim($hdr), $m)) {
+    return strtolower($m[1]);
+  }
+  return '';
+}
+
+function issue_email_otp(PDO $pdo, array $cfg, string $email, string $fullName): bool {
+  // Invalidate any previous unconsumed codes for this email
+  $upd = $pdo->prepare('UPDATE email_otps SET consumed = 1 WHERE email = ? AND consumed = 0');
+  $upd->execute([$email]);
+
+  $code = (string)random_int(100000, 999999);
+  $hash = hash('sha256', $code);
+  $exp = (new DateTimeImmutable('now', new DateTimeZone('UTC')))->modify('+15 minutes');
+  $ins = $pdo->prepare('INSERT INTO email_otps (email, otp_hash, expires_at) VALUES (?, ?, ?)');
+  $ins->execute([$email, $hash, $exp->format('Y-m-d H:i:s')]);
+
+  $from = trim((string)($cfg['mail_from'] ?? 'no-reply@19bench.com'));
+  $subject = 'Your 19Bench Verification Code: ' . $code;
+  $safeName = preg_replace('/[\r\n]+/', ' ', $fullName) ?: 'Researcher';
+  $body = "Hello {$safeName},\n\n"
+    . "Your 19Bench email verification code is:\n\n"
+    . "    {$code}\n\n"
+    . "This code expires in 15 minutes. Enter it on 19bench.com to verify your email and unlock your 48-hour free trial.\n\n"
+    . "If you did not request this code, you can safely ignore this email.\n\n"
+    . "— 19Bench Formulation & Analytical AI\nhttps://19bench.com\n";
+
+  $headers = [
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    "From: 19Bench <{$from}>",
+    "Reply-To: support@19bench.com",
+    'X-Mailer: PHP/' . PHP_VERSION,
+  ];
+  return @mail($email, $subject, $body, implode("\r\n", $headers));
+}
+
